@@ -1,0 +1,26 @@
+{
+  "name": "patisserie-pack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "微醺甜品室（Patisserie Pack）：面向女性用户的 3D 鸡尾酒 × 法式蛋糕甜品托盘收纳解谜（Web 单文件 + 微信小游戏双端）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "wx": "node tools/build-wx.mjs",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "three": "0.162.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.162.0",
+    "esbuild": "0.24.0",
+    "typescript": "5.6.3",
+    "vite": "5.4.21",
+    "vite-plugin-singlefile": "2.0.3",
+    "vitest": "2.1.9"
+  }
+}

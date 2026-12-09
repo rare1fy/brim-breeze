@@ -1,0 +1,741 @@
+// Pure deterministic Puzzle Engine (zero Three.js / zero DOM).
+// Implements 6x4 configurable board, exact SGUpgrade cascade, gift-box unwrapping,
+// pack-charge unlocking, undo stack, fair wave dealing, hover dry-run preview, and lookahead bot.
+
+import type { SkuId } from './skus';
+import { Rng } from './rng';
+import {
+  HAND_SIZE,
+  TRAY_CAPACITY,
+  type BoardCell,
+  type BoxUnwrapEvent,
+  type ChargeUnlockEvent,
+  type GameSnapshot,
+  type HandTray,
+  type ItemUnit,
+  type LevelDef,
+  type LevelWave,
+  type MoveResult,
+  type PackEvent,
+  type PreviewResult,
+  type ToolId,
+} from './types';
+import { isAllEmpty, runUpgradeCascade } from './upgrade';
+
+const DIRS: readonly [number, number][] = [
+  [-1, 0],
+  [0, 1],
+  [1, 0],
+  [0, -1],
+];
+
+function cloneCell(c: BoardCell): BoardCell {
+  return {
+    row: c.row,
+    col: c.col,
+    kind: c.kind,
+    slots: c.slots.map((u) => (u ? { uid: u.uid, sku: u.sku } : null)),
+    boxLayers: c.boxLayers,
+    needPacks: c.needPacks,
+  };
+}
+
+function cloneSnapshot(s: GameSnapshot): GameSnapshot {
+  return {
+    rows: s.rows,
+    cols: s.cols,
+    grid: s.grid.map((row) => row.map(cloneCell)),
+    hand: s.hand.map((t) => ({
+      index: t.index,
+      used: t.used,
+      items: t.items.map((u) => ({ uid: u.uid, sku: u.sku })),
+    })),
+    quotaDone: { ...s.quotaDone },
+    totalPacks: s.totalPacks,
+    boxesLeft: s.boxesLeft,
+    moves: s.moves,
+    combo: s.combo,
+    tools: { ...s.tools },
+    dealIndex: s.dealIndex,
+    nextUid: s.nextUid,
+    rngState: s.rngState,
+    status: s.status,
+    lossReason: s.lossReason,
+  };
+}
+
+export class PuzzleEngine {
+  private level!: LevelDef;
+  private state!: GameSnapshot;
+  private undoStack: GameSnapshot[] = [];
+
+  constructor(level: LevelDef) {
+    this.loadLevel(level);
+  }
+
+  getLevel(): LevelDef {
+    return this.level;
+  }
+
+  getState(): Readonly<GameSnapshot> {
+    return this.state;
+  }
+
+  canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  loadLevel(level: LevelDef): void {
+    this.level = level;
+    this.undoStack = [];
+    let nextUid = 1;
+    let boxesLeft = 0;
+
+    const grid: BoardCell[][] = [];
+    for (let r = 0; r < level.rows; r++) {
+      const rowArr: BoardCell[] = [];
+      for (let c = 0; c < level.cols; c++) {
+        const code = level.layout[r]?.[c] ?? 0;
+        const cell: BoardCell = {
+          row: r,
+          col: c,
+          kind: 'empty',
+          slots: Array(TRAY_CAPACITY).fill(null),
+          boxLayers: 0,
+          needPacks: 0,
+        };
+        if (code === -9) {
+          cell.kind = 'void';
+        } else if (code <= -2 && code >= -4) {
+          cell.kind = 'giftbox';
+          cell.boxLayers = Math.abs(code) - 1;
+          boxesLeft++;
+        } else if (code > 0) {
+          cell.kind = 'chargelock';
+          cell.needPacks = code;
+        }
+        rowArr.push(cell);
+      }
+      grid.push(rowArr);
+    }
+
+    if (level.presets) {
+      for (const p of level.presets) {
+        const cell = grid[p.row]?.[p.col];
+        if (!cell || cell.kind !== 'empty') continue;
+        cell.kind = 'placed';
+        for (let i = 0; i < Math.min(TRAY_CAPACITY, p.items.length); i++) {
+          cell.slots[i] = { uid: nextUid++, sku: p.items[i] };
+        }
+      }
+    }
+
+    const quotaDone: Record<string, number> = {};
+    for (const q of level.quotas) quotaDone[q.sku] = 0;
+
+    const rng = new Rng(level.seed);
+    this.state = {
+      rows: level.rows,
+      cols: level.cols,
+      grid,
+      hand: [],
+      quotaDone,
+      totalPacks: 0,
+      boxesLeft,
+      moves: 0,
+      combo: 0,
+      tools: { ...level.tools },
+      dealIndex: 0,
+      nextUid,
+      rngState: rng.state,
+      status: 'playing',
+      lossReason: null,
+    };
+
+    this.dealNextHand(this.state);
+  }
+
+  restart(): void {
+    this.loadLevel(this.level);
+  }
+
+  undo(): boolean {
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    this.state = prev;
+    return true;
+  }
+
+  private getActiveWave(s: GameSnapshot): LevelWave | null {
+    const waves = this.level.waves;
+    if (!waves || waves.length === 0) return null;
+    let active = waves[0];
+    for (let i = 0; i < waves.length; i++) {
+      if (s.totalPacks >= waves[i].fromPacks) active = waves[i];
+    }
+    return active;
+  }
+
+  /** Finds SKUs currently sitting adjacent to empty slots that are close to 6-pack completion (used for fair anti-deadlock bias). */
+  private findNearCompleteSkus(s: GameSnapshot): SkuId[] {
+    const counts = new Map<SkuId, number>();
+    for (let r = 0; r < s.rows; r++) {
+      for (let c = 0; c < s.cols; c++) {
+        const cell = s.grid[r][c];
+        if (cell.kind !== 'placed') continue;
+        for (const u of cell.slots) {
+          if (u) counts.set(u.sku, (counts.get(u.sku) ?? 0) + 1);
+        }
+      }
+    }
+    // Prioritize SKUs that already have items on the board and/or unmet quotas
+    const ranked: Array<{ sku: SkuId; score: number }> = [];
+    for (const [sku, cnt] of counts) {
+      const rem = this.getRemainingQuota(s, sku);
+      ranked.push({ sku, score: (cnt % TRAY_CAPACITY) * 2 + (rem > 0 ? 5 : 0) });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked.map((x) => x.sku);
+  }
+
+  private getRemainingQuota(s: GameSnapshot, sku: SkuId): number {
+    const target = this.level.quotas.find((q) => q.sku === sku);
+    if (!target) return 0;
+    return Math.max(0, target.need - (s.quotaDone[sku] ?? 0));
+  }
+
+  private dealNextHand(s: GameSnapshot): boolean {
+    const scripted = this.level.scriptedDeals;
+    if (scripted && s.dealIndex < scripted.length) {
+      const spec = scripted[s.dealIndex++];
+      const hand: HandTray[] = [];
+      for (let i = 0; i < HAND_SIZE; i++) {
+        const list = spec[i];
+        if (list && list.length > 0) {
+          hand.push({
+            index: i,
+            used: false,
+            items: list.slice(0, TRAY_CAPACITY).map((sku) => ({ uid: s.nextUid++, sku })),
+          });
+        } else {
+          hand.push({ index: i, used: true, items: [] });
+        }
+      }
+      s.hand = hand;
+      return true;
+    }
+
+    if (this.level.strictScript) {
+      s.hand = Array.from({ length: HAND_SIZE }, (_, i) => ({ index: i, used: true, items: [] }));
+      return false;
+    }
+
+    const wave = this.getActiveWave(s);
+    if (!wave) {
+      s.hand = Array.from({ length: HAND_SIZE }, (_, i) => ({ index: i, used: true, items: [] }));
+      return false;
+    }
+
+    const rng = new Rng(s.rngState);
+    const pool = wave.skus;
+    // Build quota-aware weighted pool so finished quotas gradually step back while active/unmet SKUs stay flowing!
+    const activePool: SkuId[] = [];
+    for (const sku of pool) {
+      const remQ = this.getRemainingQuota(s, sku);
+      const weightCopies = remQ > 0 ? 3 : 1;
+      for (let w = 0; w < weightCopies; w++) activePool.push(sku);
+    }
+
+    const rawTrays: SkuId[][] = [];
+    let sum = 0;
+
+    for (let i = 0; i < HAND_SIZE; i++) {
+      let count = rng.int(wave.outputKind[0], wave.outputMax);
+      if (i === HAND_SIZE - 1) {
+        const hi = Math.min(wave.outputMax, Math.max(1, wave.outputNum[1] - sum));
+        const lo = sum < wave.outputNum[0] ? Math.min(hi, wave.outputNum[0] - sum) : 1;
+        count = rng.int(Math.max(1, lo), Math.max(1, hi));
+      }
+
+      const maxKinds = Math.max(wave.outputKind[0], Math.min(wave.outputKind[1], count));
+      const minKinds = wave.outputKind[0];
+      const weights: number[] = [];
+      const span = Math.max(1, maxKinds - minKinds);
+      for (let k = minKinds; k <= maxKinds; k++) {
+        if (count >= 3) {
+          weights.push(k === 1 ? 100 * wave.rate1 : (100 * (1 - wave.rate1)) / span);
+        } else if (count === 2) {
+          weights.push(k === 1 ? 100 * wave.rate2 : (100 * (1 - wave.rate2)) / span);
+        } else {
+          weights.push(100);
+        }
+      }
+
+      const kindCount = Math.min(pool.length, minKinds + rng.weightedIndex(weights));
+      const chosenKinds: SkuId[] = [];
+      let tries = 0;
+      while (chosenKinds.length < kindCount && tries < 24) {
+        const pick = rng.pick(activePool);
+        if (!chosenKinds.includes(pick)) chosenKinds.push(pick);
+        tries++;
+      }
+      for (const fallback of pool) {
+        if (chosenKinds.length >= kindCount) break;
+        if (!chosenKinds.includes(fallback)) chosenKinds.push(fallback);
+      }
+      const traySkus: SkuId[] = [];
+      // Guarantee every chosen kind appears at least once, then fill remainder
+      for (let k = 0; k < kindCount && traySkus.length < count; k++) {
+        traySkus.push(chosenKinds[k]);
+      }
+      while (traySkus.length < count) {
+        traySkus.push(rng.pick(chosenKinds));
+      }
+      traySkus.sort();
+      rawTrays.push(traySkus);
+      sum += traySkus.length;
+    }
+
+    // Clamp excess over wave.outputNum[1]
+    if (sum > wave.outputNum[1]) {
+      let excess = sum - wave.outputNum[1];
+      for (let i = 0; i < rawTrays.length && excess > 0; i++) {
+        while (rawTrays[i].length > 1 && excess > 0) {
+          rawTrays[i].pop();
+          excess--;
+        }
+      }
+    }
+
+    // Tunable fair anti-starvation assist driven by level.assistBias (0..1):
+    // - Scales smoothly from 0% (pure hardcore RNG) up to 100% (cozy combo flow)
+    // - Prioritizes SKUs already sitting on the board near 6-pack completion so smart play always gets fair follow-ups!
+    const assist = Math.max(0, Math.min(1, this.level.assistBias ?? 0.5));
+    const emptyCount = this.countEmptySlots(s);
+    const triggerEmpty = assist >= 0.65 ? 5 : assist >= 0.35 ? 4 : 3;
+    if (assist > 0.01 && emptyCount <= triggerEmpty) {
+      const helpful = this.findNearCompleteSkus(s).filter((id) => pool.includes(id));
+      if (helpful.length > 0) {
+        const rescueProb = emptyCount <= 2 ? Math.min(1.0, assist * 2.4 + 0.12) : Math.min(0.96, assist * 1.45);
+        if (rng.next() < rescueProb) {
+          const helpSku = helpful[0];
+          const tray = rawTrays[0];
+          const replaceN =
+            emptyCount <= 2 || assist >= 0.68
+              ? Math.min(3, Math.max(2, tray.length))
+              : Math.min(2, tray.length);
+          while (tray.length < replaceN) tray.push(helpSku);
+          for (let i = 0; i < replaceN; i++) tray[i] = helpSku;
+          tray.sort();
+          // When board is critically tight (<= 2 empty) or assist is generous, also lend a gentle hand on tray #2
+          if ((emptyCount <= 2 && assist >= 0.30) || (emptyCount <= 3 && assist >= 0.70)) {
+            const help2 = helpful[1] ?? helpSku;
+            const tray2 = rawTrays[1];
+            for (let i = 0; i < Math.min(2, tray2.length); i++) tray2[i] = help2;
+            tray2.sort();
+          }
+        }
+      }
+    }
+
+    rng.shuffle(rawTrays);
+    s.dealIndex++;
+    s.rngState = rng.state;
+    s.hand = rawTrays.map((list, idx) => ({
+      index: idx,
+      used: false,
+      items: list.map((sku) => ({ uid: s.nextUid++, sku })),
+    }));
+    return true;
+  }
+
+  countEmptySlots(s: GameSnapshot = this.state): number {
+    let n = 0;
+    for (let r = 0; r < s.rows; r++) {
+      for (let c = 0; c < s.cols; c++) {
+        if (s.grid[r][c].kind === 'empty') n++;
+      }
+    }
+    return n;
+  }
+
+  private countPlacedTrays(s: GameSnapshot): number {
+    let n = 0;
+    for (let r = 0; r < s.rows; r++) {
+      for (let c = 0; c < s.cols; c++) {
+        if (s.grid[r][c].kind === 'placed') n++;
+      }
+    }
+    return n;
+  }
+
+  private checkGoalMet(s: GameSnapshot): boolean {
+    for (const q of this.level.quotas) {
+      if ((s.quotaDone[q.sku] ?? 0) < q.need) return false;
+    }
+    if (this.level.clearAllBoxes && s.boxesLeft > 0) return false;
+    if (this.level.clearBoard && this.countPlacedTrays(s) > 0) return false;
+    return true;
+  }
+
+  /** Pure dry-run preview of dropping `trayIndex` onto `(row, col)` — drives 3D hover arcs & pack halos. */
+  previewPlace(trayIndex: number, row: number, col: number): PreviewResult {
+    const empty: PreviewResult = {
+      valid: false,
+      transfers: [],
+      willPack: [],
+      willEmpty: [],
+      willUnwrap: [],
+      willUnlock: [],
+    };
+    if (this.state.status !== 'playing') return empty;
+    const tray = this.state.hand[trayIndex];
+    if (!tray || tray.used || tray.items.length === 0) return empty;
+    const cell = this.state.grid[row]?.[col];
+    if (!cell || cell.kind !== 'empty') return empty;
+
+    const sim = cloneSnapshot(this.state);
+    const res = this.executePlaceOnState(sim, trayIndex, row, col);
+    return {
+      valid: true,
+      transfers: res.transfers,
+      willPack: res.packedPlates.map((p) => ({ row: p.row, col: p.col, sku: p.sku })),
+      willEmpty: res.emptiedPlates,
+      willUnwrap: res.unwrappedBoxes.map((b) => ({ row: b.row, col: b.col, opened: b.opened })),
+      willUnlock: res.unlockedCharges.map((u) => ({ row: u.row, col: u.col })),
+    };
+  }
+
+  placeTray(trayIndex: number, row: number, col: number): MoveResult | null {
+    if (this.state.status !== 'playing') return null;
+    const tray = this.state.hand[trayIndex];
+    if (!tray || tray.used || tray.items.length === 0) return null;
+    const cell = this.state.grid[row]?.[col];
+    if (!cell || cell.kind !== 'empty') return null;
+
+    this.undoStack.push(cloneSnapshot(this.state));
+    return this.executePlaceOnState(this.state, trayIndex, row, col);
+  }
+
+  private executePlaceOnState(
+    s: GameSnapshot,
+    trayIndex: number,
+    row: number,
+    col: number,
+  ): MoveResult {
+    const tray = s.hand[trayIndex];
+    const target = s.grid[row][col];
+
+    // Place items into the empty cell
+    target.kind = 'placed';
+    target.slots = Array(TRAY_CAPACITY).fill(null);
+    for (let i = 0; i < Math.min(TRAY_CAPACITY, tray.items.length); i++) {
+      target.slots[i] = { uid: tray.items[i].uid, sku: tray.items[i].sku };
+    }
+    tray.used = true;
+    s.moves++;
+
+    // Run exact SGUpgrade cascade
+    const outcome = runUpgradeCascade(s.grid, row, col);
+
+    // Clear emptied plates
+    for (const e of outcome.emptied) {
+      const c = s.grid[e.row][e.col];
+      c.kind = 'empty';
+      c.slots = Array(TRAY_CAPACITY).fill(null);
+    }
+
+    // Resolve full 6-packs: clear plate, unwrap orthogonal gift boxes, record quota, check charge locks
+    const packedPlates: PackEvent[] = [];
+    const unwrappedBoxes: BoxUnwrapEvent[] = [];
+    const unlockedCharges: ChargeUnlockEvent[] = [];
+
+    for (const pk of outcome.packed) {
+      const c = s.grid[pk.row][pk.col];
+      c.kind = 'empty';
+      c.slots = Array(TRAY_CAPACITY).fill(null);
+      s.totalPacks++;
+
+      const quota = this.level.quotas.find((q) => q.sku === pk.sku);
+      const matchedQuota = Boolean(quota && (s.quotaDone[pk.sku] ?? 0) < quota.need);
+      if (quota) {
+        s.quotaDone[pk.sku] = Math.min(quota.need, (s.quotaDone[pk.sku] ?? 0) + 1);
+      }
+
+      packedPlates.push({
+        row: pk.row,
+        col: pk.col,
+        sku: pk.sku,
+        itemUids: pk.itemUids,
+        matchedQuota,
+      });
+
+      // Unwrap orthogonal adjacent ribbon gift boxes (matches SGPlate.cutBoxTime)
+      for (const [dr, dc] of DIRS) {
+        const nr = pk.row + dr;
+        const nc = pk.col + dc;
+        const nb = s.grid[nr]?.[nc];
+        if (!nb || nb.kind !== 'giftbox' || nb.boxLayers <= 0) continue;
+        const prevLayers = nb.boxLayers;
+        nb.boxLayers--;
+        const opened = nb.boxLayers === 0;
+        if (opened) {
+          nb.kind = 'empty';
+          nb.slots = Array(TRAY_CAPACITY).fill(null);
+          s.boxesLeft = Math.max(0, s.boxesLeft - 1);
+        }
+        unwrappedBoxes.push({ row: nr, col: nc, prevLayers, newLayers: nb.boxLayers, opened });
+      }
+    }
+
+    // Unlock any frosted cloche charge-lock tiles whose pack threshold is reached
+    if (packedPlates.length > 0) {
+      for (let r = 0; r < s.rows; r++) {
+        for (let c = 0; c < s.cols; c++) {
+          const cell = s.grid[r][c];
+          if (cell.kind === 'chargelock' && s.totalPacks >= cell.needPacks) {
+            cell.kind = 'empty';
+            cell.slots = Array(TRAY_CAPACITY).fill(null);
+            unlockedCharges.push({ row: r, col: c, needPacks: cell.needPacks });
+          }
+        }
+      }
+    }
+
+    // Combo tracking: >=2 packs in one drop = Combo 3 immediately; consecutive pack moves increment combo
+    let comboLevel = 0;
+    if (packedPlates.length >= 2) {
+      s.combo = Math.max(s.combo + 1, 3);
+      comboLevel = 3;
+    } else if (packedPlates.length === 1) {
+      s.combo = Math.min(3, s.combo + 1);
+      comboLevel = s.combo;
+    } else {
+      s.combo = 0;
+      comboLevel = 0;
+    }
+
+    // Deal fresh 3 trays if all hand trays have been placed (and not yet won)
+    let dealtNewHand = false;
+    const won = this.checkGoalMet(s);
+    if (won) {
+      s.status = 'won';
+      s.lossReason = null;
+    } else {
+      const allUsed = s.hand.every((h) => h.used);
+      if (allUsed) {
+        dealtNewHand = this.dealNextHand(s);
+      }
+      const hasUsableTray = s.hand.some((h) => !h.used && h.items.length > 0);
+      if (!hasUsableTray) {
+        s.status = 'lost';
+        s.lossReason = 'out_of_deals';
+      } else if (this.countEmptySlots(s) === 0) {
+        s.status = 'lost';
+        s.lossReason = 'full';
+      }
+    }
+
+    return {
+      action: 'place',
+      placedAt: { row, col, trayIndex },
+      transfers: outcome.transfers,
+      emptiedPlates: outcome.emptied,
+      packedPlates,
+      unwrappedBoxes,
+      unlockedCharges,
+      dealtNewHand,
+      comboLevel,
+      status: s.status,
+      lossReason: s.lossReason,
+    };
+  }
+
+  /** Tool 1: Smash a placed tray or ribbon gift box open into an empty slot. */
+  useToolSmash(row: number, col: number): MoveResult | null {
+    if (this.state.status !== 'playing' || this.state.tools.smash <= 0) return null;
+    const cell = this.state.grid[row]?.[col];
+    if (!cell) return null;
+    if (cell.kind !== 'placed' && cell.kind !== 'giftbox') return null;
+
+    this.undoStack.push(cloneSnapshot(this.state));
+    const s = this.state;
+    s.tools.smash--;
+
+    const unwrappedBoxes: BoxUnwrapEvent[] = [];
+    const emptiedPlates: Array<{ row: number; col: number }> = [];
+
+    if (cell.kind === 'giftbox') {
+      const prev = cell.boxLayers;
+      cell.boxLayers = 0;
+      cell.kind = 'empty';
+      cell.slots = Array(TRAY_CAPACITY).fill(null);
+      s.boxesLeft = Math.max(0, s.boxesLeft - 1);
+      unwrappedBoxes.push({ row, col, prevLayers: prev, newLayers: 0, opened: true });
+    } else {
+      cell.kind = 'empty';
+      cell.slots = Array(TRAY_CAPACITY).fill(null);
+      emptiedPlates.push({ row, col });
+    }
+
+    if (this.checkGoalMet(s)) {
+      s.status = 'won';
+      s.lossReason = null;
+    }
+
+    return {
+      action: 'smash',
+      transfers: [],
+      emptiedPlates,
+      packedPlates: [],
+      unwrappedBoxes,
+      unlockedCharges: [],
+      dealtNewHand: false,
+      comboLevel: 0,
+      status: s.status,
+      lossReason: s.lossReason,
+    };
+  }
+
+  /** Tool 2: Reroll the 3 trays in the bottom hand dock. */
+  useToolReroll(): MoveResult | null {
+    if (this.state.status !== 'playing' || this.state.tools.reroll <= 0) return null;
+    if (this.level.strictScript) return null;
+
+    this.undoStack.push(cloneSnapshot(this.state));
+    const s = this.state;
+    s.tools.reroll--;
+    this.dealNextHand(s);
+
+    return {
+      action: 'reroll',
+      transfers: [],
+      emptiedPlates: [],
+      packedPlates: [],
+      unwrappedBoxes: [],
+      unlockedCharges: [],
+      dealtNewHand: true,
+      comboLevel: 0,
+      status: s.status,
+      lossReason: s.lossReason,
+    };
+  }
+
+  /** Tool 3: Clear an entire column of placed trays and ribbon gift boxes. */
+  useToolClearCol(col: number): MoveResult | null {
+    if (this.state.status !== 'playing' || this.state.tools.clearCol <= 0) return null;
+    if (col < 0 || col >= this.state.cols) return null;
+
+    let anyTarget = false;
+    for (let r = 0; r < this.state.rows; r++) {
+      const k = this.state.grid[r][col].kind;
+      if (k === 'placed' || k === 'giftbox') anyTarget = true;
+    }
+    if (!anyTarget) return null;
+
+    this.undoStack.push(cloneSnapshot(this.state));
+    const s = this.state;
+    s.tools.clearCol--;
+
+    const emptiedPlates: Array<{ row: number; col: number }> = [];
+    const unwrappedBoxes: BoxUnwrapEvent[] = [];
+
+    for (let r = 0; r < s.rows; r++) {
+      const cell = s.grid[r][col];
+      if (cell.kind === 'placed') {
+        cell.kind = 'empty';
+        cell.slots = Array(TRAY_CAPACITY).fill(null);
+        emptiedPlates.push({ row: r, col });
+      } else if (cell.kind === 'giftbox') {
+        const prev = cell.boxLayers;
+        cell.boxLayers = 0;
+        cell.kind = 'empty';
+        cell.slots = Array(TRAY_CAPACITY).fill(null);
+        s.boxesLeft = Math.max(0, s.boxesLeft - 1);
+        unwrappedBoxes.push({ row: r, col, prevLayers: prev, newLayers: 0, opened: true });
+      }
+    }
+
+    if (this.checkGoalMet(s)) {
+      s.status = 'won';
+      s.lossReason = null;
+    }
+
+    return {
+      action: 'clearCol',
+      transfers: [],
+      emptiedPlates,
+      packedPlates: [],
+      unwrappedBoxes,
+      unlockedCharges: [],
+      dealtNewHand: false,
+      comboLevel: 0,
+      status: s.status,
+      lossReason: s.lossReason,
+    };
+  }
+
+  /** Smart heuristic bot for automated solvability testing & demo play. */
+  pickBestMove(): { trayIndex: number; row: number; col: number } | null {
+    if (this.state.status !== 'playing') return null;
+    let best: { trayIndex: number; row: number; col: number; score: number } | null = null;
+
+    for (let ti = 0; ti < this.state.hand.length; ti++) {
+      const tray = this.state.hand[ti];
+      if (tray.used || tray.items.length === 0) continue;
+
+      for (let r = 0; r < this.state.rows; r++) {
+        for (let c = 0; c < this.state.cols; c++) {
+          if (this.state.grid[r][c].kind !== 'empty') continue;
+
+          const sim = cloneSnapshot(this.state);
+          const res = this.executePlaceOnState(sim, ti, r, c);
+          let score = 0;
+          if (res.status === 'won') score += 100000;
+          if (res.status === 'lost') score -= 50000;
+
+          // Reward quota packs, general packs, box unwraps, charge unlocks, transfers, and leaving empty space
+          for (const pk of res.packedPlates) {
+            score += pk.matchedQuota ? 500 : 260;
+          }
+          score += res.unwrappedBoxes.length * 320;
+          score += res.unwrappedBoxes.filter((b) => b.opened).length * 250;
+          score += res.unlockedCharges.length * 160;
+          score += res.emptiedPlates.length * 110;
+          score += res.transfers.length * 22;
+          score += this.countEmptySlots(sim) * 35;
+
+          // Prefer being adjacent to giftboxes when boxes still remain
+          if (this.state.boxesLeft > 0) {
+            for (const [dr, dc] of DIRS) {
+              if (this.state.grid[r + dr]?.[c + dc]?.kind === 'giftbox') score += 18;
+            }
+          }
+
+          // Prefer concentrating high-count single-SKU stacks
+          for (let rr = 0; rr < sim.rows; rr++) {
+            for (let cc = 0; cc < sim.cols; cc++) {
+              const cell = sim.grid[rr][cc];
+              if (cell.kind !== 'placed' || isAllEmpty(cell.slots)) continue;
+              const counts = new Map<SkuId, number>();
+              for (const u of cell.slots) {
+                if (u) counts.set(u.sku, (counts.get(u.sku) ?? 0) + 1);
+              }
+              if (counts.size === 1) {
+                const cnt = [...counts.values()][0];
+                score += cnt * cnt * 6;
+              } else {
+                score -= counts.size * 12;
+              }
+            }
+          }
+
+          if (!best || score > best.score) {
+            best = { trayIndex: ti, row: r, col: c, score };
+          }
+        }
+      }
+    }
+    return best ? { trayIndex: best.trayIndex, row: best.row, col: best.col } : null;
+  }
+}

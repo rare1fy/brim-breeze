@@ -1,0 +1,1539 @@
+// 3D Board View, Interactive Drag-Drop Staging, Liquid Slosh & Q-Bounce Physics, Choreographed Pack Animations,
+// and 1:1 3D SKU Portrait Snapshotter for the HUD Goal Badges.
+
+import * as THREE from 'three';
+import { SKU_BY_ID, SKU_LIST, type SkuId } from '../core/skus';
+import {
+  TRAY_CAPACITY,
+  type GameSnapshot,
+  type MoveResult,
+  type PreviewResult,
+} from '../core/types';
+import { makeCanvas } from '../platform/index';
+import { createSalonMaterials, type SalonMaterialBank } from './look/materials';
+import { MiamiSeasideVista } from './look/seasideVista';
+import { buildStudioLighting, fitSalonCamera, type SalonStudio } from './look/studio';
+import {
+  createBlendedWeather,
+  dominantWeatherForPhase,
+  phaseForWeather,
+  sampleContinuousWeather,
+  type BlendedWeather,
+  type WeatherId,
+} from './look/weather';
+import {
+  type BarEnvironmentRig,
+  BoardPropFactory,
+  CELL_STEP_X,
+  CELL_STEP_Z,
+  DOCK_OFFSET_Z,
+  HAND_TRAY_Y,
+  SLOT_OFFSETS,
+  type ClocheLock3D,
+  type GiftBox3D,
+} from './models/boardProps';
+import { SkuModelFactory, type SkuMeshInstance } from './models/skus3d';
+import { AmbientSunsetMotes, HoverPreviewLayer, SalonVfx } from './vfx';
+
+interface BoardCellVisual {
+  row: number;
+  col: number;
+  worldPos: THREE.Vector3;
+  coaster: { root: THREE.Group; base: THREE.Mesh };
+  trayMesh: THREE.Group | null;
+  giftBox: GiftBox3D | null;
+  cloche: ClocheLock3D | null;
+}
+
+interface HandTrayVisual {
+  index: number;
+  homePos: THREE.Vector3;
+  root: THREE.Group;
+  trayMesh: THREE.Group;
+  items: SkuMeshInstance[];
+  slideT: number; // 0..1 entry animation
+  wiggleT: number; // 0..1 crisp elastic tap/lift pickup wobble!
+}
+
+interface LiveItem {
+  uid: number;
+  sku: SkuId;
+  inst: SkuMeshInstance;
+  row: number;
+  col: number;
+  slot: number;
+  bounceT: number;
+  sloshX: number;
+  sloshZ: number;
+  sloshVx: number;
+  sloshVz: number;
+}
+
+interface FlightAnim {
+  uid: number;
+  inst: SkuMeshInstance;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  delay: number;
+  dur: number;
+  t: number;
+  done: boolean;
+}
+
+interface PackAnim {
+  row: number;
+  col: number;
+  sku: SkuId;
+  pos: THREE.Vector3;
+  items: SkuMeshInstance[];
+  box: { root: THREE.Group; lid: THREE.Group };
+  t: number;
+  phase: 'hop' | 'box' | 'fly';
+  flyFrom: THREE.Vector3;
+  flyTo: THREE.Vector3;
+  delay: number;
+  soundPlayed: boolean;
+}
+
+interface UnwrapAnim {
+  pos: THREE.Vector3;
+  opened: boolean;
+  t: number;
+  delay: number;
+  triggered: boolean;
+  row: number;
+  col: number;
+  newLayers: number;
+}
+
+interface ClocheLiftAnim {
+  cloche: ClocheLock3D;
+  t: number;
+  delay: number;
+  started: boolean;
+}
+
+interface TrayClearAnim {
+  mesh: THREE.Group;
+  startPos: THREE.Vector3;
+  delay: number;
+  dur: number;
+  t: number;
+  started: boolean;
+  style: 'pack' | 'empty';
+}
+
+export interface BoardAudioHooks {
+  onPick?(): void;
+  onDrop?(): void;
+  onClink?(count: number): void;
+  onCakePop?(count: number): void;
+  onPack?(combo: number): void;
+  onRibbon?(): void;
+  onBoxOpen?(): void;
+  onUnlock?(): void;
+}
+
+export class SalonBoardView {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(33, 1, 0.2, 60);
+  readonly mats: SalonMaterialBank;
+  readonly vista: MiamiSeasideVista;
+  readonly skuFactory: SkuModelFactory;
+  readonly propFactory: BoardPropFactory;
+  readonly vfx = new SalonVfx();
+  readonly previewLayer = new HoverPreviewLayer();
+  private readonly motes: AmbientSunsetMotes;
+  vistaFraction = 0.21;
+
+  private readonly studio: SalonStudio;
+  private barRig: BarEnvironmentRig | null = null;
+  private musicPlaying = true;
+  private dayPhase = 0; // Continuous [0, 4): 0=Sunny -> 1=Sakura Sunset -> 2=Starry Night -> 3=Rainy Mint -> 0
+  private phaseGlideTarget: number | null = null;
+  private timeCycleSpeed = 1.0; // 1.0 = ~168s silky full island day-night cycle (0 = static)
+  readonly weatherState: BlendedWeather = createBlendedWeather('sunny');
+  private readonly envGroup = new THREE.Group();
+  private readonly boardGroup = new THREE.Group();
+  private readonly itemsGroup = new THREE.Group();
+  private readonly handGroup = new THREE.Group();
+  private readonly animGroup = new THREE.Group();
+
+  private rows = 4;
+  private cols = 4;
+  private boardW = 4 * CELL_STEP_X;
+  private boardD = 4 * CELL_STEP_Z;
+  private dockZ = 3.2;
+
+  private cells: (BoardCellVisual | null)[][] = [];
+  private handVisuals: HandTrayVisual[] = [];
+  private liveItems = new Map<number, LiveItem>();
+
+  private flights: FlightAnim[] = [];
+  private packAnims: PackAnim[] = [];
+  private unwrapAnims: UnwrapAnim[] = [];
+  private clocheLifts: ClocheLiftAnim[] = [];
+  private trayClears: TrayClearAnim[] = [];
+  private trayBounces: Array<{ mesh: THREE.Group; t: number }> = [];
+  private pendingSync: GameSnapshot | null = null;
+  private animating = false;
+  private animTimer = 0;
+
+  // Interactive drag & tap-to-place state
+  private dragIndex = -1;
+  private selectedHandIndex = -1;
+  private dragHoverCell: { row: number; col: number } | null = null;
+  private dragTargetPos = new THREE.Vector3();
+  private dragLastPos = new THREE.Vector3();
+  private dragSloshX = 0;
+  private dragSloshZ = 0;
+  private dragSloshVx = 0;
+  private dragSloshVz = 0;
+  private toolHighlightMode: 'none' | 'smash' | 'clearCol' = 'none';
+  private hoveredCol = -1;
+
+  // Camera shake trauma & idle clock
+  private clock = 0;
+  private trauma = 0;
+  private baseCamPos = new THREE.Vector3(0, 9, 7);
+  private camTarget = new THREE.Vector3(0, 0, 0.5);
+
+  private readonly ray = new THREE.Raycaster();
+  private readonly ndc = new THREE.Vector2();
+  private readonly tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly scratchVec = new THREE.Vector3();
+
+  private audioHooks: BoardAudioHooks = {};
+  private viewW = 412;
+  private viewH = 860;
+
+  constructor(renderer: THREE.WebGLRenderer, shadowSize = 2048) {
+    this.mats = createSalonMaterials();
+    this.vista = new MiamiSeasideVista(this.mats);
+    this.skuFactory = new SkuModelFactory(this.mats);
+    this.propFactory = new BoardPropFactory(this.mats);
+    this.studio = buildStudioLighting(this.scene, renderer, shadowSize);
+    this.motes = new AmbientSunsetMotes(this.mats.glowTex, 34);
+
+    this.scene.add(
+      this.envGroup,
+      this.boardGroup,
+      this.itemsGroup,
+      this.handGroup,
+      this.animGroup,
+      this.vfx.root,
+      this.previewLayer.root,
+      this.motes.points,
+    );
+  }
+
+  setAudioHooks(hooks: BoardAudioHooks): void {
+    this.audioHooks = hooks;
+  }
+
+  setMusicPlaying(playing: boolean): void {
+    this.musicPlaying = playing;
+  }
+
+  getWeather(): WeatherId {
+    return dominantWeatherForPhase(this.dayPhase);
+  }
+
+  getDayPhase(): number {
+    return this.dayPhase;
+  }
+
+  getTimeCycleSpeed(): number {
+    return this.timeCycleSpeed;
+  }
+
+  setTimeCycleSpeed(speed: number): void {
+    this.timeCycleSpeed = Math.max(0, Math.min(6, speed));
+  }
+
+  setWeather(id: WeatherId, instant = false): void {
+    const dest = phaseForWeather(id);
+    if (instant) {
+      this.dayPhase = dest;
+      this.phaseGlideTarget = null;
+      sampleContinuousWeather(this.weatherState, this.dayPhase);
+      this.studio.applyWeather(this.weatherState);
+      this.vista.applyWeather(this.weatherState);
+      this.motes.setWeatherMix(
+        this.weatherState.rainStrength,
+        this.weatherState.petalStrength,
+        this.weatherState.fireflyStrength,
+      );
+    } else {
+      // Find shortest forward/nearest modular path to smoothly glide to the requested time of day
+      let diff = ((dest - this.dayPhase) % 4 + 4) % 4;
+      if (diff > 2.5) diff -= 4;
+      this.phaseGlideTarget = this.dayPhase + diff;
+    }
+  }
+
+  /** Joyful 3D star celebration fountain across the counter on level victory! */
+  celebrateWin(): void {
+    const spots = [
+      new THREE.Vector3(-1.2, 0.25, -0.35),
+      new THREE.Vector3(0.0, 0.35, 0.05),
+      new THREE.Vector3(1.2, 0.25, -0.35),
+    ];
+    const hues = ['#ff9ebb', '#ffe066', '#88e4c4'];
+    for (let i = 0; i < spots.length; i++) {
+      this.vfx.starBurst(spots[i], hues[i], 3);
+    }
+  }
+
+  /** Triggers an instant crisp tap-wiggle bounce the moment a hand tray is touched/picked up! */
+  touchHandTray(trayIndex: number): void {
+    const hv = this.handVisuals[trayIndex];
+    if (!hv || !hv.root.visible) return;
+    hv.wiggleT = 0;
+  }
+
+  hitTestTurntable(sx: number, sy: number): boolean {
+    if (!this.barRig) return false;
+    const pt = this.screenToTable(sx, sy, this.scratchVec);
+    if (!pt) return false;
+    return Math.hypot(pt.x - this.barRig.turntablePos.x, pt.z - this.barRig.turntablePos.z) < 0.78;
+  }
+
+  isAnimating(): boolean {
+    return this.animating;
+  }
+
+  getDraggingIndex(): number {
+    return this.dragIndex;
+  }
+
+  getSelectedHandIndex(): number {
+    return this.selectedHandIndex;
+  }
+
+  selectHandTray(trayIndex: number): void {
+    if (trayIndex < 0) {
+      this.selectedHandIndex = -1;
+      this.dragHoverCell = null;
+      this.previewLayer.setSelectedHandPos(null);
+      this.previewLayer.clear();
+      this.refreshCoasterMaterials(null);
+      return;
+    }
+    const hv = this.handVisuals[trayIndex];
+    if (!hv || !hv.root.visible) {
+      this.selectHandTray(-1);
+      return;
+    }
+    this.selectedHandIndex = trayIndex;
+    hv.wiggleT = 0;
+    this.previewLayer.setSelectedHandPos(hv.homePos);
+    this.audioHooks.onPick?.();
+  }
+
+  setToolMode(mode: 'none' | 'smash' | 'clearCol'): void {
+    this.toolHighlightMode = mode;
+    this.hoveredCol = -1;
+    this.refreshCoasterMaterials(null);
+  }
+
+  /** Renders 1:1 transparent 3D portraits of all 8 cocktails & cakes for crisp HUD goal badges. */
+  renderSkuIcons(renderer: THREE.WebGLRenderer): Record<SkuId, HTMLCanvasElement> {
+    const size = 128;
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      samples: 4,
+    });
+    const iconScene = new THREE.Scene();
+    iconScene.environment = this.studio.envMap;
+    const key = new THREE.DirectionalLight(0xfffaf0, 1.48);
+    key.position.set(-2.4, 4.4, 3.2);
+    iconScene.add(key);
+    iconScene.add(new THREE.HemisphereLight(0xf6fdff, 0xc2d6df, 0.88));
+    const frontFill = new THREE.DirectionalLight(0xfffdf8, 0.55);
+    frontFill.position.set(0.8, 1.4, 3.6);
+    iconScene.add(frontFill);
+    const rim = new THREE.DirectionalLight(0xe6f8ff, 0.42);
+    rim.position.set(2.5, 2.5, -2.5);
+    iconScene.add(rim);
+
+    const iconCam = new THREE.PerspectiveCamera(27, 1, 0.1, 10);
+    iconCam.position.set(0.0, 0.56, 1.18);
+    iconCam.lookAt(0, 0.20, 0);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevClearColor = new THREE.Color();
+    renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = renderer.getClearAlpha();
+
+    const acesToSrgbByte = (linear: number, exp: number): number => {
+      const x = Math.max(0, linear * exp);
+      const mapped = Math.min(1, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+      const srgb = mapped <= 0.0031308 ? mapped * 12.92 : 1.055 * Math.pow(mapped, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(srgb * 255)));
+    };
+
+    const prevGlassOpacity = this.mats.glass.opacity;
+    this.mats.glass.opacity = 0.18;
+
+    const out = {} as Record<SkuId, HTMLCanvasElement>;
+    const pixels = new Uint8Array(size * size * 4);
+
+    for (const meta of SKU_LIST) {
+      const inst = this.skuFactory.create(meta.id);
+      const isCocktail = meta.category === 'cocktail';
+      // Slight hero angle so triangles/garnishes read at their best
+      inst.root.rotation.y = meta.category === 'dessert' ? 0.35 : -0.18;
+      if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.22);
+      else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.18);
+      else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.12);
+      else inst.root.scale.setScalar(0.95);
+      iconScene.add(inst.root);
+
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, true);
+      renderer.render(iconScene, iconCam);
+      renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+
+      const canvas = makeCanvas(size, size);
+      const ctx = canvas.getContext('2d')!;
+      const imgData = ctx.createImageData(size, size);
+      const dst = imgData.data;
+      // Flip Y + un-premultiply + apply ACES Filmic & linear->sRGB gamma (WebGLRenderTarget outputs raw linear!)
+      for (let y = 0; y < size; y++) {
+        const srcRow = (size - 1 - y) * size * 4;
+        const dstRow = y * size * 4;
+        for (let x = 0; x < size; x++) {
+          const si = srcRow + x * 4;
+          const di = dstRow + x * 4;
+          const a = pixels[si + 3];
+          if (a === 0) {
+            dst[di] = 0;
+            dst[di + 1] = 0;
+            dst[di + 2] = 0;
+            dst[di + 3] = 0;
+          } else if (isCocktail) {
+            // Custom liquid shader already outputs rich colors; restore alpha reduced by glass overlay so pills don't bleed white
+            const outA = a > 95 ? Math.min(255, Math.round(a * 1.42)) : a;
+            const invA = Math.min(1.18, 255 / a);
+            dst[di] = acesToSrgbByte((pixels[si] / 255) * invA, 0.88);
+            dst[di + 1] = acesToSrgbByte((pixels[si + 1] / 255) * invA, 0.88);
+            dst[di + 2] = acesToSrgbByte((pixels[si + 2] / 255) * invA, 0.88);
+            dst[di + 3] = outA;
+          } else {
+            const invA = 1 / (a / 255);
+            dst[di] = acesToSrgbByte((pixels[si] / 255) * invA, 1.16);
+            dst[di + 1] = acesToSrgbByte((pixels[si + 1] / 255) * invA, 1.16);
+            dst[di + 2] = acesToSrgbByte((pixels[si + 2] / 255) * invA, 1.16);
+            dst[di + 3] = a;
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      out[meta.id] = canvas;
+
+      iconScene.remove(inst.root);
+    }
+
+    this.mats.glass.opacity = prevGlassOpacity;
+
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(prevClearColor, prevClearAlpha);
+    rt.dispose();
+    return out;
+  }
+
+  cellWorldPos(row: number, col: number): THREE.Vector3 {
+    const x = (col - (this.cols - 1) * 0.5) * CELL_STEP_X;
+    const z = (row - (this.rows - 1) * 0.5) * CELL_STEP_Z;
+    return new THREE.Vector3(x, 0, z);
+  }
+
+  slotWorldPos(row: number, col: number, slot: number): THREE.Vector3 {
+    const base = this.cellWorldPos(row, col);
+    const [ox, oz] = SLOT_OFFSETS[slot] ?? [0, 0];
+    return new THREE.Vector3(base.x + ox, 0.068, base.z + oz);
+  }
+
+  resize(w: number, h: number): void {
+    this.viewW = w;
+    this.viewH = h;
+    const fit = fitSalonCamera(this.camera, this.boardW, this.boardD, this.dockZ, w, h);
+    this.baseCamPos.copy(fit.basePos);
+    this.camTarget.copy(fit.target);
+    this.vistaFraction = fit.vistaFraction;
+    const bandH = Math.max(48, Math.ceil(h * this.vistaFraction) + 22);
+    this.vista.resize(w, bandH);
+  }
+
+  /** Rebuilds the entire 3D Miami beach bar, coasters, trays, gift boxes, cloches, and bottom hand for a snapshot. */
+  syncSnapshot(snap: GameSnapshot, animateHandEntry = false): void {
+    this.clearRunningAnims();
+    this.clearGroup(this.envGroup);
+    this.clearGroup(this.boardGroup);
+    this.clearGroup(this.itemsGroup);
+    this.clearGroup(this.handGroup);
+    this.liveItems.clear();
+    this.vfx.clear();
+    this.previewLayer.clear();
+    this.previewLayer.setSelectedHandPos(null);
+    this.dragIndex = -1;
+    this.selectedHandIndex = -1;
+    this.dragHoverCell = null;
+
+    this.rows = snap.rows;
+    this.cols = snap.cols;
+    this.boardW = this.cols * CELL_STEP_X;
+    this.boardD = this.rows * CELL_STEP_Z;
+    this.dockZ = this.boardD * 0.5 + DOCK_OFFSET_Z;
+
+    this.studio.positionBarLights(this.boardW, this.boardD);
+    this.barRig = this.propFactory.createCafeEnvironment(this.boardW, this.boardD);
+    this.envGroup.add(this.barRig.root);
+    this.resize(this.viewW, this.viewH);
+
+    // Build board cells + single merged gold coaster rim mesh for the entire grid
+    this.cells = [];
+    const rimPositions: Array<[number, number]> = [];
+    for (let r = 0; r < snap.rows; r++) {
+      const rowVis: (BoardCellVisual | null)[] = [];
+      for (let c = 0; c < snap.cols; c++) {
+        const cell = snap.grid[r][c];
+        if (cell.kind === 'void') {
+          rowVis.push(null);
+          continue;
+        }
+        const pos = this.cellWorldPos(r, c);
+        rimPositions.push([pos.x, pos.z]);
+        const coaster = this.propFactory.createCoaster();
+        coaster.root.position.copy(pos);
+        this.boardGroup.add(coaster.root);
+
+        const vis: BoardCellVisual = {
+          row: r,
+          col: c,
+          worldPos: pos,
+          coaster,
+          trayMesh: null,
+          giftBox: null,
+          cloche: null,
+        };
+
+        if (cell.kind === 'placed') {
+          const tray = this.propFactory.createServingTray();
+          tray.position.copy(pos);
+          this.boardGroup.add(tray);
+          vis.trayMesh = tray;
+
+          for (let s = 0; s < TRAY_CAPACITY; s++) {
+            const u = cell.slots[s];
+            if (!u) continue;
+            const inst = this.skuFactory.create(u.sku);
+            const sp = this.slotWorldPos(r, c, s);
+            inst.root.position.copy(sp);
+            this.itemsGroup.add(inst.root);
+            this.liveItems.set(u.uid, {
+              uid: u.uid,
+              sku: u.sku,
+              inst,
+              row: r,
+              col: c,
+              slot: s,
+              bounceT: 1,
+              sloshX: 0,
+              sloshZ: 0,
+              sloshVx: 0,
+              sloshVz: 0,
+            });
+          }
+        } else if (cell.kind === 'giftbox') {
+          const box = this.propFactory.createGiftBox(cell.boxLayers);
+          box.root.position.copy(pos);
+          this.boardGroup.add(box.root);
+          vis.giftBox = box;
+        } else if (cell.kind === 'chargelock') {
+          const cloche = this.propFactory.createClocheLock(Math.max(1, cell.needPacks - snap.totalPacks));
+          cloche.root.position.copy(pos);
+          this.boardGroup.add(cloche.root);
+          vis.cloche = cloche;
+        }
+
+        rowVis.push(vis);
+      }
+      this.cells.push(rowVis);
+    }
+
+    const mergedRims = this.propFactory.createMergedCoasterRims(rimPositions);
+    if (mergedRims) this.boardGroup.add(mergedRims);
+
+    this.rebuildHandVisuals(snap, animateHandEntry);
+  }
+
+  private rebuildHandVisuals(snap: GameSnapshot, animateEntry: boolean): void {
+    this.clearGroup(this.handGroup);
+    this.handVisuals = [];
+    const spacing = 1.25;
+
+    for (let i = 0; i < snap.hand.length; i++) {
+      const h = snap.hand[i];
+      const home = new THREE.Vector3((i - 1) * spacing, HAND_TRAY_Y, this.dockZ);
+      const root = new THREE.Group();
+      root.position.copy(home);
+      if (animateEntry) root.position.x += 2.2 + i * 0.45;
+
+      const trayMesh = this.propFactory.createServingTray();
+      root.add(trayMesh);
+
+      const items: SkuMeshInstance[] = [];
+      if (!h.used && h.items.length > 0) {
+        for (let s = 0; s < h.items.length; s++) {
+          const u = h.items[s];
+          const inst = this.skuFactory.create(u.sku);
+          const [ox, oz] = SLOT_OFFSETS[s];
+          inst.root.position.set(ox, 0.068, oz);
+          root.add(inst.root);
+          items.push(inst);
+        }
+        root.visible = true;
+      } else {
+        root.visible = false;
+      }
+
+      this.handGroup.add(root);
+      this.handVisuals.push({
+        index: i,
+        homePos: home,
+        root,
+        trayMesh,
+        items,
+        slideT: animateEntry ? 0 : 1,
+        wiggleT: 1,
+      });
+    }
+  }
+
+  /** Plays choreographed 3D animations for a committed MoveResult, then settles onto `nextSnap`. */
+  playMoveResult(res: MoveResult, nextSnap: GameSnapshot): void {
+    this.previewLayer.clear();
+    this.previewLayer.setSelectedHandPos(null);
+    this.dragIndex = -1;
+    this.selectedHandIndex = -1;
+    this.dragHoverCell = null;
+    this.refreshCoasterMaterials(null);
+
+    if (res.action === 'reroll') {
+      this.audioHooks.onPick?.();
+      this.rebuildHandVisuals(nextSnap, true);
+      return;
+    }
+
+    if (res.action === 'smash' || res.action === 'clearCol') {
+      let hasClear = false;
+      for (const e of res.emptiedPlates) {
+        const p = this.cellWorldPos(e.row, e.col);
+        this.vfx.starBurst(p, '#ff9ebb', 1);
+        const cv = this.cells[e.row]?.[e.col];
+        if (cv?.trayMesh) {
+          hasClear = true;
+          this.trayClears.push({
+            mesh: cv.trayMesh,
+            startPos: cv.trayMesh.position.clone(),
+            delay: 0,
+            dur: 0.24,
+            t: 0,
+            started: false,
+            style: 'empty',
+          });
+        }
+        // Hide items on smashed cell cleanly right into the burst
+        for (const [uid, live] of this.liveItems) {
+          if (live.row === e.row && live.col === e.col) {
+            live.inst.root.visible = false;
+            this.liveItems.delete(uid);
+          }
+        }
+      }
+      for (const b of res.unwrappedBoxes) {
+        const p = this.cellWorldPos(b.row, b.col);
+        this.vfx.starBurst(p, '#ff8fab', 2);
+      }
+      this.trauma = Math.min(1, this.trauma + 0.30);
+      this.audioHooks.onBoxOpen?.();
+      if (hasClear) {
+        this.pendingSync = nextSnap;
+        this.animating = true;
+        this.animTimer = 0;
+      } else {
+        this.syncSnapshot(nextSnap, false);
+      }
+      return;
+    }
+
+    // Place tray action: commit the dragged tray items into the target cell visually, then animate transfers/packs!
+    if (res.placedAt) {
+      const { row, col, trayIndex } = res.placedAt;
+      const cellVis = this.cells[row]?.[col];
+      const hv = this.handVisuals[trayIndex];
+      if (cellVis && hv) {
+        hv.root.visible = false;
+        if (!cellVis.trayMesh) {
+          const tray = this.propFactory.createServingTray();
+          tray.position.copy(cellVis.worldPos);
+          this.boardGroup.add(tray);
+          cellVis.trayMesh = tray;
+        }
+        // Silky elastic squash-and-stretch settle on the newly landed tray!
+        this.trayBounces.push({ mesh: cellVis.trayMesh, t: 0 });
+        // Subtle tactile neighbor wave ripple on orthogonal adjacent trays
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const ncv = this.cells[row + dr]?.[col + dc];
+          if (ncv?.trayMesh) this.trayBounces.push({ mesh: ncv.trayMesh, t: 0.14 });
+        }
+        // Move the hand tray's SKU instances into liveItems at the placed cell
+        const srcHandItems = hv.items;
+        // Find matching uids from transfers or final grid
+        // Snapshot the placed tray items cleanly by matching order
+        const placedIds: Array<{ uid: number; sku: SkuId; inst: SkuMeshInstance; slot: number }> = [];
+        for (let s = 0; s < srcHandItems.length; s++) {
+          const inst = srcHandItems[s];
+          hv.root.remove(inst.root);
+          const worldStart = this.slotWorldPos(row, col, s);
+          inst.root.position.copy(worldStart);
+          inst.root.rotation.set(0, 0, 0);
+          inst.root.scale.set(1, 1, 1);
+          this.itemsGroup.add(inst.root);
+          placedIds.push({ uid: -1000 - s, sku: inst.sku, inst, slot: s });
+        }
+        hv.items = [];
+
+        // Reconcile newly placed item UIDs against nextSnap + transfers + packedPlates
+        const knownUids = new Set(this.liveItems.keys());
+        const newUids: Array<{ uid: number; sku: SkuId }> = [];
+        const addIfNew = (uid: number, sku: SkuId) => {
+          if (!knownUids.has(uid) && !newUids.some((x) => x.uid === uid)) {
+            newUids.push({ uid, sku });
+          }
+        };
+        for (const tr of res.transfers) addIfNew(tr.uid, tr.sku);
+        for (const pk of res.packedPlates) {
+          for (const uid of pk.itemUids) addIfNew(uid, pk.sku);
+        }
+        for (let rr = 0; rr < nextSnap.rows; rr++) {
+          for (let cc = 0; cc < nextSnap.cols; cc++) {
+            for (const u of nextSnap.grid[rr][cc].slots) {
+              if (u) addIfNew(u.uid, u.sku);
+            }
+          }
+        }
+        newUids.sort((a, b) => a.uid - b.uid);
+
+        for (let i = 0; i < placedIds.length; i++) {
+          const matchIdx = newUids.findIndex((u) => u.sku === placedIds[i].sku);
+          const assigned = matchIdx >= 0 ? newUids.splice(matchIdx, 1)[0] : { uid: placedIds[i].uid, sku: placedIds[i].sku };
+          this.liveItems.set(assigned.uid, {
+            uid: assigned.uid,
+            sku: assigned.sku,
+            inst: placedIds[i].inst,
+            row,
+            col,
+            slot: placedIds[i].slot,
+            bounceT: 0,
+            sloshX: 0,
+            sloshZ: 0,
+            sloshVx: (Math.random() - 0.5) * 4.5,
+            sloshVz: (Math.random() - 0.5) * 4.5,
+          });
+        }
+      }
+      this.audioHooks.onDrop?.();
+      this.vfx.ring(this.cellWorldPos(row, col), '#f4c892');
+    }
+
+    // Schedule buttery staggered parabolic transfer flight arcs + split cocktail/dessert ASMR foley!
+    let maxFlightEnd = 0;
+    if (res.transfers.length > 0) {
+      let cocktails = 0;
+      let desserts = 0;
+      for (const tr of res.transfers) {
+        if (SKU_BY_ID[tr.sku].category === 'dessert') desserts++;
+        else cocktails++;
+      }
+      if (cocktails > 0) this.audioHooks.onClink?.(cocktails);
+      if (desserts > 0) this.audioHooks.onCakePop?.(desserts);
+    }
+    for (let i = 0; i < res.transfers.length; i++) {
+      const tr = res.transfers[i];
+      const live = this.liveItems.get(tr.uid);
+      if (!live) continue;
+      const from = live.inst.root.position.clone();
+      const to = this.slotWorldPos(tr.toRow, tr.toCol, tr.toSlot);
+      const delay = tr.wave * 0.105 + (i % 4) * 0.032;
+      const dur = 0.30;
+      maxFlightEnd = Math.max(maxFlightEnd, delay + dur);
+      this.flights.push({ uid: tr.uid, inst: live.inst, from, to, delay, dur, t: 0, done: false });
+      live.row = tr.toRow;
+      live.col = tr.toCol;
+      live.slot = tr.toSlot;
+    }
+
+    // Schedule smooth animated vanish for emptied donor trays (ZERO stiff frozen empty trays left behind!)
+    const packedKeySet = new Set(res.packedPlates.map((p) => `${p.row},${p.col}`));
+    let maxClearEnd = maxFlightEnd;
+    for (const ep of res.emptiedPlates) {
+      if (packedKeySet.has(`${ep.row},${ep.col}`)) continue;
+      const cv = this.cells[ep.row]?.[ep.col];
+      if (!cv?.trayMesh) continue;
+      // Start vanishing right after the last item departs from this donor tray!
+      let lastDepart = 0.04;
+      for (let i = 0; i < res.transfers.length; i++) {
+        const tr = res.transfers[i];
+        if (tr.fromRow === ep.row && tr.fromCol === ep.col) {
+          const d = tr.wave * 0.105 + (i % 4) * 0.032;
+          lastDepart = Math.max(lastDepart, d + 0.08);
+        }
+      }
+      this.trayClears.push({
+        mesh: cv.trayMesh,
+        startPos: cv.trayMesh.position.clone(),
+        delay: lastDepart,
+        dur: 0.28,
+        t: 0,
+        started: false,
+        style: 'empty',
+      });
+      maxClearEnd = Math.max(maxClearEnd, lastDepart + 0.28);
+    }
+
+    // Schedule 6-pack box celebrations after transfers land
+    let maxPackEnd = maxClearEnd;
+    for (let i = 0; i < res.packedPlates.length; i++) {
+      const pk = res.packedPlates[i];
+      const items: SkuMeshInstance[] = [];
+      for (const uid of pk.itemUids) {
+        const live = this.liveItems.get(uid);
+        if (live) {
+          items.push(live.inst);
+          this.liveItems.delete(uid);
+        }
+      }
+      const pos = this.cellWorldPos(pk.row, pk.col);
+      const meta = SKU_BY_ID[pk.sku];
+      const box = this.propFactory.createPackBox(meta.colorHex);
+      box.root.position.copy(pos);
+      box.root.scale.setScalar(0.01);
+      box.root.visible = false;
+      this.animGroup.add(box.root);
+
+      const delay = maxFlightEnd + i * 0.09;
+      // Smoothly pop, spin & shrink the ceramic tray beneath the gift box instead of harsh instant hide!
+      const pcv = this.cells[pk.row]?.[pk.col];
+      if (pcv?.trayMesh) {
+        this.trayClears.push({
+          mesh: pcv.trayMesh,
+          startPos: pcv.trayMesh.position.clone(),
+          delay: delay + 0.14,
+          dur: 0.24,
+          t: 0,
+          started: false,
+          style: 'pack',
+        });
+      }
+
+      this.packAnims.push({
+        row: pk.row,
+        col: pk.col,
+        sku: pk.sku,
+        pos,
+        items,
+        box,
+        t: 0,
+        phase: 'hop',
+        flyFrom: pos.clone().add(new THREE.Vector3(0, 0.35, 0)),
+        flyTo: new THREE.Vector3(0, 1.5, -this.boardD * 0.5 - 2.6),
+        delay,
+        soundPlayed: false,
+      });
+      maxPackEnd = Math.max(maxPackEnd, delay + 0.78);
+    }
+
+    // Schedule ribbon gift box unwraps cleanly synchronized with packs
+    for (const ub of res.unwrappedBoxes) {
+      this.unwrapAnims.push({
+        row: ub.row,
+        col: ub.col,
+        newLayers: ub.newLayers,
+        pos: this.cellWorldPos(ub.row, ub.col),
+        opened: ub.opened,
+        t: 0,
+        delay: maxFlightEnd + 0.22,
+        triggered: false,
+      });
+    }
+
+    // Schedule cloche unlocks
+    for (const uc of res.unlockedCharges) {
+      const cv = this.cells[uc.row]?.[uc.col];
+      if (cv?.cloche) {
+        this.clocheLifts.push({
+          cloche: cv.cloche,
+          t: 0,
+          delay: maxFlightEnd + 0.28,
+          started: false,
+        });
+      }
+    }
+
+    // Update remaining cloche counts immediately
+    for (let r = 0; r < nextSnap.rows; r++) {
+      for (let c = 0; c < nextSnap.cols; c++) {
+        const cell = nextSnap.grid[r][c];
+        const vis = this.cells[r]?.[c];
+        if (cell.kind === 'chargelock' && vis?.cloche) {
+          vis.cloche.setRemaining(Math.max(0, cell.needPacks - nextSnap.totalPacks));
+        }
+      }
+    }
+
+    if (maxPackEnd <= 0.02 && this.unwrapAnims.length === 0 && this.clocheLifts.length === 0) {
+      // Pure placement with no swaps/packs: immediate snappy settle
+      this.syncSnapshot(nextSnap, res.dealtNewHand);
+      return;
+    }
+
+    this.pendingSync = nextSnap;
+    this.animating = true;
+    this.animTimer = 0;
+  }
+
+  // ── Pointer & Raycasting helpers ──
+
+  private setRayFromScreen(sx: number, sy: number): void {
+    this.ndc.set((sx / Math.max(1, this.viewW)) * 2 - 1, -(sy / Math.max(1, this.viewH)) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+  }
+
+  screenToTable(sx: number, sy: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    this.setRayFromScreen(sx, sy);
+    return this.ray.ray.intersectPlane(this.tablePlane, out);
+  }
+
+  /** Projects a 3D world point to 2D screen coordinates (useful for tutorial hand & automated QA clicks). */
+  worldToScreen(p: THREE.Vector3): [number, number] {
+    const v = p.clone().project(this.camera);
+    return [(v.x * 0.5 + 0.5) * this.viewW, (-v.y * 0.5 + 0.5) * this.viewH];
+  }
+
+  getHandTrayScreenPos(index: number): [number, number] | null {
+    const hv = this.handVisuals[index];
+    if (!hv || !hv.root.visible) return null;
+    return this.worldToScreen(hv.homePos.clone().add(new THREE.Vector3(0, 0.25, 0)));
+  }
+
+  getCellScreenPos(row: number, col: number): [number, number] | null {
+    const cv = this.cells[row]?.[col];
+    if (!cv) return null;
+    return this.worldToScreen(cv.worldPos.clone().add(new THREE.Vector3(0, 0.1, 0)));
+  }
+
+  hitTestHandTray(sx: number, sy: number): number {
+    const pt = this.screenToTable(sx, sy, this.scratchVec);
+    if (!pt) return -1;
+    let best = -1;
+    let bestD = 0.85;
+    for (const hv of this.handVisuals) {
+      if (!hv.root.visible || hv.slideT < 0.75) continue;
+      const d = Math.hypot(pt.x - hv.homePos.x, pt.z - hv.homePos.z);
+      if (d < bestD) {
+        bestD = d;
+        best = hv.index;
+      }
+    }
+    return best;
+  }
+
+  hitTestBoardCell(sx: number, sy: number, onlyEmpty = false, snap?: Readonly<GameSnapshot>): { row: number; col: number } | null {
+    const pt = this.screenToTable(sx, sy, this.scratchVec);
+    if (!pt) return null;
+    let best: { row: number; col: number } | null = null;
+    let bestD = 0.86;
+    for (let r = 0; r < this.cells.length; r++) {
+      for (let c = 0; c < this.cells[r].length; c++) {
+        const cv = this.cells[r][c];
+        if (!cv) continue;
+        if (onlyEmpty && snap && snap.grid[r][c].kind !== 'empty') continue;
+        const dx = Math.abs(pt.x - cv.worldPos.x);
+        const dz = Math.abs(pt.z - cv.worldPos.z);
+        if (dx < 0.76 && dz < 0.68) {
+          const d = Math.hypot(dx, dz);
+          if (d < bestD) {
+            bestD = d;
+            best = { row: r, col: c };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  beginDrag(trayIndex: number, sx: number, sy: number, liftBiasZ = 0): void {
+    const hv = this.handVisuals[trayIndex];
+    if (!hv || !hv.root.visible) return;
+    this.dragIndex = trayIndex;
+    this.selectedHandIndex = -1;
+    this.previewLayer.setSelectedHandPos(null);
+    this.dragHoverCell = null;
+    const pt = this.screenToTable(sx, sy, this.scratchVec);
+    if (pt) {
+      // Low 0.28 hover height keeps the held tray visually locked right over its true target cell!
+      this.dragTargetPos.set(pt.x, 0.28, pt.z + liftBiasZ);
+      this.dragLastPos.copy(this.dragTargetPos);
+    }
+    // Cheerful crisp tap-wiggle + springy lift impulse on pickup so tray & treats feel instantly alive!
+    hv.wiggleT = 0;
+    this.dragSloshX = 0;
+    this.dragSloshZ = 0;
+    this.dragSloshVx = 2.6;
+    this.dragSloshVz = -1.95;
+    this.audioHooks.onPick?.();
+  }
+
+  private applyHoverPreview(
+    trayIdx: number,
+    best: { row: number; col: number } | null,
+    previewFn: (trayIdx: number, r: number, c: number) => PreviewResult,
+  ): void {
+    const changed =
+      best?.row !== this.dragHoverCell?.row || best?.col !== this.dragHoverCell?.col;
+    this.dragHoverCell = best;
+
+    if (changed) {
+      if (best) {
+        const prev = previewFn(trayIdx, best.row, best.col);
+        this.refreshCoasterMaterials(prev);
+        const targetPos = this.cellWorldPos(best.row, best.col);
+        if (prev.valid) {
+          const links = prev.transfers.map((tr) => ({
+            from: this.cellWorldPos(tr.fromRow, tr.fromCol),
+            to: this.cellWorldPos(tr.toRow, tr.toCol),
+          }));
+          const packs = prev.willPack.map((p) => this.cellWorldPos(p.row, p.col));
+          this.previewLayer.setPreview(targetPos, links, packs);
+        } else {
+          this.previewLayer.clear();
+        }
+      } else {
+        this.refreshCoasterMaterials(null);
+        this.previewLayer.clear();
+      }
+    }
+  }
+
+  updateDrag(
+    sx: number,
+    sy: number,
+    snap: Readonly<GameSnapshot>,
+    previewFn: (trayIdx: number, r: number, c: number) => PreviewResult,
+    liftBiasZ = 0,
+  ): { row: number; col: number } | null {
+    if (this.dragIndex < 0) return null;
+    const pt = this.screenToTable(sx, sy, this.scratchVec);
+    if (!pt) return this.dragHoverCell;
+
+    const targetZ = pt.z + liftBiasZ;
+    this.dragTargetPos.set(pt.x, 0.28, targetZ);
+
+    // Anti-misdrop snap with sticky hysteresis: keeps current target steady until cursor moves decisively closer to another cell
+    let best: { row: number; col: number } | null = null;
+    let bestD = 0.68;
+    let prevDist = Infinity;
+    if (this.dragHoverCell) {
+      const pcv = this.cells[this.dragHoverCell.row]?.[this.dragHoverCell.col];
+      if (pcv && snap.grid[this.dragHoverCell.row][this.dragHoverCell.col].kind === 'empty') {
+        prevDist = Math.hypot(pt.x - pcv.worldPos.x, targetZ - pcv.worldPos.z);
+        if (prevDist < 0.78) {
+          best = this.dragHoverCell;
+          bestD = prevDist - 0.14;
+        }
+      }
+    }
+
+    for (let r = 0; r < snap.rows; r++) {
+      for (let c = 0; c < snap.cols; c++) {
+        if (snap.grid[r][c].kind !== 'empty') continue;
+        const cv = this.cells[r]?.[c];
+        if (!cv) continue;
+        const d = Math.hypot(pt.x - cv.worldPos.x, targetZ - cv.worldPos.z);
+        if (d < bestD) {
+          bestD = d;
+          best = { row: r, col: c };
+        }
+      }
+    }
+
+    this.applyHoverPreview(this.dragIndex, best, previewFn);
+    // Gentle silky magnetic pull (28%) toward snapped cell center so lock-in feels tactile & unmistakable!
+    if (best) {
+      const snapCv = this.cells[best.row]?.[best.col];
+      if (snapCv) {
+        this.dragTargetPos.x = THREE.MathUtils.lerp(pt.x, snapCv.worldPos.x, 0.28);
+        this.dragTargetPos.z = THREE.MathUtils.lerp(targetZ, snapCv.worldPos.z, 0.28);
+      }
+    }
+    return this.dragHoverCell;
+  }
+
+  /** Live desktop hover preview while a hand tray is selected in tap-to-place mode. */
+  updateSelectHover(
+    sx: number,
+    sy: number,
+    snap: Readonly<GameSnapshot>,
+    previewFn: (trayIdx: number, r: number, c: number) => PreviewResult,
+  ): void {
+    if (this.selectedHandIndex < 0) return;
+    const hit = this.hitTestBoardCell(sx, sy, true, snap);
+    this.applyHoverPreview(this.selectedHandIndex, hit, previewFn);
+  }
+
+  cancelDrag(): void {
+    this.dragIndex = -1;
+    this.dragHoverCell = null;
+    this.previewLayer.clear();
+    this.refreshCoasterMaterials(null);
+  }
+
+  updateToolHover(sx: number, sy: number): void {
+    if (this.toolHighlightMode === 'none') return;
+    const hit = this.hitTestBoardCell(sx, sy);
+    this.hoveredCol = hit ? hit.col : -1;
+    this.refreshCoasterMaterials(null);
+  }
+
+  private refreshCoasterMaterials(prev: PreviewResult | null): void {
+    const packSet = new Set(prev?.willPack.map((p) => `${p.row},${p.col}`) ?? []);
+    for (let r = 0; r < this.cells.length; r++) {
+      for (let c = 0; c < this.cells[r].length; c++) {
+        const cv = this.cells[r][c];
+        if (!cv) continue;
+        const isHover = this.dragHoverCell?.row === r && this.dragHoverCell?.col === c;
+        const isPack = packSet.has(`${r},${c}`);
+        const isColTool = this.toolHighlightMode === 'clearCol' && this.hoveredCol === c;
+        if (isPack) {
+          cv.coaster.base.material = this.mats.coasterPackGlow;
+        } else if (isHover || isColTool) {
+          cv.coaster.base.material = this.mats.coasterHover;
+        } else {
+          cv.coaster.base.material = this.mats.coasterBase;
+        }
+      }
+    }
+  }
+
+  update(dt: number): void {
+    const cdt = Math.min(0.05, Math.max(0.001, dt));
+    this.clock += cdt;
+
+    // Update subtle camera shake & micro breathing
+    if (this.trauma > 0.001) {
+      this.trauma = Math.max(0, this.trauma - cdt * 2.4);
+      const amp = this.trauma * this.trauma * 0.16;
+      this.camera.position.set(
+        this.baseCamPos.x + Math.sin(this.clock * 48) * amp,
+        this.baseCamPos.y + Math.cos(this.clock * 54) * amp * 0.6,
+        this.baseCamPos.z,
+      );
+      this.camera.lookAt(this.camTarget);
+    } else {
+      this.camera.position.copy(this.baseCamPos);
+      this.camera.lookAt(this.camTarget);
+    }
+
+    // Update hand trays (entry slide, drag follow, liquid slosh, snap-back spring)
+    for (const hv of this.handVisuals) {
+      if (!hv.root.visible) continue;
+
+      // Step crisp tap/pickup elastic wiggle envelope (0 -> 1 over ~0.42s)
+      if (hv.wiggleT < 1) {
+        hv.wiggleT = Math.min(1, hv.wiggleT + cdt * 2.45);
+      }
+      const wWave = hv.wiggleT < 1 ? Math.sin(hv.wiggleT * Math.PI * 3.0) * Math.exp(-hv.wiggleT * 4.6) : 0;
+      const wPop = hv.wiggleT < 1 ? Math.sin(hv.wiggleT * Math.PI * 2.0) * Math.exp(-hv.wiggleT * 5.2) : 0;
+
+      if (hv.index === this.dragIndex) {
+        const prevX = hv.root.position.x;
+        const prevZ = hv.root.position.z;
+        const alpha = 1 - Math.exp(-24 * cdt);
+        hv.root.position.lerp(this.dragTargetPos, alpha);
+        // Subtle buoyant vertical lift pop when first picked up + gentle live hand float
+        hv.root.position.y += Math.max(0, wPop) * 0.10 + Math.sin(this.clock * 4.4) * 0.014;
+        const vx = (hv.root.position.x - prevX) / cdt;
+        const vz = (hv.root.position.z - prevZ) / cdt;
+        const speedMag = Math.min(8.0, Math.hypot(vx, vz));
+
+        // Juicy damped spring inertia driven by drag motion -> silky playful follow-through wobble!
+        this.dragSloshVx += (-vx * 0.36 - this.dragSloshX * 28 - this.dragSloshVx * 4.4) * cdt;
+        this.dragSloshVz += (-vz * 0.36 - this.dragSloshZ * 28 - this.dragSloshVz * 4.4) * cdt;
+        this.dragSloshX = THREE.MathUtils.clamp(this.dragSloshX + this.dragSloshVx * cdt, -0.82, 0.82);
+        this.dragSloshZ = THREE.MathUtils.clamp(this.dragSloshZ + this.dragSloshVz * cdt, -0.82, 0.82);
+
+        // Tactile carried-tray banking tilt + crisp pickup wiggle rock + live buoyant micro-sway!
+        const liveRockZ = Math.sin(this.clock * 3.8 + hv.index) * 0.022;
+        const liveRockX = Math.cos(this.clock * 3.2 + hv.index) * 0.018;
+        const targetRotZ = THREE.MathUtils.clamp(-vx * 0.026 + this.dragSloshX * 0.16 + wWave * 0.13 + liveRockZ, -0.28, 0.28);
+        const targetRotX = THREE.MathUtils.clamp(vz * 0.026 - this.dragSloshZ * 0.16 + wWave * 0.08 + liveRockX, -0.24, 0.24);
+        hv.root.rotation.z = THREE.MathUtils.lerp(hv.root.rotation.z, targetRotZ, 1 - Math.exp(-20 * cdt));
+        hv.root.rotation.x = THREE.MathUtils.lerp(hv.root.rotation.x, targetRotX, 1 - Math.exp(-20 * cdt));
+
+        // Crisp tap-lift squash-stretch pop settling smoothly to 1.09× carried scale
+        const scBase = THREE.MathUtils.lerp(hv.root.scale.x, 1.09, alpha);
+        hv.root.scale.set(
+          scBase * (1 + wPop * 0.075),
+          scBase * (1 - wPop * 0.095),
+          scBase * (1 + wPop * 0.075),
+        );
+
+        // Per-item lively inertia sway + pickup Q-bounce + jelly squash-stretch on desserts + liquid slosh!
+        const wobbleEnergy = Math.min(
+          0.18,
+          Math.hypot(this.dragSloshVx, this.dragSloshVz) * 0.026 + speedMag * 0.009 + Math.abs(wWave) * 0.14 + 0.018,
+        );
+        for (let idx = 0; idx < hv.items.length; idx++) {
+          const it = hv.items[idx];
+          const ph = idx * 0.92;
+          const swayX = THREE.MathUtils.clamp(
+            this.dragSloshZ * 0.62 + wWave * 0.14 * Math.cos(ph) + Math.sin(this.clock * 8.5 + ph) * wobbleEnergy * 0.65,
+            -0.38,
+            0.38,
+          );
+          const swayZ = THREE.MathUtils.clamp(
+            -this.dragSloshX * 0.68 + wWave * 0.16 * Math.sin(ph + 0.7) + Math.cos(this.clock * 8.0 + ph) * wobbleEnergy * 0.65,
+            -0.40,
+            0.40,
+          );
+          it.root.rotation.set(swayX, 0, swayZ);
+
+          if (it.isDessert) {
+            const jiggle = Math.sin(this.clock * 14.0 + ph) * wobbleEnergy + wPop * 0.12;
+            it.root.scale.set(1 + jiggle * 0.80, 1 - jiggle * 1.08, 1 + jiggle * 0.80);
+          } else {
+            const bob = Math.sin(this.clock * 10.5 + ph) * wobbleEnergy * 0.36 + wPop * 0.06;
+            it.root.scale.set(1 + bob * 0.34, 1 - bob * 0.44, 1 + bob * 0.34);
+          }
+          if (it.liquidUniforms) {
+            it.liquidUniforms.uTime.value = this.clock;
+            it.liquidUniforms.uTilt.value.set(this.dragSloshX * 1.25 + wWave * 0.45, this.dragSloshZ * 1.25);
+          }
+        }
+      } else {
+        const isSelected = hv.index === this.selectedHandIndex;
+        if (hv.slideT < 1) {
+          hv.slideT = Math.min(1, hv.slideT + cdt * 5.2);
+          const ease = 1 - Math.pow(1 - hv.slideT, 3);
+          hv.root.position.x = THREE.MathUtils.lerp(hv.homePos.x + 2.2, hv.homePos.x, ease);
+          hv.root.position.y = hv.homePos.y + Math.sin(hv.slideT * Math.PI) * 0.12;
+          hv.root.position.z = hv.homePos.z;
+        } else {
+          const alpha = 1 - Math.exp(-16 * cdt);
+          const restPos = isSelected
+            ? new THREE.Vector3(
+                hv.homePos.x,
+                hv.homePos.y + 0.18 + Math.max(0, wPop) * 0.08 + Math.sin(this.clock * 4.5) * 0.022,
+                hv.homePos.z - 0.06,
+              )
+            : new THREE.Vector3(hv.homePos.x, hv.homePos.y + Math.max(0, wPop) * 0.05, hv.homePos.z);
+          hv.root.position.lerp(restPos, alpha);
+        }
+        const dampRot = Math.exp(-12 * cdt);
+        hv.root.rotation.x = hv.root.rotation.x * dampRot + wWave * 0.075;
+        hv.root.rotation.z = hv.root.rotation.z * dampRot + wWave * 0.125;
+        const targetSc = isSelected ? 1.08 : 1.0;
+        const curSc = THREE.MathUtils.lerp(hv.root.scale.x, targetSc, 1 - Math.exp(-14 * cdt));
+        hv.root.scale.set(
+          curSc * (1 + wPop * 0.07),
+          curSc * (1 - wPop * 0.09),
+          curSc * (1 + wPop * 0.07),
+        );
+
+        const damp = Math.exp(-11 * cdt);
+        for (let idx = 0; idx < hv.items.length; idx++) {
+          const it = hv.items[idx];
+          const ph = idx * 0.85;
+          if (isSelected || hv.wiggleT < 1) {
+            const idleAmp = isSelected ? 0.055 : 0;
+            it.root.rotation.set(
+              Math.sin(this.clock * 5.2 + ph) * idleAmp + wWave * 0.14 * Math.cos(ph),
+              0,
+              Math.cos(this.clock * 4.8 + ph) * idleAmp + wWave * 0.16 * Math.sin(ph + 0.6),
+            );
+            const j = wPop * (it.isDessert ? 0.14 : 0.06);
+            it.root.scale.set(1 + j, 1 - j * 1.2, 1 + j);
+          } else {
+            it.root.rotation.x *= damp;
+            it.root.rotation.z *= damp;
+            it.root.scale.lerp(new THREE.Vector3(1, 1, 1), 1 - damp);
+          }
+          if (it.liquidUniforms) {
+            it.liquidUniforms.uTime.value = this.clock;
+            it.liquidUniforms.uTilt.value.multiplyScalar(Math.exp(-6 * cdt));
+            if (hv.wiggleT < 1) {
+              it.liquidUniforms.uTilt.value.x += wWave * 0.35;
+            }
+          }
+        }
+      }
+    }
+
+    // Update live board items (liquid ambient sparkle, slosh damping, dessert Q-bounce)
+    for (const live of this.liveItems.values()) {
+      if (live.inst.liquidUniforms) {
+        live.inst.liquidUniforms.uTime.value = this.clock;
+        live.sloshVx += (-live.sloshX * 36 - live.sloshVx * 5.2) * cdt;
+        live.sloshVz += (-live.sloshZ * 36 - live.sloshVz * 5.2) * cdt;
+        live.sloshX += live.sloshVx * cdt;
+        live.sloshZ += live.sloshVz * cdt;
+        live.inst.liquidUniforms.uTilt.value.set(live.sloshX * 0.55, live.sloshZ * 0.55);
+      }
+      if (live.bounceT < 1) {
+        live.bounceT = Math.min(1, live.bounceT + cdt * 3.4);
+        const s = Math.sin(live.bounceT * Math.PI * 2.5) * Math.exp(-live.bounceT * 4.2);
+        const amp = live.inst.isDessert ? 0.22 : 0.10;
+        live.inst.root.scale.set(1 + s * amp, 1 - s * amp * 1.15, 1 + s * amp);
+      } else {
+        live.inst.root.scale.set(1, 1, 1);
+      }
+    }
+
+    // Step choreographed animation queue
+    if (this.animating) {
+      this.animTimer += cdt;
+      let anyActive = false;
+
+      // 1. Silky quintic-eased parabolic item transfers with gentle aerial banking & splash landing
+      for (const fl of this.flights) {
+        if (fl.done) continue;
+        anyActive = true;
+        if (this.animTimer < fl.delay) continue;
+        fl.t = Math.min(1, (this.animTimer - fl.delay) / fl.dur);
+        // Smooth quintic ease-in-out for weightless, luxurious glide!
+        const e = fl.t < 0.5 ? 16 * Math.pow(fl.t, 5) : 1 - Math.pow(-2 * fl.t + 2, 5) / 2;
+        const arc = Math.sin(fl.t * Math.PI);
+        fl.inst.root.position.lerpVectors(fl.from, fl.to, e);
+        fl.inst.root.position.y += arc * 0.66;
+        // Graceful subtle aerial bank into motion vector + elastic aerial stretch
+        const dx = fl.to.x - fl.from.x;
+        const dz = fl.to.z - fl.from.z;
+        fl.inst.root.rotation.z = -dx * arc * 0.16;
+        fl.inst.root.rotation.x = dz * arc * 0.16;
+        const airScale = 1 + arc * 0.08;
+        fl.inst.root.scale.set(1 / Math.sqrt(airScale), airScale, 1 / Math.sqrt(airScale));
+        if (fl.t >= 1) {
+          fl.done = true;
+          fl.inst.root.rotation.set(0, 0, 0);
+          fl.inst.root.scale.set(1, 1, 1);
+          const live = this.liveItems.get(fl.uid);
+          if (live) {
+            live.bounceT = 0;
+            live.sloshVx = dx * 4.2;
+            live.sloshVz = dz * 4.2;
+          }
+        }
+      }
+
+      // 2. Full 6-pack box celebrations
+      for (const pk of this.packAnims) {
+        if (pk.t >= 1 && pk.phase === 'fly') continue;
+        anyActive = true;
+        if (this.animTimer < pk.delay) continue;
+
+        if (!pk.soundPlayed) {
+          pk.soundPlayed = true;
+          const combo = this.packAnims.length >= 3 ? 3 : this.packAnims.length === 2 ? 2 : 1;
+          this.audioHooks.onPack?.(combo >= 2 ? 3 : 1);
+          // Juicy plump 3D popping Star Fragments + double glowing shockwave rings + pastel sugar confetti!
+          this.vfx.starBurst(pk.pos, SKU_BY_ID[pk.sku].colorHex, combo);
+          this.vfx.burst(pk.pos, SKU_BY_ID[pk.sku].colorHex, 14, true);
+          this.trauma = Math.min(1, this.trauma + (combo >= 2 ? 0.28 : 0.20));
+        }
+
+        const localT = this.animTimer - pk.delay;
+        if (localT < 0.24) {
+          // Hop up & converge smoothly inward into the center like magnetic treats jumping into a gift box!
+          pk.phase = 'hop';
+          const u = localT / 0.24;
+          for (let i = 0; i < pk.items.length; i++) {
+            const it = pk.items[i];
+            const iu = Math.max(0, Math.min(1, (u - i * 0.035) * 1.35));
+            const ease = iu * iu * (3 - 2 * iu);
+            it.root.position.x = THREE.MathUtils.lerp(it.root.position.x, pk.pos.x, ease * 0.35);
+            it.root.position.z = THREE.MathUtils.lerp(it.root.position.z, pk.pos.z, ease * 0.35);
+            it.root.position.y = 0.068 + Math.sin(iu * Math.PI * 0.65) * 0.38;
+            const shrink = 1 - Math.max(0, (iu - 0.55) / 0.45) * 0.42;
+            it.root.scale.setScalar(shrink);
+          }
+        } else if (localT < 0.44) {
+          // Tuck into pastel boutique gift box & snap lid shut with joyful elastic pop!
+          pk.phase = 'box';
+          const u = (localT - 0.24) / 0.20;
+          for (const it of pk.items) it.root.visible = false;
+          pk.box.root.visible = true;
+          const pop = u < 0.55 ? THREE.MathUtils.lerp(0.25, 1.18, u / 0.55) : THREE.MathUtils.lerp(1.18, 1.0, (u - 0.55) / 0.45);
+          pk.box.root.scale.setScalar(pop);
+          pk.box.lid.position.y = THREE.MathUtils.lerp(0.82, 0.46, Math.min(1, u * 1.45));
+        } else {
+          // Launch gift box gracefully to the top goal bar
+          pk.phase = 'fly';
+          pk.t = Math.min(1, (localT - 0.44) / 0.34);
+          const e = pk.t * pk.t * (3 - 2 * pk.t);
+          pk.box.root.position.lerpVectors(pk.flyFrom, pk.flyTo, e);
+          pk.box.root.position.y += Math.sin(pk.t * Math.PI) * 0.9;
+          pk.box.root.rotation.y = e * Math.PI * 1.25;
+          pk.box.root.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.36, e));
+          if (pk.t >= 1) pk.box.root.visible = false;
+        }
+      }
+
+      // 2.5. Smooth elastic pop-spin-vanish for emptied & packed ceramic trays (ZERO stiff frozen trays!)
+      for (const tc of this.trayClears) {
+        if (tc.t >= 1) continue;
+        anyActive = true;
+        if (this.animTimer < tc.delay) continue;
+        if (!tc.started) {
+          tc.started = true;
+          if (tc.style === 'empty') {
+            this.vfx.ring(tc.startPos, '#9ad8c6');
+          }
+        }
+        tc.t = Math.min(1, (this.animTimer - tc.delay) / tc.dur);
+        // Cute anticipation pop (0..0.28) followed by silky spin-shrink exit (0.28..1.0)
+        if (tc.t < 0.28) {
+          const u = tc.t / 0.28;
+          const sc = 1 + Math.sin(u * Math.PI * 0.5) * 0.11;
+          tc.mesh.scale.set(sc, 1 - u * 0.12, sc);
+          tc.mesh.position.y = tc.startPos.y + u * 0.06;
+        } else {
+          const u = (tc.t - 0.28) / 0.72;
+          const shrink = Math.max(0.001, 1 - u * u);
+          tc.mesh.scale.setScalar(shrink * 1.08);
+          tc.mesh.position.y = tc.startPos.y + 0.06 + (tc.style === 'empty' ? u * 0.14 : -u * 0.04);
+          tc.mesh.rotation.y = u * 0.65;
+        }
+        if (tc.t >= 1) {
+          tc.mesh.visible = false;
+        }
+      }
+
+      // 3. Gift box ribbon unwraps
+      for (const ub of this.unwrapAnims) {
+        if (ub.triggered && ub.t >= 1) continue;
+        anyActive = true;
+        if (this.animTimer < ub.delay) continue;
+        const cv = this.cells[ub.row]?.[ub.col];
+        if (!ub.triggered) {
+          ub.triggered = true;
+          if (ub.opened) {
+            this.audioHooks.onBoxOpen?.();
+            this.vfx.starBurst(ub.pos, '#ff8fab', 2);
+            this.vfx.burst(ub.pos, '#ffd6e4', 12, true);
+          } else {
+            this.audioHooks.onRibbon?.();
+            this.vfx.burst(ub.pos, '#ffd27d', 14, true);
+          }
+          if (cv?.giftBox) cv.giftBox.setLayers(ub.newLayers);
+        }
+        ub.t = Math.min(1, (this.animTimer - ub.delay) / 0.28);
+        if (cv?.giftBox) {
+          if (ub.opened) {
+            cv.giftBox.lid.position.y = 0.45 + ub.t * 0.75;
+            cv.giftBox.lid.rotation.z = ub.t * 0.7;
+            cv.giftBox.root.scale.setScalar(Math.max(0.01, 1 - ub.t));
+          } else {
+            const shake = Math.sin(ub.t * Math.PI * 5) * (1 - ub.t) * 0.08;
+            cv.giftBox.root.rotation.z = shake;
+          }
+        }
+      }
+
+      // 4. Frosted cloche unlock lifts
+      for (const cl of this.clocheLifts) {
+        if (cl.t >= 1) continue;
+        anyActive = true;
+        if (this.animTimer < cl.delay) continue;
+        if (!cl.started) {
+          cl.started = true;
+          this.audioHooks.onUnlock?.();
+          this.vfx.starBurst(cl.cloche.root.position, '#88e4c4', 2);
+        }
+        cl.t = Math.min(1, (this.animTimer - cl.delay) / 0.35);
+        cl.cloche.dome.position.y = 0.042 + cl.t * 1.4;
+        cl.cloche.root.scale.setScalar(Math.max(0.01, 1 - cl.t));
+      }
+
+      if (!anyActive && this.pendingSync) {
+        const snap = this.pendingSync;
+        this.pendingSync = null;
+        this.animating = false;
+        const freshHand = snap.hand.some((h) => !h.used) && this.handVisuals.every((hv) => !hv.root.visible);
+        this.syncSnapshot(snap, freshHand);
+      }
+    }
+
+    // Update elastic tray landing squash-and-stretch ripples
+    for (let i = this.trayBounces.length - 1; i >= 0; i--) {
+      const tb = this.trayBounces[i];
+      tb.t += cdt * 3.6;
+      if (tb.t >= 1) {
+        tb.mesh.scale.set(1, 1, 1);
+        this.trayBounces.splice(i, 1);
+        continue;
+      }
+      const wave = Math.sin(tb.t * Math.PI * 2.5) * Math.exp(-tb.t * 4.5);
+      tb.mesh.scale.set(1 + wave * 0.085, 1 - wave * 0.14, 1 + wave * 0.085);
+    }
+
+    // Silky continuous real-time Time-of-Day & Weather Cycle (slowly glides across Sunny -> Sunset -> Starry -> Mint Rain!)
+    if (this.phaseGlideTarget !== null) {
+      const diff = this.phaseGlideTarget - this.dayPhase;
+      if (Math.abs(diff) < 0.008) {
+        this.dayPhase = ((this.phaseGlideTarget % 4) + 4) % 4;
+        this.phaseGlideTarget = null;
+      } else {
+        this.dayPhase += diff * (1 - Math.exp(-3.4 * cdt));
+      }
+    } else if (this.timeCycleSpeed > 0.001) {
+      // 1 full gentle 4-mood island day = 160s at 1.0x speed (slow, soothing, unmistakable shadow & sky evolution!)
+      this.dayPhase = (this.dayPhase + (cdt * this.timeCycleSpeed) / 40) % 4;
+    }
+    sampleContinuousWeather(this.weatherState, this.dayPhase);
+    this.studio.applyWeather(this.weatherState);
+    this.vista.applyWeather(this.weatherState);
+    this.motes.setWeatherMix(
+      this.weatherState.rainStrength,
+      this.weatherState.petalStrength,
+      this.weatherState.fireflyStrength,
+    );
+
+    this.studio.update(this.clock);
+    this.barRig?.update(cdt, this.musicPlaying);
+    this.vista.update(cdt);
+    this.vfx.update(cdt);
+    this.previewLayer.update(cdt);
+    this.motes.update(cdt);
+  }
+
+  private clearRunningAnims(): void {
+    this.flights = [];
+    this.packAnims = [];
+    this.unwrapAnims = [];
+    this.clocheLifts = [];
+    this.trayClears = [];
+    this.trayBounces = [];
+    this.pendingSync = null;
+    this.animating = false;
+    this.clearGroup(this.animGroup);
+  }
+
+  private clearGroup(g: THREE.Group): void {
+    while (g.children.length > 0) g.remove(g.children[0]);
+  }
+}
