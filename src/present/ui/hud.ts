@@ -847,13 +847,18 @@ export class SalonHud {
     ctx.fillText('每日特调', rightSecX + secW / 2, secY + secH / 2 + 0.5);
     this.hits.push({ id: 'pick_random', x: rightSecX, y: secY, w: secW, h: secH });
 
-    // Subtle bottom micro-caption on taller viewports
+    // Subtle bottom micro-caption on taller viewports (warm cocoa + soft cream halo for instant legibility!)
     if (H >= 740) {
-      ctx.fillStyle = 'rgba(255, 251, 240, 0.90)';
+      ctx.save();
       ctx.font = `700 10.5px ${FONT_UI}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('点击下方唱盘或右上角可随时切换海岛时段与音乐', W / 2, botY + 3);
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(255, 252, 244, 0.90)';
+      ctx.strokeText('点击上方唱盘或右上角可随时切换海岛时段与音乐', W / 2, botY + 3);
+      ctx.fillStyle = '#7d5d48';
+      ctx.fillText('点击上方唱盘或右上角可随时切换海岛时段与音乐', W / 2, botY + 3);
+      ctx.restore();
     }
   }
 

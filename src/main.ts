@@ -303,6 +303,7 @@ function bootstrap(): void {
     }
     boardView.syncSnapshot(engine.getState(), true);
     hud.markDirty();
+    tuningPanel?.setFabVisible(!showTitle);
     tuningPanel?.sync();
   };
 
@@ -339,6 +340,7 @@ function bootstrap(): void {
       openLevel(0);
     },
   });
+  tuningPanel.setFabVisible(!showTitle);
 
   const buildTutorialState = (): TutorialOverlayState | null => {
     if (save.tutorialDone) return null;
@@ -436,6 +438,7 @@ function bootstrap(): void {
       showTitle = false;
       drawerOpen = false;
       boardView.setTitleMode(false);
+      tuningPanel?.setFabVisible(true);
       audio.playPick();
       plat.vibrate('light');
       hud.markDirty();
@@ -447,6 +450,7 @@ function bootstrap(): void {
       boardView.setToolMode('none');
       showTitle = true;
       boardView.setTitleMode(true);
+      tuningPanel?.setFabVisible(false);
       audio.playPick();
       hud.markDirty();
       return true;
@@ -774,7 +778,17 @@ function bootstrap(): void {
     }
 
     const rawSnap = engine.getState();
-    const effectiveSnap = winDemoActive ? { ...rawSnap, status: 'won' as const } : rawSnap;
+    const effectiveSnap = winDemoActive
+      ? {
+          ...rawSnap,
+          status: 'won' as const,
+          moves: rawSnap.moves > 0 ? rawSnap.moves : 28,
+          totalPacks:
+            rawSnap.totalPacks > 0
+              ? rawSnap.totalPacks
+              : engine.getLevel().quotas.reduce((s, q) => s + q.need, 0),
+        }
+      : rawSnap;
     const isWon = effectiveSnap.status === 'won';
 
     // Advance victory 1-2-3 sequential star reveal + crisp star chime ticks
@@ -876,6 +890,7 @@ function bootstrap(): void {
       drawerOpen = false;
       winDemoActive = false;
       boardView.setTitleMode(open, instant);
+      tuningPanel?.setFabVisible(!open);
       hud.markDirty();
     },
     winDemo: (stars: 1 | 2 | 3 = 3) => {

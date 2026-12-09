@@ -925,13 +925,15 @@ export class BoardPropFactory {
       propParts.push({ geo: umbConeGeo, color: u.col, pos: [jarX + u.dx, u.dy, jarZ + u.dz], rot: [u.rx, 0, u.rz] });
     }
 
-    // 5D. Cute inlaid pastel-mint maple corner pegs on the raised creamy-maple puzzle board (matches NB3 header rivets!)
+    // 5D. Cute inlaid pastel-mint maple corner pegs + butter-gold glass dome finial knob
     const pegGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.012, 12);
     const pegX = boardW * 0.5 + 0.075;
     const pegZ = boardD * 0.5 + 0.075;
     for (const [px, pz] of [[-pegX, -pegZ], [pegX, -pegZ], [-pegX, pegZ], [pegX, pegZ]]) {
       propParts.push({ geo: pegGeo, color: 0x76dec0, pos: [px, 0.004, pz] });
     }
+    const miniKnobGeo = new THREE.SphereGeometry(0.028, 10, 10);
+    propParts.push({ geo: miniKnobGeo, color: 0xffe49e, pos: [standX, 0.415, standZ] });
 
     const propsMesh = new THREE.Mesh(bakeAndMerge(propParts), this.mats.matteDessert);
     propsMesh.castShadow = true;
@@ -951,9 +953,7 @@ export class BoardPropFactory {
     miniDomeMesh.position.set(standX, 0.118, standZ);
     miniDomeMesh.renderOrder = 3;
     env.add(miniDomeMesh);
-    const miniKnob = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), this.mats.porcelain);
-    miniKnob.position.set(standX, 0.415, standZ);
-    env.add(miniKnob);
+    miniKnobGeo.dispose();
 
     potGeo.dispose();
     potRim.dispose();

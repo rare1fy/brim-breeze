@@ -223,6 +223,16 @@ export class DifficultyTuningPanel {
     this.setOpen(!this.open);
   }
 
+  /** Cleanly hides the floating tuning FAB on narrow mobile Title Screen so CTA stays pure! */
+  setFabVisible(visible: boolean): void {
+    if (!this.fab) return;
+    if (!visible && typeof window !== 'undefined' && window.innerWidth < 880) {
+      this.fab.style.display = 'none';
+    } else {
+      this.fab.style.display = '';
+    }
+  }
+
   sync(): void {
     if (!this.root || !this.fab) return;
     const applied = this.cb.getTuning();
