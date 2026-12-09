@@ -845,69 +845,139 @@ export class BoardPropFactory {
       noteSprites.push({ sp, phase: i * 0.33, baseX, speed: 0.30 + (i % 2) * 0.05 });
     }
 
-    // 5. Minimal Cute Back-Left ACNH Island Cafe Props (1 draw call: potted leafy sprout + pastel cream pitcher & umbrella cup!)
-    const leftPropX = -Math.min(1.62, boardW * 0.38 + 0.16);
+    // 5. Charming Back-Left ACNH Bakery Corner Props (1 draw call solid + 1 tiny crystal macaron dome!):
+    // Terracotta tropical plant with hibiscus flower + pastel macaron tower under glass cloche + umbrella cup!
+    const leftPropX = -Math.min(1.60, boardW * 0.37 + 0.16);
     const propParts: BakePart[] = [];
 
-    // Adorable small terracotta pot with plump matte green tropical leaf sprigs
-    const potX = leftPropX - 0.10;
-    const potZ = ledgeZ - 0.06;
-    const potGeo = new THREE.CylinderGeometry(0.17, 0.13, 0.24, 16);
-    const potRim = new THREE.TorusGeometry(0.175, 0.026, 8, 16);
-    const soilGeo = new THREE.CircleGeometry(0.155, 14);
+    // 5A. Sculpted terracotta pot with lush tropical leaves & tiny coral-pink hibiscus bloom
+    const potX = leftPropX - 0.16;
+    const potZ = ledgeZ - 0.04;
+    const potGeo = new THREE.CylinderGeometry(0.16, 0.12, 0.22, 16);
+    const potRim = new THREE.TorusGeometry(0.165, 0.025, 8, 16);
+    const soilGeo = new THREE.CircleGeometry(0.145, 14);
     soilGeo.rotateX(-Math.PI / 2);
-    const leafGeo = new THREE.SphereGeometry(0.16, 10, 8);
-    leafGeo.scale(1.35, 0.26, 0.62);
-    leafGeo.translate(0.14, 0, 0);
+    const leafGeo = new THREE.SphereGeometry(0.155, 10, 8);
+    leafGeo.scale(1.38, 0.25, 0.64);
+    leafGeo.translate(0.135, 0, 0);
+    const hibGeo = new THREE.SphereGeometry(0.036, 8, 8);
 
-    propParts.push({ geo: potGeo, color: 0xe39678, ao: [-0.12, 0.12, 0.84, 1.0], pos: [potX, 0.12, potZ] });
-    propParts.push({ geo: potRim, color: 0xeba488, pos: [potX, 0.23, potZ], rot: [Math.PI / 2, 0, 0] });
-    propParts.push({ geo: soilGeo, color: 0x7c5c46, pos: [potX, 0.232, potZ] });
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2 + 0.3;
+    propParts.push({ geo: potGeo, color: 0xec9876, ao: [-0.11, 0.11, 0.85, 1.0], pos: [potX, 0.11, potZ] });
+    propParts.push({ geo: potRim, color: 0xf4aa8c, pos: [potX, 0.215, potZ], rot: [Math.PI / 2, 0, 0] });
+    propParts.push({ geo: soilGeo, color: 0x826048, pos: [potX, 0.218, potZ] });
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.25;
       propParts.push({
         geo: leafGeo,
-        color: k % 2 === 0 ? 0x6ac056 : 0x86d464,
-        pos: [potX, 0.26 + (k % 2) * 0.05, potZ],
-        rot: [0.18, a, 0.42 + (k % 2) * 0.12],
+        color: k % 2 === 0 ? 0x4ec84e : 0x76e05c,
+        pos: [potX, 0.245 + (k % 2) * 0.055, potZ],
+        rot: [0.16, a, 0.44 + (k % 2) * 0.12],
       });
     }
+    // Cute coral-pink hibiscus flower perched atop the plant
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      propParts.push({
+        geo: hibGeo,
+        color: 0xff7ea4,
+        pos: [potX + 0.05 + Math.cos(a) * 0.044, 0.365, potZ + 0.04 + Math.sin(a) * 0.044],
+        scale: [1.0, 0.45, 1.0],
+      });
+    }
+    propParts.push({ geo: hibGeo, color: 0xffe054, pos: [potX + 0.05, 0.376, potZ + 0.04], scale: [0.55, 0.55, 0.55] });
 
-    // Cute cream ceramic jar holding colorful pastel cocktail paper umbrellas
-    const jarX = leftPropX + 0.42;
-    const jarZ = ledgeZ + 0.04;
-    const jarGeo = new THREE.CylinderGeometry(0.115, 0.10, 0.23, 16);
-    const umbConeGeo = new THREE.ConeGeometry(0.14, 0.065, 10);
-    const umbStickGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.32, 6);
-    propParts.push({ geo: jarGeo, color: 0xfff8ea, ao: [-0.11, 0.11, 0.86, 1.0], pos: [jarX, 0.115, jarZ] });
+    // 5B. Miniature French Macaron Display Stand under Crystal Dome (signature patisserie hero prop!)
+    const standX = leftPropX + 0.44;
+    const standZ = ledgeZ + 0.03;
+    const standFoot = new THREE.CylinderGeometry(0.11, 0.15, 0.09, 16);
+    const standPlate = new THREE.CylinderGeometry(0.24, 0.22, 0.034, 20);
+    const macGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.036, 14);
+    const macCream = new THREE.CylinderGeometry(0.064, 0.064, 0.012, 14);
+    propParts.push({ geo: standFoot, color: 0xf4dec4, ao: [-0.045, 0.045, 0.86, 1.0], pos: [standX, 0.045, standZ] });
+    propParts.push({ geo: standPlate, color: 0xfffdf6, ao: [-0.017, 0.017, 0.88, 1.0], pos: [standX, 0.102, standZ] });
+    const macSpecs: Array<[number, number, number, number]> = [
+      [-0.072, 0.138, 0.042, 0xff82aa],
+      [0.072, 0.138, 0.042, 0x6ee0be],
+      [0.0, 0.138, -0.065, 0xffe066],
+      [-0.032, 0.184, 0.008, 0xc098ff],
+      [0.044, 0.184, -0.012, 0xffa878],
+      [0.004, 0.228, 0.0, 0xff6e98],
+    ];
+    for (const [mx, my, mz, mCol] of macSpecs) {
+      propParts.push({ geo: macGeo, color: mCol, pos: [standX + mx, my, standZ + mz] });
+      propParts.push({ geo: macCream, color: 0xfffbf2, pos: [standX + mx, my, standZ + mz] });
+    }
+
+    // 5C. Cute cream ceramic jar holding pastel cocktail paper umbrellas tucked beside the macaron stand
+    const jarX = leftPropX + 0.96;
+    const jarZ = ledgeZ - 0.06;
+    const jarGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.20, 14);
+    const umbConeGeo = new THREE.ConeGeometry(0.12, 0.056, 10);
+    const umbStickGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.28, 6);
+    propParts.push({ geo: jarGeo, color: 0xfffaf0, ao: [-0.10, 0.10, 0.86, 1.0], pos: [jarX, 0.10, jarZ] });
     const umbs = [
-      { dx: -0.10, dy: 0.40, dz: 0.02, rx: 0.18, rz: 0.36, col: 0xffd966 },
-      { dx: 0.11, dy: 0.42, dz: -0.02, rx: -0.16, rz: -0.34, col: 0xff92ae },
-      { dx: 0.0, dy: 0.46, dz: -0.04, rx: -0.22, rz: 0.06, col: 0x86dec6 },
+      { dx: -0.08, dy: 0.35, dz: 0.02, rx: 0.18, rz: 0.34, col: 0xffdf58 },
+      { dx: 0.09, dy: 0.37, dz: -0.02, rx: -0.16, rz: -0.32, col: 0xff84aa },
+      { dx: 0.0, dy: 0.40, dz: -0.03, rx: -0.20, rz: 0.06, col: 0x68dec0 },
     ];
     for (const u of umbs) {
-      propParts.push({ geo: umbStickGeo, color: 0xdfb888, pos: [jarX + u.dx * 0.45, 0.28, jarZ + u.dz * 0.45], rot: [u.rx, 0, u.rz] });
+      propParts.push({ geo: umbStickGeo, color: 0xdfb888, pos: [jarX + u.dx * 0.45, 0.24, jarZ + u.dz * 0.45], rot: [u.rx, 0, u.rz] });
       propParts.push({ geo: umbConeGeo, color: u.col, pos: [jarX + u.dx, u.dy, jarZ + u.dz], rot: [u.rx, 0, u.rz] });
+    }
+
+    // 5D. Cute inlaid pastel-mint maple corner pegs on the raised creamy-maple puzzle board (matches NB3 header rivets!)
+    const pegGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.012, 12);
+    const pegX = boardW * 0.5 + 0.075;
+    const pegZ = boardD * 0.5 + 0.075;
+    for (const [px, pz] of [[-pegX, -pegZ], [pegX, -pegZ], [-pegX, pegZ], [pegX, pegZ]]) {
+      propParts.push({ geo: pegGeo, color: 0x76dec0, pos: [px, 0.004, pz] });
     }
 
     const propsMesh = new THREE.Mesh(bakeAndMerge(propParts), this.mats.matteDessert);
     propsMesh.castShadow = true;
     propsMesh.receiveShadow = true;
     env.add(propsMesh);
+
+    // Crystal glass display dome over the pastel macaron tower!
+    const miniDomePts = [
+      new THREE.Vector2(0.215, 0.0),
+      new THREE.Vector2(0.215, 0.12),
+      new THREE.Vector2(0.185, 0.20),
+      new THREE.Vector2(0.105, 0.265),
+      new THREE.Vector2(0.001, 0.285),
+    ];
+    const miniDomeGeo = new THREE.LatheGeometry(miniDomePts, 20);
+    const miniDomeMesh = new THREE.Mesh(miniDomeGeo, this.mats.frostedCloche);
+    miniDomeMesh.position.set(standX, 0.118, standZ);
+    miniDomeMesh.renderOrder = 3;
+    env.add(miniDomeMesh);
+    const miniKnob = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), this.mats.porcelain);
+    miniKnob.position.set(standX, 0.415, standZ);
+    env.add(miniKnob);
+
     potGeo.dispose();
     potRim.dispose();
     soilGeo.dispose();
     leafGeo.dispose();
+    hibGeo.dispose();
+    standFoot.dispose();
+    standPlate.dispose();
+    macGeo.dispose();
+    macCream.dispose();
     jarGeo.dispose();
     umbConeGeo.dispose();
     umbStickGeo.dispose();
+    pegGeo.dispose();
 
-    // 6. Soft Airy Daylight Contact Shadows (1 draw call)
+    // 6. Soft Airy Daylight Contact Shadows (grounds props, turntable & raised maple board cleanly in 1 draw call!)
     const contactGeo = mergeShadowQuads([
-      { x: potX + 0.04, y: 0.005, z: potZ + 0.06, w: 0.46, d: 0.46 },
-      { x: jarX + 0.04, y: 0.005, z: jarZ + 0.06, w: 0.36, d: 0.36 },
+      { x: potX + 0.04, y: 0.005, z: potZ + 0.05, w: 0.44, d: 0.44 },
+      { x: standX + 0.04, y: 0.005, z: standZ + 0.06, w: 0.56, d: 0.56 },
+      { x: jarX + 0.03, y: 0.005, z: jarZ + 0.05, w: 0.30, d: 0.30 },
       { x: ttX + 0.06, y: 0.005, z: ttZ + 0.08, w: 1.38, d: 1.02 },
-      { x: 0, y: 0.007, z: boardD * 0.5 + 0.20, w: boardW + 0.46, d: 0.24 },
+      // Soft grounding shadow strip under the raised chunky creamy-maple board slab!
+      { x: 0.06, y: -0.004, z: boardD * 0.5 + 0.21, w: boardW + 0.44, d: 0.28 },
+      { x: boardW * 0.5 + 0.21, y: -0.004, z: 0.05, w: 0.26, d: boardD + 0.38 },
     ]);
     const contactMesh = new THREE.Mesh(contactGeo, this.contactShadowMat);
     contactMesh.renderOrder = 1;

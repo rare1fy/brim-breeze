@@ -132,6 +132,7 @@ export interface BoardAudioHooks {
   onRibbon?(): void;
   onBoxOpen?(): void;
   onUnlock?(): void;
+  onGoalArrive?(sku: SkuId): void;
 }
 
 export class SalonBoardView {
@@ -192,11 +193,15 @@ export class SalonBoardView {
   private toolHighlightMode: 'none' | 'smash' | 'clearCol' = 'none';
   private hoveredCol = -1;
 
-  // Camera shake trauma & idle clock
+  // Camera shake trauma, title camera breathing & idle clock
   private clock = 0;
   private trauma = 0;
+  private titleMode = false;
+  private titleBlend = 0; // 0 = gameplay camera, 1 = relaxed sunlit live-3D title screen showcase
   private baseCamPos = new THREE.Vector3(0, 9, 7);
   private camTarget = new THREE.Vector3(0, 0, 0.5);
+  private nearCompleteKeys = new Set<string>();
+  private goalTargetResolver: ((sku: SkuId) => [number, number] | null) | null = null;
 
   private readonly ray = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
@@ -229,6 +234,15 @@ export class SalonBoardView {
 
   setAudioHooks(hooks: BoardAudioHooks): void {
     this.audioHooks = hooks;
+  }
+
+  setGoalTargetResolver(fn: (sku: SkuId) => [number, number] | null): void {
+    this.goalTargetResolver = fn;
+  }
+
+  setTitleMode(active: boolean, instant = false): void {
+    this.titleMode = active;
+    if (instant) this.titleBlend = active ? 1 : 0;
   }
 
   setMusicPlaying(playing: boolean): void {
@@ -347,14 +361,14 @@ export class SalonBoardView {
     });
     const iconScene = new THREE.Scene();
     iconScene.environment = this.studio.envMap;
-    const key = new THREE.DirectionalLight(0xfffaf0, 1.48);
+    const key = new THREE.DirectionalLight(0xfffaf2, 1.72);
     key.position.set(-2.4, 4.4, 3.2);
     iconScene.add(key);
-    iconScene.add(new THREE.HemisphereLight(0xf6fdff, 0xc2d6df, 0.88));
-    const frontFill = new THREE.DirectionalLight(0xfffdf8, 0.55);
+    iconScene.add(new THREE.HemisphereLight(0xf8feff, 0xd8cec0, 0.80));
+    const frontFill = new THREE.DirectionalLight(0xfffdf8, 0.46);
     frontFill.position.set(0.8, 1.4, 3.6);
     iconScene.add(frontFill);
-    const rim = new THREE.DirectionalLight(0xe6f8ff, 0.42);
+    const rim = new THREE.DirectionalLight(0xe6f8ff, 0.48);
     rim.position.set(2.5, 2.5, -2.5);
     iconScene.add(rim);
 
@@ -367,15 +381,35 @@ export class SalonBoardView {
     renderer.getClearColor(prevClearColor);
     const prevClearAlpha = renderer.getClearAlpha();
 
-    const acesToSrgbByte = (linear: number, exp: number): number => {
-      const x = Math.max(0, linear * exp);
-      const mapped = Math.min(1, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
-      const srgb = mapped <= 0.0031308 ? mapped * 12.92 : 1.055 * Math.pow(mapped, 1 / 2.4) - 0.055;
-      return Math.max(0, Math.min(255, Math.round(srgb * 255)));
+    // Clean daylight soft-shoulder + gentle candy vibrance so HUD icons match the vibrant 3D board!
+    const toneMapRgb = (rIn: number, gIn: number, bIn: number, exp: number): [number, number, number] => {
+      let r = Math.max(0, rIn * exp);
+      let g = Math.max(0, gIn * exp);
+      let b = Math.max(0, bIn * exp);
+      const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      const sat = 1.24;
+      r = Math.max(0, lum + (r - lum) * sat);
+      g = Math.max(0, lum + (g - lum) * sat);
+      b = Math.max(0, lum + (b - lum) * sat);
+      const peak = Math.max(r, g, b);
+      const knee = 0.68;
+      if (peak > knee) {
+        const comp = knee + (1 - knee) * (1 - Math.exp(-(peak - knee) / (1 - knee)));
+        const k = comp / peak;
+        r *= k;
+        g *= k;
+        b *= k;
+      }
+      const toSrgb = (v: number) => {
+        const c = Math.max(0, Math.min(1, v));
+        const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+        return Math.max(0, Math.min(255, Math.round(s * 255)));
+      };
+      return [toSrgb(r), toSrgb(g), toSrgb(b)];
     };
 
     const prevGlassOpacity = this.mats.glass.opacity;
-    this.mats.glass.opacity = 0.18;
+    this.mats.glass.opacity = 0.20;
 
     const out = {} as Record<SkuId, HTMLCanvasElement>;
     const pixels = new Uint8Array(size * size * 4);
@@ -383,12 +417,11 @@ export class SalonBoardView {
     for (const meta of SKU_LIST) {
       const inst = this.skuFactory.create(meta.id);
       const isCocktail = meta.category === 'cocktail';
-      // Slight hero angle so triangles/garnishes read at their best
       inst.root.rotation.y = meta.category === 'dessert' ? 0.35 : -0.18;
-      if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.22);
-      else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.18);
-      else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.12);
-      else inst.root.scale.setScalar(0.95);
+      if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.24);
+      else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
+      else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
+      else inst.root.scale.setScalar(0.98);
       iconScene.add(inst.root);
 
       renderer.setRenderTarget(rt);
@@ -401,7 +434,6 @@ export class SalonBoardView {
       const ctx = canvas.getContext('2d')!;
       const imgData = ctx.createImageData(size, size);
       const dst = imgData.data;
-      // Flip Y + un-premultiply + apply ACES Filmic & linear->sRGB gamma (WebGLRenderTarget outputs raw linear!)
       for (let y = 0; y < size; y++) {
         const srcRow = (size - 1 - y) * size * 4;
         const dstRow = y * size * 4;
@@ -415,18 +447,29 @@ export class SalonBoardView {
             dst[di + 2] = 0;
             dst[di + 3] = 0;
           } else if (isCocktail) {
-            // Custom liquid shader already outputs rich colors; restore alpha reduced by glass overlay so pills don't bleed white
-            const outA = a > 95 ? Math.min(255, Math.round(a * 1.42)) : a;
-            const invA = Math.min(1.18, 255 / a);
-            dst[di] = acesToSrgbByte((pixels[si] / 255) * invA, 0.88);
-            dst[di + 1] = acesToSrgbByte((pixels[si + 1] / 255) * invA, 0.88);
-            dst[di + 2] = acesToSrgbByte((pixels[si + 2] / 255) * invA, 0.88);
+            const outA = a > 75 ? Math.min(255, Math.round(a * 1.55)) : a;
+            const invA = Math.min(1.22, 255 / a);
+            const [rr, gg, bb] = toneMapRgb(
+              (pixels[si] / 255) * invA,
+              (pixels[si + 1] / 255) * invA,
+              (pixels[si + 2] / 255) * invA,
+              0.92,
+            );
+            dst[di] = rr;
+            dst[di + 1] = gg;
+            dst[di + 2] = bb;
             dst[di + 3] = outA;
           } else {
             const invA = 1 / (a / 255);
-            dst[di] = acesToSrgbByte((pixels[si] / 255) * invA, 1.16);
-            dst[di + 1] = acesToSrgbByte((pixels[si + 1] / 255) * invA, 1.16);
-            dst[di + 2] = acesToSrgbByte((pixels[si + 2] / 255) * invA, 1.16);
+            const [rr, gg, bb] = toneMapRgb(
+              (pixels[si] / 255) * invA,
+              (pixels[si + 1] / 255) * invA,
+              (pixels[si + 2] / 255) * invA,
+              1.05,
+            );
+            dst[di] = rr;
+            dst[di + 1] = gg;
+            dst[di + 2] = bb;
             dst[di + 3] = a;
           }
         }
@@ -563,6 +606,27 @@ export class SalonBoardView {
         rowVis.push(vis);
       }
       this.cells.push(rowVis);
+    }
+
+    // Track pure near-complete plates (4 or 5 matching items -> gentle happy anticipatory breathing!)
+    this.nearCompleteKeys.clear();
+    for (let r = 0; r < snap.rows; r++) {
+      for (let c = 0; c < snap.cols; c++) {
+        const cell = snap.grid[r][c];
+        if (cell.kind !== 'placed') continue;
+        let firstSku: SkuId | null = null;
+        let cnt = 0;
+        let pure = true;
+        for (const u of cell.slots) {
+          if (!u) continue;
+          cnt++;
+          if (!firstSku) firstSku = u.sku;
+          else if (u.sku !== firstSku) pure = false;
+        }
+        if (pure && cnt >= 4 && cnt < TRAY_CAPACITY) {
+          this.nearCompleteKeys.add(`${r},${c}`);
+        }
+      }
     }
 
     const mergedRims = this.propFactory.createMergedCoasterRims(rimPositions);
@@ -841,6 +905,18 @@ export class SalonBoardView {
         });
       }
 
+      // Resolve exact 3D flight destination pointing right at the matching top HUD goal chip!
+      let flyTo = new THREE.Vector3(0, 1.5, -this.boardD * 0.5 - 2.6);
+      const chipPt = this.goalTargetResolver?.(pk.sku);
+      if (chipPt) {
+        const hitPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.45);
+        this.setRayFromScreen(chipPt[0], chipPt[1]);
+        const targetW = new THREE.Vector3();
+        if (this.ray.ray.intersectPlane(hitPlane, targetW)) {
+          flyTo = targetW;
+        }
+      }
+
       this.packAnims.push({
         row: pk.row,
         col: pk.col,
@@ -851,7 +927,7 @@ export class SalonBoardView {
         t: 0,
         phase: 'hop',
         flyFrom: pos.clone().add(new THREE.Vector3(0, 0.35, 0)),
-        flyTo: new THREE.Vector3(0, 1.5, -this.boardD * 0.5 - 2.6),
+        flyTo,
         delay,
         soundPlayed: false,
       });
@@ -1134,20 +1210,33 @@ export class SalonBoardView {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
     this.clock += cdt;
 
-    // Update subtle camera shake & micro breathing
+    // Smooth transition between relaxed Live-3D Title showcase sway & locked gameplay camera (+ micro trauma shake)
+    const targetTitle = this.titleMode ? 1 : 0;
+    this.titleBlend += (targetTitle - this.titleBlend) * (1 - Math.exp(-5.5 * cdt));
+
+    let camX = this.baseCamPos.x;
+    let camY = this.baseCamPos.y;
+    let camZ = this.baseCamPos.z;
+    let tgtX = this.camTarget.x;
+    let tgtY = this.camTarget.y;
+    let tgtZ = this.camTarget.z;
+
+    if (this.titleBlend > 0.002) {
+      const tb = this.titleBlend * this.titleBlend * (3 - 2 * this.titleBlend);
+      camX += Math.sin(this.clock * 0.42) * 0.52 * tb;
+      camY += (0.28 + Math.cos(this.clock * 0.32) * 0.14) * tb;
+      camZ -= 0.45 * tb;
+      tgtZ -= 0.42 * tb;
+    }
+
     if (this.trauma > 0.001) {
       this.trauma = Math.max(0, this.trauma - cdt * 2.4);
       const amp = this.trauma * this.trauma * 0.16;
-      this.camera.position.set(
-        this.baseCamPos.x + Math.sin(this.clock * 48) * amp,
-        this.baseCamPos.y + Math.cos(this.clock * 54) * amp * 0.6,
-        this.baseCamPos.z,
-      );
-      this.camera.lookAt(this.camTarget);
-    } else {
-      this.camera.position.copy(this.baseCamPos);
-      this.camera.lookAt(this.camTarget);
+      camX += Math.sin(this.clock * 48) * amp;
+      camY += Math.cos(this.clock * 54) * amp * 0.6;
     }
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(tgtX, tgtY, tgtZ);
 
     // Update hand trays (entry slide, drag follow, liquid slosh, snap-back spring)
     for (const hv of this.handVisuals) {
@@ -1299,6 +1388,10 @@ export class SalonBoardView {
         const s = Math.sin(live.bounceT * Math.PI * 2.5) * Math.exp(-live.bounceT * 4.2);
         const amp = live.inst.isDessert ? 0.22 : 0.10;
         live.inst.root.scale.set(1 + s * amp, 1 - s * amp * 1.15, 1 + s * amp);
+      } else if (this.nearCompleteKeys.has(`${live.row},${live.col}`)) {
+        // Happy gentle anticipatory breath on pure 4/6 or 5/6 near-complete plates!
+        const pulse = 1 + Math.sin(this.clock * 4.8 + live.slot * 0.55) * 0.032;
+        live.inst.root.scale.set(pulse, 2 - pulse, pulse);
       } else {
         live.inst.root.scale.set(1, 1, 1);
       }
@@ -1388,8 +1481,11 @@ export class SalonBoardView {
           pk.box.root.position.lerpVectors(pk.flyFrom, pk.flyTo, e);
           pk.box.root.position.y += Math.sin(pk.t * Math.PI) * 0.9;
           pk.box.root.rotation.y = e * Math.PI * 1.25;
-          pk.box.root.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.36, e));
-          if (pk.t >= 1) pk.box.root.visible = false;
+          pk.box.root.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.32, e));
+          if (pk.t >= 1) {
+            pk.box.root.visible = false;
+            this.audioHooks.onGoalArrive?.(pk.sku);
+          }
         }
       }
 

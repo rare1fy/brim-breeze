@@ -449,6 +449,12 @@ export class MiamiSeasideVista {
   private readonly islandLeft: THREE.Group;
   private readonly islandRight: THREE.Group;
   private readonly awningGroup = new THREE.Group();
+  private readonly fairyGroup = new THREE.Group();
+  private readonly fairyBulbMats: THREE.MeshBasicMaterial[] = [];
+  private readonly fairyHalos: THREE.Sprite[] = [];
+  private readonly glowTex: THREE.CanvasTexture;
+  private readonly sailboat: THREE.Group;
+  private readonly gulls: Array<{ grp: THREE.Group; leftW: THREE.Mesh; rightW: THREE.Mesh; phase: number; baseY: number; speed: number }> = [];
   private readonly skyQuad: THREE.Mesh;
   private readonly awningMat: THREE.MeshStandardMaterial;
 
@@ -480,6 +486,7 @@ export class MiamiSeasideVista {
     this.scene.add(this.skyFill);
 
     this.awningMat = mats.matteDessert;
+    this.glowTex = mats.glowTex;
 
     // 1. Dynamic 4-Mood Animal Crossing Sky, Clouds, Sun/Crescent Moon/Stars/Shooting Stars, Ocean & Rain Ripples Shader
     this.oceanUniforms = {
@@ -736,6 +743,27 @@ export class MiamiSeasideVista {
 
     this.scene.add(this.islandLeft, this.islandRight);
 
+    // 3.5. Living Seaside Charm: Pastel Wooden Sailboat, Gliding White Seagulls & Cozy Awning Fairy Lights!
+    this.sailboat = this.buildPastelSailboat(mats.matteDessert);
+    this.sailboat.position.set(-1.1, -0.34, -9.2);
+    this.scene.add(this.sailboat);
+
+    const gullMat = new THREE.MeshBasicMaterial({ color: 0xfffef8 });
+    const wingGeo = new THREE.BoxGeometry(0.11, 0.016, 0.036);
+    wingGeo.translate(0.055, 0, 0);
+    for (let i = 0; i < 3; i++) {
+      const grp = new THREE.Group();
+      const leftW = new THREE.Mesh(wingGeo, gullMat);
+      leftW.scale.x = -1;
+      const rightW = new THREE.Mesh(wingGeo, gullMat);
+      grp.add(leftW, rightW);
+      grp.position.set(-2.4 + i * 1.4, 0.62 + (i % 2) * 0.18, -8.8);
+      grp.scale.setScalar(0.82 - i * 0.12);
+      this.scene.add(grp);
+      this.gulls.push({ grp, leftW, rightW, phase: i * 1.9, baseY: 0.56 + i * 0.14, speed: 0.24 + i * 0.05 });
+    }
+    this.scene.add(this.fairyGroup);
+
     // 4. Live 3D Slanted Rain Streaks across the beach vista (visible smoothly during Rainy Mint!)
     const rainCount = 64;
     const rainArr = new Float32Array(rainCount * 2 * 3);
@@ -831,9 +859,57 @@ export class MiamiSeasideVista {
     this.curFirefly = w.fireflyStrength;
   }
 
-  /** Builds a cute 1-draw-call pastel mint-and-cream striped scalloped beach cafe awning valance! */
+  /** Builds a charming 1-draw-call Animal Crossing pastel wooden sailboat gliding across the turquoise cove! */
+  private buildPastelSailboat(mat: THREE.MeshStandardMaterial): THREE.Group {
+    const grp = new THREE.Group();
+    const parts: BakePart[] = [];
+    const hullGeo = new THREE.CylinderGeometry(0.24, 0.15, 0.11, 10);
+    hullGeo.scale(1.45, 1.0, 0.65);
+    parts.push({ geo: hullGeo, color: 0xfff8ea, ao: [-0.055, 0.055, 0.85, 1.0], pos: [0, 0.05, 0] });
+    const stripeGeo = new THREE.CylinderGeometry(0.22, 0.20, 0.032, 10);
+    stripeGeo.scale(1.44, 1.0, 0.65);
+    parts.push({ geo: stripeGeo, color: 0x5eddc4, pos: [0, 0.072, 0] });
+
+    const mastGeo = new THREE.CylinderGeometry(0.012, 0.015, 0.54, 6);
+    parts.push({ geo: mastGeo, color: 0xdca062, pos: [0.02, 0.34, 0] });
+
+    const mainSailShape = new THREE.Shape();
+    mainSailShape.moveTo(0, 0);
+    mainSailShape.quadraticCurveTo(0.18, 0.16, 0.28, 0.02);
+    mainSailShape.lineTo(0, 0.44);
+    mainSailShape.closePath();
+    const mainSailGeo = new THREE.ExtrudeGeometry(mainSailShape, { depth: 0.014, bevelEnabled: false });
+    parts.push({ geo: mainSailGeo, color: 0xffffff, pos: [0.03, 0.13, -0.007] });
+
+    const jibShape = new THREE.Shape();
+    jibShape.moveTo(0, 0);
+    jibShape.lineTo(-0.20, 0.02);
+    jibShape.quadraticCurveTo(-0.08, 0.18, 0, 0.34);
+    jibShape.closePath();
+    const jibGeo = new THREE.ExtrudeGeometry(jibShape, { depth: 0.012, bevelEnabled: false });
+    parts.push({ geo: jibGeo, color: 0xffb296, pos: [0.0, 0.14, -0.006] });
+
+    const flagGeo = new THREE.ConeGeometry(0.024, 0.09, 4);
+    flagGeo.rotateZ(-Math.PI * 0.5);
+    parts.push({ geo: flagGeo, color: 0xff6e96, pos: [0.06, 0.60, 0] });
+
+    const mesh = new THREE.Mesh(bakeAndMerge(parts), mat);
+    grp.add(mesh);
+    hullGeo.dispose();
+    stripeGeo.dispose();
+    mastGeo.dispose();
+    mainSailGeo.dispose();
+    jibGeo.dispose();
+    flagGeo.dispose();
+    return grp;
+  }
+
+  /** Builds a cute 1-draw-call pastel mint-and-cream striped scalloped beach cafe awning valance + sunset/night fairy bulbs! */
   private rebuildAwning(spanHalfW: number): void {
     while (this.awningGroup.children.length > 0) this.awningGroup.remove(this.awningGroup.children[0]);
+    while (this.fairyGroup.children.length > 0) this.fairyGroup.remove(this.fairyGroup.children[0]);
+    this.fairyBulbMats.length = 0;
+    this.fairyHalos.length = 0;
 
     const parts: BakePart[] = [];
     const stripeW = 0.64;
@@ -879,6 +955,44 @@ export class MiamiSeasideVista {
     slopeGeo.dispose();
     tabGeo.dispose();
     this.awningGroup.add(new THREE.Mesh(bakeAndMerge(parts), this.awningMat));
+
+    // Cozy cafe fairy string lights draped gracefully beneath the awning scallops (glow warmly at sunset & starry night!)
+    const bulbCount = Math.max(7, Math.min(13, count));
+    const bulbSpan = Math.min(spanHalfW * 1.85, 5.2);
+    const bulbGeo = new THREE.SphereGeometry(0.052, 8, 8);
+    const cordPts: THREE.Vector3[] = [];
+    for (let i = 0; i < bulbCount; i++) {
+      const u = bulbCount > 1 ? i / (bulbCount - 1) : 0.5;
+      const bx = (u - 0.5) * bulbSpan;
+      const swag = Math.abs(Math.sin(u * Math.PI * 2)) * 0.14;
+      const by = 1.12 - swag;
+      const bz = -6.96;
+      cordPts.push(new THREE.Vector3(bx, by + 0.04, bz));
+
+      const bMat = new THREE.MeshBasicMaterial({ color: 0xffe8a8, transparent: true, opacity: 0.0 });
+      const bulb = new THREE.Mesh(bulbGeo, bMat);
+      bulb.position.set(bx, by, bz);
+      this.fairyGroup.add(bulb);
+      this.fairyBulbMats.push(bMat);
+
+      const hMat = new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: 0xffd268,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(hMat);
+      halo.position.set(bx, by, bz + 0.02);
+      halo.scale.setScalar(0.46);
+      this.fairyGroup.add(halo);
+      this.fairyHalos.push(halo);
+    }
+    const cordCurve = new THREE.CatmullRomCurve3(cordPts);
+    const cordGeo = new THREE.TubeGeometry(cordCurve, 28, 0.009, 5, false);
+    const cordMat = new THREE.MeshBasicMaterial({ color: 0x6f5542, transparent: true, opacity: 0.55 });
+    this.fairyGroup.add(new THREE.Mesh(cordGeo, cordMat));
   }
 
   resize(width: number, bandHeight: number): void {
@@ -907,6 +1021,42 @@ export class MiamiSeasideVista {
     const sway = 0.018 + this.curRain * 0.014;
     this.islandLeft.rotation.z = Math.sin(this.clock * 1.15) * sway;
     this.islandRight.rotation.z = Math.cos(this.clock * 1.05 + 0.6) * sway;
+
+    // Charming pastel sailboat gently sailing & bobbing across the distant cove!
+    const sailCycle = Math.sin(this.clock * 0.075 - 0.6);
+    const sailDir = Math.cos(this.clock * 0.075 - 0.6) >= 0 ? 1 : -1;
+    this.sailboat.position.x = sailCycle * 1.35;
+    this.sailboat.position.y = -0.35 + Math.sin(this.clock * 1.9) * 0.022;
+    this.sailboat.rotation.z = Math.sin(this.clock * 1.6) * 0.045;
+    this.sailboat.scale.x = sailDir * 0.88;
+    this.sailboat.scale.y = 0.88;
+    this.sailboat.scale.z = 0.88;
+
+    // Graceful tiny white seagulls gliding across the sunlit sky (tuck away during night/heavy rain)
+    const gullVis = this.curFirefly < 0.45 && this.curRain < 0.55;
+    for (const g of this.gulls) {
+      g.grp.visible = gullVis;
+      if (!gullVis) continue;
+      const gx = ((this.clock * g.speed + g.phase * 1.8) % 8.4) - 4.2;
+      g.grp.position.x = gx;
+      g.grp.position.y = g.baseY + Math.sin(this.clock * 1.3 + g.phase) * 0.08;
+      const flap = Math.sin(this.clock * 5.4 + g.phase) * 0.42 + 0.16;
+      g.leftW.rotation.z = -flap;
+      g.rightW.rotation.z = flap;
+    }
+
+    // Cozy glowing awning fairy string lights blossom warmly during Sunset & Starry Night!
+    const fairyGlow = Math.min(1, Math.max(this.curPetal * 0.72, this.curFirefly * 1.05));
+    this.fairyGroup.visible = fairyGlow > 0.03;
+    if (this.fairyGroup.visible) {
+      for (let i = 0; i < this.fairyBulbMats.length; i++) {
+        const tw = 0.82 + 0.18 * Math.sin(this.clock * 2.8 + i * 1.1);
+        this.fairyBulbMats[i].opacity = Math.min(1, fairyGlow * 1.15);
+        this.fairyBulbMats[i].color.setRGB(1.45 * tw, 1.18 * tw, 0.64 * tw);
+        (this.fairyHalos[i].material as THREE.SpriteMaterial).opacity = fairyGlow * 0.52 * tw;
+        this.fairyHalos[i].scale.setScalar(0.38 + fairyGlow * 0.16 * tw);
+      }
+    }
 
     // Update slanted rain streaks
     if (this.curRain > 0.02) {
