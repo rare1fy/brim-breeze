@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { UI_SPRITE_URIS, type UiSpriteId } from '../../assets/uiSprites';
+import { CHAPTER_THEMES } from '../../core/levels';
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import { DIFFICULTY_META } from '../../core/tuning';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
@@ -30,6 +31,12 @@ export interface TutorialOverlayState {
   canSkip: boolean;
 }
 
+export interface IdleHintState {
+  fromPt: [number, number];
+  toPt: [number, number];
+  clock: number;
+}
+
 export interface HudRenderState {
   level: LevelDef;
   snap: Readonly<GameSnapshot>;
@@ -38,12 +45,22 @@ export interface HudRenderState {
   selectedTray: number;
   muted: boolean;
   weather: WeatherId;
+  showTitle: boolean;
+  titleClock: number;
   drawerOpen: boolean;
   drawerPage: number;
   completedIds: Set<number>;
+  levelStars: Record<number, number>;
+  totalStars: number;
   allLevels: readonly LevelDef[];
   comboToast: { text: string; alpha: number; yOff: number } | null;
   tutorial: TutorialOverlayState | null;
+  idleHint: IdleHintState | null;
+  lowSpaceCellPt: [number, number] | null;
+  goalPopTimers: Partial<Record<SkuId, number>>;
+  winAnimT: number;
+  lastEarnedStars: number;
+  maxComboThisLevel: number;
   mechanicTip: string | null;
 }
 
@@ -81,6 +98,7 @@ export class SalonHud {
 
   private readonly sprites: Partial<Record<UiSpriteId, HTMLImageElement>> = {};
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
+  private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private width = 412;
   private height = 860;
   private dpr = 1;
@@ -157,8 +175,25 @@ export class SalonHud {
     return this.hits;
   }
 
+  getGoalChipScreenPos(sku: SkuId): [number, number] | null {
+    return this.goalChipCenters[sku] ?? null;
+  }
+
   renderIfNeeded(state: HudRenderState): void {
-    if (!this.dirty && !state.comboToast && !state.tutorial?.active) return;
+    const hasGoalPop = Object.values(state.goalPopTimers).some((v) => (v ?? 0) > 0);
+    const hasWinAnim = state.snap.status === 'won' && state.winAnimT < 1.9;
+    if (
+      !this.dirty &&
+      !state.comboToast &&
+      !state.tutorial?.active &&
+      !state.showTitle &&
+      !state.idleHint &&
+      !state.lowSpaceCellPt &&
+      !hasGoalPop &&
+      !hasWinAnim
+    ) {
+      return;
+    }
     this.dirty = false;
     this.draw(state);
     this.tex.needsUpdate = true;
@@ -201,6 +236,7 @@ export class SalonHud {
     const W = this.width;
     const H = this.height;
     this.hits = [];
+    this.goalChipCenters = {};
 
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -210,6 +246,16 @@ export class SalonHud {
     const topY = this.safe.top + 8;
     const botY = H - this.safe.bottom - 12;
     const compact = W < 540;
+
+    // ── Live-3D Title Screen Mode (transparent over sunlit animated 3D cafe!) ──
+    if (st.showTitle) {
+      this.drawTitleScreen(ctx, W, H, topY, botY, padX, st);
+      if (st.drawerOpen) {
+        this.drawLevelDrawer(ctx, W, H, st);
+      }
+      ctx.restore();
+      return;
+    }
 
     const goalItems: Array<{ kind: 'sku' | 'box' | 'clear'; sku?: SkuId; done: number; need: number; ok: boolean }> = [];
     for (const q of st.level.quotas) {
@@ -347,6 +393,23 @@ export class SalonHud {
       }
 
       if (item.kind === 'sku' && item.sku) {
+        const chipCx = cx + chipW * 0.5;
+        const chipCy = cy + ch * 0.5;
+        this.goalChipCenters[item.sku] = [chipCx, chipCy];
+        const popT = st.goalPopTimers[item.sku] ?? 0;
+        const popScale = popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.24 : 1;
+
+        ctx.save();
+        if (popT > 0) {
+          ctx.translate(chipCx, chipCy);
+          ctx.scale(popScale, popScale);
+          ctx.translate(-chipCx, -chipCy);
+          // Soft celebratory butter-gold glow ring on gift arrival!
+          ctx.beginPath();
+          ctx.arc(cx + iconSz * 0.5, chipCy, iconSz * 0.62, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 222, 102, ${popT * 0.55})`;
+          ctx.fill();
+        }
         const icon = this.skuIcons?.[item.sku];
         if (icon) {
           ctx.drawImage(icon, cx, cy + (ch - iconSz) / 2, iconSz, iconSz);
@@ -361,7 +424,7 @@ export class SalonHud {
         if (item.ok) {
           this.drawCheckmark(ctx, cx + chipW - 7, cy + ch / 2, '#3ca87a');
         } else {
-          ctx.fillStyle = '#6b4c3b';
+          ctx.fillStyle = popT > 0 ? '#d85272' : '#6b4c3b';
           ctx.font = `800 ${txtFont}px ${FONT_UI}`;
           ctx.fillText(
             chipW <= 34 ? `${item.need - item.done}` : `${item.done}/${item.need}`,
@@ -369,6 +432,7 @@ export class SalonHud {
             cy + ch / 2 + 0.5,
           );
         }
+        ctx.restore();
       } else if (item.kind === 'box') {
         const bowSz = chipW <= 34 ? 16 : 22;
         if (this.sprites.icon_bow) {
@@ -413,6 +477,9 @@ export class SalonHud {
       bannerAccent = true;
     } else if (st.selectedTray >= 0) {
       bannerText = '已选中托盘 · 点击棋盘任意空位落盘';
+      bannerAccent = true;
+    } else if (st.lowSpaceCellPt && !st.tutorial?.active) {
+      bannerText = '⚠️ 仅剩最后 1 个空位！优先凑 6 打包或使用底部道具';
       bannerAccent = true;
     } else if (st.mechanicTip) {
       bannerText = st.mechanicTip;
@@ -578,6 +645,16 @@ export class SalonHud {
       ctx.restore();
     }
 
+    // ── 3.4. Subtle Low-Space Last-Slot Warning Pulse & 7.5s Smart Idle Hint ──
+    if (!st.drawerOpen && st.snap.status === 'playing' && !st.tutorial?.active) {
+      if (st.lowSpaceCellPt) {
+        this.drawLowSpacePulse(ctx, st.lowSpaceCellPt, st.titleClock);
+      }
+      if (st.idleHint) {
+        this.drawIdleHint(ctx, st.idleHint);
+      }
+    }
+
     // ── 3.5. Simple Delightful Interactive New-Player Tutorial Guide Overlay ──
     if (!st.drawerOpen && st.snap.status === 'playing' && st.tutorial?.active) {
       this.drawTutorialOverlay(ctx, W, H, topY, st.tutorial);
@@ -593,6 +670,243 @@ export class SalonHud {
       this.drawResultCard(ctx, W, H, st);
     }
 
+    ctx.restore();
+  }
+
+  /** Transparent Live-3D Title Screen over the animated sunlit Animal Crossing seaside dessert bar! */
+  private drawTitleScreen(
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    topY: number,
+    botY: number,
+    padX: number,
+    st: HudRenderState,
+  ): void {
+    const t = st.titleClock;
+    const maxW = Math.min(W - padX * 2, 420);
+
+    // Top-right quick mood controls (Weather/Time + Vinyl Music) stay live right on the title screen!
+    const btnS = 38;
+    const muteX = W - padX - btnS;
+    const weatherX = muteX - btnS - 6;
+    this.drawWeatherBadge(ctx, weatherX, topY, btnS, st.weather);
+    this.hits.push({ id: 'toggle_weather', x: weatherX, y: topY, w: btnS, h: btnS });
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(98, 72, 48, 0.22)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    if (st.muted) ctx.globalAlpha = 0.62;
+    if (this.sprites.btn_vinyl) {
+      ctx.drawImage(this.sprites.btn_vinyl, muteX, topY, btnS, btnS);
+    } else {
+      this.drawNb3Pill(ctx, muteX, topY, btnS, btnS);
+    }
+    if (st.muted) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ef6a84';
+      ctx.lineWidth = 3.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(muteX + 10, topY + 10);
+      ctx.lineTo(muteX + btnS - 10, topY + btnS - 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+    this.hits.push({ id: 'toggle_mute', x: muteX, y: topY, w: btnS, h: btnS });
+
+    // Top Floating Cozy Milk-Cream & Mint ACNH Emblem Plaque
+    const floatY = Math.sin(t * 2.1) * 3.0;
+    const plaqueW = Math.min(maxW - 12, 304);
+    const plaqueH = 88;
+    const px = (W - plaqueW) / 2;
+    const py = topY + 46 + floatY;
+
+    this.drawAcnhCard(ctx, px, py, plaqueW, plaqueH, 28);
+
+    // Cute NB3 Strawberry Ribbon Bow perched on top of the emblem!
+    if (this.sprites.icon_bow) {
+      const bw = 68;
+      const bh = 58;
+      ctx.drawImage(this.sprites.icon_bow, W / 2 - bw / 2, py - 31, bw, bh);
+    }
+
+    // Twin subtle butter-yellow star accents flanking the title
+    this.drawStar(ctx, px + 28, py + 38, 8.5, '#ffcb47');
+    this.drawStar(ctx, px + plaqueW - 28, py + 38, 8.5, '#ffcb47');
+
+    // Warm cocoa storybook Chinese title with cream halo
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 30px ${FONT_UI}`;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#fff9ec';
+    ctx.strokeText('微醺甜品室', W / 2, py + 39);
+    const tg = ctx.createLinearGradient(0, py + 20, 0, py + 54);
+    tg.addColorStop(0, '#7d4d3a');
+    tg.addColorStop(1, '#c45b72');
+    ctx.fillStyle = tg;
+    ctx.fillText('微醺甜品室', W / 2, py + 39);
+
+    ctx.fillStyle = '#8b6a54';
+    ctx.font = `700 11px ${FONT_UI}`;
+    ctx.fillText('PATISSERIE PACK · 海岛甜品收纳物语', W / 2, py + 69);
+    ctx.restore();
+
+    // Compact Progress & Chapter Pill right below emblem (leaves middle 3D counter 100% open!)
+    const chIdx = Math.max(0, Math.min(CHAPTER_THEMES.length - 1, (st.level.chapter ?? 1) - 1));
+    const chName = CHAPTER_THEMES[chIdx];
+    const progText =
+      st.totalStars > 0
+        ? `★ ${st.totalStars} / 300   ·   第 ${st.level.chapter} 章「${chName}」`
+        : `海岛百关奇遇   ·   第 1 章「${CHAPTER_THEMES[0]}」`;
+    ctx.font = `800 11.5px ${FONT_UI}`;
+    const progW = Math.min(maxW - 10, ctx.measureText(progText).width + 34);
+    const progX = (W - progW) / 2;
+    const progY = py + plaqueH + 10;
+    ctx.save();
+    ctx.shadowColor = 'rgba(72, 102, 108, 0.18)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+    roundRectPath(ctx, progX, progY, progW, 28, 14);
+    ctx.fillStyle = 'rgba(255, 251, 240, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#92d6c2';
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#6b4c3b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(progText, W / 2, progY + 14.5);
+
+    // Bottom Docked Pillowy Mint Primary CTA (`开始营业`) + Twin Secondary Birch Pills!
+    const secH = 42;
+    const secY = botY - secH - 4;
+    const ctaH = 56;
+    const ctaY = secY - ctaH - 12;
+    const ctaW = Math.min(maxW - 24, 276);
+    const ctaX = (W - ctaW) / 2;
+    const ctaPulse = 1 + Math.sin(t * 3.2) * 0.018;
+
+    ctx.save();
+    ctx.translate(W / 2, ctaY + ctaH / 2);
+    ctx.scale(ctaPulse, ctaPulse);
+    ctx.translate(-W / 2, -(ctaY + ctaH / 2));
+
+    ctx.shadowColor = 'rgba(54, 152, 128, 0.36)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    roundRectPath(ctx, ctaX, ctaY, ctaW, ctaH, 28);
+    const cg = ctx.createLinearGradient(ctaX, ctaY, ctaX, ctaY + ctaH);
+    cg.addColorStop(0, '#6cd6b6');
+    cg.addColorStop(1, '#44b496');
+    ctx.fillStyle = cg;
+    ctx.fill();
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#fffbf0';
+    ctx.stroke();
+
+    // Soft top glossy pill highlight
+    ctx.shadowColor = 'transparent';
+    roundRectPath(ctx, ctaX + 10, ctaY + 5, ctaW - 20, 14, 7);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 18px ${FONT_UI}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const ctaLabel =
+      st.completedIds.size === 0 && st.level.id === 1
+        ? '开始营业 · 新手开张'
+        : `继续营业 · 第 ${st.level.id} 关`;
+    ctx.fillText(ctaLabel, W / 2, ctaY + ctaH / 2 + 1);
+    ctx.restore();
+    this.hits.push({ id: 'start_game', x: ctaX, y: ctaY, w: ctaW, h: ctaH });
+
+    // Twin Secondary Birch-Wood Pills: `海岛百关` & `每日特调`
+    const secGap = 12;
+    const secW = (ctaW - secGap) / 2;
+    const leftSecX = ctaX;
+    const rightSecX = ctaX + secW + secGap;
+
+    this.drawNb3Pill(ctx, leftSecX, secY, secW, secH);
+    ctx.fillStyle = '#6b4c3b';
+    ctx.font = `800 13.5px ${FONT_UI}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('海岛百关', leftSecX + secW / 2, secY + secH / 2 + 0.5);
+    this.hits.push({ id: 'open_levels', x: leftSecX, y: secY, w: secW, h: secH });
+
+    this.drawNb3Pill(ctx, rightSecX, secY, secW, secH);
+    ctx.fillStyle = '#c85876';
+    ctx.font = `800 13.5px ${FONT_UI}`;
+    ctx.fillText('每日特调', rightSecX + secW / 2, secY + secH / 2 + 0.5);
+    this.hits.push({ id: 'pick_random', x: rightSecX, y: secY, w: secW, h: secH });
+
+    // Subtle bottom micro-caption on taller viewports
+    if (H >= 740) {
+      ctx.fillStyle = 'rgba(255, 251, 240, 0.90)';
+      ctx.font = `700 10.5px ${FONT_UI}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('点击下方唱盘或右上角可随时切换海岛时段与音乐', W / 2, botY + 3);
+    }
+  }
+
+  /** Gentle non-intrusive pulsing mint ring after 7.5s of idle play suggesting the highest-value drop! */
+  private drawIdleHint(ctx: CanvasRenderingContext2D, hint: IdleHintState): void {
+    const [fx, fy] = hint.fromPt;
+    const [tx, ty] = hint.toPt;
+    const pulse = 0.5 + 0.5 * Math.sin(hint.clock * 4.2);
+
+    ctx.save();
+    // Soft glowing source tray ring
+    ctx.beginPath();
+    ctx.arc(fx, fy, 26 + pulse * 6, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(92, 206, 170, ${0.62 - pulse * 0.22})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Soft glowing destination cell ring
+    ctx.beginPath();
+    ctx.arc(tx, ty, 20 + pulse * 8, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 214, 96, ${0.72 - pulse * 0.28})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Whisper-soft dashed guide arc
+    const ctrlX = (fx + tx) * 0.5;
+    const ctrlY = Math.min(fy, ty) - 34;
+    ctx.setLineDash([6, 7]);
+    ctx.lineDashOffset = -hint.clock * 28;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 250, 236, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, tx, ty);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Warm coral-amber heartbeat ring on the final open board cell when only 1 slot remains! */
+  private drawLowSpacePulse(ctx: CanvasRenderingContext2D, pt: [number, number], clock: number): void {
+    const [cx, cy] = pt;
+    const pulse = 0.5 + 0.5 * Math.sin(clock * 6.4);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 22 + pulse * 10, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(242, 108, 128, ${0.78 - pulse * 0.34})`;
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 162, 136, ${0.14 + pulse * 0.14})`;
+    ctx.fill();
     ctx.restore();
   }
 
@@ -756,7 +1070,23 @@ export class SalonHud {
     ctx.font = `800 17px ${FONT_UI}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`海岛百关（已通 ${st.completedIds.size}/${totalCount}）`, cx + 20, cy + 30);
+    ctx.fillText(`海岛百关（${st.completedIds.size}/${totalCount}）`, cx + 18, cy + 30);
+
+    // Compact gold star counter badge beside close button (`★ 42/300`)
+    const starPillW = 86;
+    const starPillX = cx + cardW - 52 - starPillW;
+    const starPillY = cy + 17;
+    roundRectPath(ctx, starPillX, starPillY, starPillW, 26, 13);
+    ctx.fillStyle = '#fff3cf';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#eac264';
+    ctx.stroke();
+    this.drawStar(ctx, starPillX + 15, starPillY + 13, 6.2, '#f2b82e');
+    ctx.fillStyle = '#8b5c22';
+    ctx.font = `800 11.5px ${FONT_UI}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`${st.totalStars}/300`, starPillX + 26, starPillY + 13.5);
 
     const closeX = cx + cardW - 44;
     const closeY = cy + 15;
@@ -855,13 +1185,24 @@ export class SalonHud {
       ctx.font = `800 15px ${FONT_UI}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${lv.id}`, tx + tileW / 2, ty + tileH * 0.40);
+      ctx.fillText(`${lv.id}`, tx + tileW / 2, ty + tileH * 0.38);
 
-      // Sub-label: target boxes count (e.g. "14盒")
-      const totalNeed = lv.quotas.reduce((s, q) => s + q.need, 0);
-      ctx.fillStyle = '#7c5d48';
-      ctx.font = `700 10px ${FONT_UI}`;
-      ctx.fillText(`${totalNeed}盒`, tx + tileW / 2, ty + tileH * 0.74);
+      // Sub-row: earned 1-3 miniature gold stars if completed, else target box count ("14盒")
+      const earnedStars = st.levelStars[lv.id] ?? (isDone ? 3 : 0);
+      if (isDone && earnedStars > 0) {
+        const sr = 4.4;
+        const sStep = 10.5;
+        const sx0 = tx + tileW / 2 - sStep;
+        const sy0 = ty + tileH * 0.74;
+        for (let k = 0; k < 3; k++) {
+          this.drawStar(ctx, sx0 + k * sStep, sy0, sr, k < earnedStars ? '#f4bc2e' : '#dfd2be');
+        }
+      } else {
+        const totalNeed = lv.quotas.reduce((s, q) => s + q.need, 0);
+        ctx.fillStyle = '#7c5d48';
+        ctx.font = `700 10px ${FONT_UI}`;
+        ctx.fillText(`${totalNeed}盒`, tx + tileW / 2, ty + tileH * 0.74);
+      }
 
       if (isDone) {
         this.drawCheckmark(ctx, tx + tileW - 11, ty + 11, '#32a374');
@@ -873,9 +1214,23 @@ export class SalonHud {
     }
 
     const randY = cy + cardH - 58;
-    const randW = cardW - pad * 2;
-    roundRectPath(ctx, cx + pad, randY, randW, 42, 21);
-    const rg = ctx.createLinearGradient(cx + pad, randY, cx + pad + randW, randY);
+    const footerGap = 8;
+    const homeW = st.showTitle ? 0 : 92;
+    const randX = cx + pad + (homeW > 0 ? homeW + footerGap : 0);
+    const randW = cardW - pad * 2 - (homeW > 0 ? homeW + footerGap : 0);
+
+    if (homeW > 0) {
+      this.drawNb3Pill(ctx, cx + pad, randY, homeW, 42);
+      ctx.fillStyle = '#6b4c3b';
+      ctx.font = `800 12.5px ${FONT_UI}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('返回主页', cx + pad + homeW / 2, randY + 21);
+      this.hits.push({ id: 'open_title', x: cx + pad, y: randY, w: homeW, h: 42 });
+    }
+
+    roundRectPath(ctx, randX, randY, randW, 42, 21);
+    const rg = ctx.createLinearGradient(randX, randY, randX + randW, randY);
     rg.addColorStop(0, '#62c8a8');
     rg.addColorStop(1, '#4db69e');
     ctx.fillStyle = rg;
@@ -887,17 +1242,19 @@ export class SalonHud {
     ctx.font = `800 13.5px ${FONT_UI}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('每日特调 · 随机种子自由挑战', cx + cardW / 2, randY + 21);
-    this.hits.push({ id: 'pick_random', x: cx + pad, y: randY, w: randW, h: 42 });
+    ctx.fillText('每日特调 · 随机挑战', randX + randW / 2, randY + 21);
+    this.hits.push({ id: 'pick_random', x: randX, y: randY, w: randW, h: 42 });
   }
 
   private drawResultCard(ctx: CanvasRenderingContext2D, W: number, H: number, st: HudRenderState): void {
     const won = st.snap.status === 'won';
+    const isBossWin = won && st.level.difficulty === 'super_hard' && st.level.id <= 100;
+    const isGrandFinale = won && st.level.id === 100;
     ctx.fillStyle = 'rgba(72, 108, 118, 0.38)';
     ctx.fillRect(0, 0, W, H);
 
-    const cardW = Math.min(W - 32, 348);
-    const cardH = 268;
+    const cardW = Math.min(W - 32, 356);
+    const cardH = isBossWin ? 306 : 280;
     const cx = (W - cardW) / 2;
     const cy = (H - cardH) / 2;
 
@@ -910,41 +1267,108 @@ export class SalonHud {
       ctx.drawImage(this.sprites.icon_bow, W / 2 - bw / 2, cy - 36, bw, bh);
     }
 
+    let yCursor = cy + 54;
+
+    // Special Golden Chapter Milestone Ribbon for every 5th Super-Hard Boss Victory!
+    if (isBossWin) {
+      const chNum = st.level.chapter ?? Math.ceil(st.level.id / 5);
+      const chIdx = Math.max(0, Math.min(CHAPTER_THEMES.length - 1, chNum - 1));
+      const chName = CHAPTER_THEMES[chIdx];
+      const ribbonText = isGrandFinale
+        ? '👑 百关大圆满 · 海岛甜品传奇主厨！'
+        : `🏆 第 ${chNum} 章「${chName}」Boss 制霸！`;
+      const rw = cardW - 44;
+      const rx = (W - rw) / 2;
+      roundRectPath(ctx, rx, cy + 40, rw, 26, 13);
+      const rg = ctx.createLinearGradient(rx, cy + 40, rx + rw, cy + 40);
+      rg.addColorStop(0, '#ffe28a');
+      rg.addColorStop(0.5, '#ffcf64');
+      rg.addColorStop(1, '#ffb86e');
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#fff9e6';
+      ctx.stroke();
+      ctx.fillStyle = '#754418';
+      ctx.font = `800 12px ${FONT_UI}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ribbonText, W / 2, cy + 53.5);
+      yCursor = cy + 84;
+    }
+
     ctx.fillStyle = won ? '#6b4c3b' : '#c85e76';
     ctx.font = `800 22px ${FONT_UI}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    const earned = Math.max(1, Math.min(3, st.lastEarnedStars || 3));
     ctx.fillText(
-      won ? '完美装箱 · 悠闲通关！' : st.snap.lossReason === 'out_of_deals' ? '残局手牌已用尽' : '桌面空位已满',
+      won
+        ? earned === 3
+          ? '三星完美 · 悠闲通关！'
+          : '完美装箱 · 悠闲通关！'
+        : st.snap.lossReason === 'out_of_deals'
+          ? '残局手牌已用尽'
+          : '桌面空位已满',
       W / 2,
-      cy + 60,
+      yCursor,
     );
 
     ctx.fillStyle = '#92705a';
-    ctx.font = `600 13.5px ${FONT_UI}`;
+    ctx.font = `600 12.5px ${FONT_UI}`;
+    const comboStr = st.maxComboThisLevel >= 2 ? ` · 最高 ${st.maxComboThisLevel} 连击` : '';
     ctx.fillText(
       won
-        ? `${st.level.title} · ${st.snap.moves} 步 · 共装箱 ${st.snap.totalPacks} 盒`
+        ? `${st.level.title} · ${st.snap.moves} 步 · ${st.snap.totalPacks} 盒${comboStr}`
         : '可以撤回上一步调整落点，或直接重开本关',
       W / 2,
-      cy + 96,
+      yCursor + 30,
     );
 
-    // 3 Plump Butter-Yellow NB3 Star Fragments!
+    // 3 Plump Butter-Yellow NB3 Star Fragments with Elastic Sequential Pop-In!
     if (won) {
-      for (let i = -1; i <= 1; i++) {
-        const sSz = i === 0 ? 52 : 40;
-        const sx = W / 2 + i * 52 - sSz / 2;
-        const sy = cy + 144 - sSz / 2 - (i === 0 ? 6 : 0);
-        if (this.sprites.icon_star) {
-          ctx.drawImage(this.sprites.icon_star, sx, sy, sSz, sSz);
-        } else {
-          this.drawStar(ctx, W / 2 + i * 44, cy + 142, i === 0 ? 18 : 14, '#f8cc4e');
+      const starY = yCursor + 82;
+      const animT = st.winAnimT;
+      for (let idx = 0; idx < 3; idx++) {
+        const offset = idx - 1; // -1, 0, +1
+        const isLit = idx < earned;
+        const delay = idx * 0.22;
+        const localT = Math.max(0, Math.min(1, (animT - delay) / 0.36));
+        // Overshoot elastic ease-out for each earned star
+        const popScale = isLit
+          ? localT <= 0
+            ? 0.01
+            : 1 + Math.sin(localT * Math.PI) * 0.34 * (1 - localT * 0.35)
+          : 0.88;
+        const baseSz = offset === 0 ? 54 : 42;
+        const cxStar = W / 2 + offset * 56;
+        const cyStar = starY - (offset === 0 ? 7 : 0);
+
+        ctx.save();
+        ctx.translate(cxStar, cyStar);
+        ctx.scale(popScale, popScale);
+        if (!isLit) {
+          ctx.globalAlpha = 0.24;
+          ctx.filter = 'grayscale(1)';
         }
+        if (this.sprites.icon_star) {
+          ctx.drawImage(this.sprites.icon_star, -baseSz / 2, -baseSz / 2, baseSz, baseSz);
+        } else {
+          this.drawStar(ctx, 0, 0, offset === 0 ? 19 : 15, isLit ? '#f8cc4e' : '#d5cab8');
+        }
+        ctx.restore();
+      }
+
+      // Helpful par-moves sub-caption when < 3 stars
+      if (earned < 3 && st.level.parMoves) {
+        ctx.fillStyle = '#a88468';
+        ctx.font = `700 11px ${FONT_UI}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`小贴士：${st.level.parMoves} 步内过关即可摘得满三星 ★`, W / 2, starY + 34);
       }
     }
 
-    const btnY = cy + cardH - 68;
+    const btnY = cy + cardH - 66;
     const btnH = 46;
     const gap = 12;
     const leftW = (cardW - 40 - gap) * 0.44;
@@ -972,7 +1396,7 @@ export class SalonHud {
     ctx.fillStyle = '#ffffff';
     ctx.font = `800 15px ${FONT_UI}`;
     const rightId = won ? 'next_level' : 'restart';
-    const rightLabel = won ? '下一关' : '重开本关';
+    const rightLabel = won ? (isGrandFinale ? '每日特调' : '下一关') : '重开本关';
     ctx.fillText(rightLabel, rightX + rightW / 2, btnY + btnH / 2);
     this.hits.push({ id: rightId, x: rightX, y: btnY, w: rightW, h: btnH });
   }

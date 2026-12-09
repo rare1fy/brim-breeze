@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { PuzzleEngine } from './core/engine';
-import { buildRandomChallengeLevel, LEVELS, TOTAL_LEVELS } from './core/levels';
+import { buildRandomChallengeLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
+import type { SkuId } from './core/skus';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
 import { G, HAS_DOM, initPlatform } from './platform/index';
@@ -17,7 +18,7 @@ import {
   WEATHER_PRESETS,
   type WeatherId,
 } from './present/look/weather';
-import { SalonHud, type TutorialOverlayState } from './present/ui/hud';
+import { SalonHud, type IdleHintState, type TutorialOverlayState } from './present/ui/hud';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
 const SAVE_KEY = 'patisserie_pack_v2';
@@ -25,6 +26,7 @@ const SAVE_KEY = 'patisserie_pack_v2';
 interface SaveData {
   levelIdx: number;
   completed: number[];
+  levelStars: Record<number, number>;
   muted: boolean;
   tutorialDone: boolean;
   seenBoxTip: boolean;
@@ -38,9 +40,16 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     const raw = plat.readStore(SAVE_KEY);
     if (raw) {
       const p = JSON.parse(raw);
+      const completed: number[] = Array.isArray(p.completed) ? p.completed : [];
+      const levelStars: Record<number, number> =
+        p.levelStars && typeof p.levelStars === 'object' ? { ...p.levelStars } : {};
+      for (const cid of completed) {
+        if (!levelStars[cid]) levelStars[cid] = 3;
+      }
       return {
         levelIdx: typeof p.levelIdx === 'number' ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
-        completed: Array.isArray(p.completed) ? p.completed : [],
+        completed,
+        levelStars,
         muted: Boolean(p.muted),
         tutorialDone: Boolean(p.tutorialDone),
         seenBoxTip: Boolean(p.seenBoxTip),
@@ -55,6 +64,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
   return {
     levelIdx: 0,
     completed: [],
+    levelStars: {},
     muted: false,
     tutorialDone: false,
     seenBoxTip: false,
@@ -76,24 +86,39 @@ function bootstrap(): void {
   const plat = initPlatform();
   const save = loadSave(plat);
   const completedIds = new Set<number>(save.completed);
+  const levelStars: Record<number, number> = { ...save.levelStars };
   let curTuning: DifficultyTuning = { ...save.tuning };
+  const computeTotalStars = (): number => {
+    let sum = 0;
+    for (let id = 1; id <= TOTAL_LEVELS; id++) {
+      sum += levelStars[id] ?? 0;
+    }
+    return sum;
+  };
 
-  // URL parameter override for instant level / seed / tutorial preview (?level=5, ?random=1234, ?tutorial=1)
+  // URL parameter override for instant level / seed / tutorial preview (?level=5, ?random=1234, ?tutorial=1, ?play=1)
   let startLevelIdx = save.levelIdx;
   let customBaseLevel: LevelDef | null = null;
+  let showTitle = true;
   if (HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
     const lvParam = qs.get('level');
     const rndParam = qs.get('random');
+    if (qs.get('play') === '1') showTitle = false;
     if (qs.get('tutorial') === '1') {
       save.tutorialDone = false;
       startLevelIdx = 0;
+      showTitle = false;
     }
     if (rndParam !== null) {
       customBaseLevel = buildRandomChallengeLevel(parseInt(rndParam, 10) || 20261209);
+      showTitle = false;
     } else if (lvParam !== null) {
       const n = parseInt(lvParam, 10);
-      if (n >= 1 && n <= LEVELS.length) startLevelIdx = n - 1;
+      if (n >= 1 && n <= LEVELS.length) {
+        startLevelIdx = n - 1;
+        showTitle = false;
+      }
     }
   }
 
@@ -140,6 +165,10 @@ function bootstrap(): void {
     initDpr,
   );
 
+  const goalPopTimers: Partial<Record<SkuId, number>> = {};
+
+  boardView.setGoalTargetResolver((sku) => hud.getGoalChipScreenPos(sku));
+  boardView.setTitleMode(showTitle, true);
   boardView.setAudioHooks({
     onPick: () => {
       audio.playPick();
@@ -154,6 +183,11 @@ function bootstrap(): void {
     onPack: (combo) => {
       audio.playPack(combo);
       plat.vibrate(combo >= 3 ? 'heavy' : 'medium');
+    },
+    onGoalArrive: (sku) => {
+      goalPopTimers[sku] = 1.0;
+      audio.playClink(3);
+      hud.markDirty();
     },
     onRibbon: () => audio.playRibbon(),
     onBoxOpen: () => {
@@ -173,6 +207,13 @@ function bootstrap(): void {
   let comboToast: { text: string; alpha: number; yOff: number; t: number } | null = null;
   let weatherLockedByUser = false;
   let tutorialClock = 0;
+  let idleClock = 0;
+  let cachedIdleMove: { trayIndex: number; row: number; col: number } | null = null;
+  let winAnimT = 0;
+  let winStarChimesPlayed = 0;
+  let lastEarnedStars = 3;
+  let maxComboThisLevel = 1;
+  let winDemoActive = false;
   let mechanicTip: string | null = null;
 
   const computeMechanicTip = (lv: LevelDef): string | null => {
@@ -228,10 +269,22 @@ function bootstrap(): void {
 
   let tuningPanel: DifficultyTuningPanel | null = null;
 
+  const resetIdle = () => {
+    idleClock = 0;
+    cachedIdleMove = null;
+  };
+
   const openLevel = (idx: number, overrideBase?: LevelDef) => {
     activeTool = null;
     boardView.setToolMode('none');
     drawerOpen = false;
+    showTitle = false;
+    boardView.setTitleMode(false);
+    winDemoActive = false;
+    winAnimT = 0;
+    winStarChimesPlayed = 0;
+    maxComboThisLevel = 1;
+    resetIdle();
     comboToast = null;
     if (overrideBase) {
       curBaseLevel = overrideBase;
@@ -325,8 +378,10 @@ function bootstrap(): void {
 
   const handleMoveResult = (res: MoveResult | null) => {
     if (!res) return;
+    resetIdle();
     const snap = engine.getState();
     const lv = engine.getLevel();
+    if (res.comboLevel > maxComboThisLevel) maxComboThisLevel = res.comboLevel;
     boardView.playMoveResult(res, snap);
 
     // Clear 1-shot contextual mechanic tip after player makes first move
@@ -354,9 +409,15 @@ function bootstrap(): void {
     }
 
     if (res.status === 'won') {
+      const earned = computeLevelStars(lv, snap.moves);
+      lastEarnedStars = earned;
+      winAnimT = 0;
+      winStarChimesPlayed = 0;
       if (lv.id <= TOTAL_LEVELS) {
         completedIds.add(lv.id);
+        levelStars[lv.id] = Math.max(levelStars[lv.id] ?? 0, earned);
         save.completed = [...completedIds];
+        save.levelStars = { ...levelStars };
         persistSave(plat, save);
       }
       boardView.celebrateWin();
@@ -369,10 +430,31 @@ function bootstrap(): void {
   const handleHudAction = (id: string, payload?: any): boolean => {
     if (id === 'noop') return true;
     audio.unlock();
+    resetIdle();
 
+    if (id === 'start_game') {
+      showTitle = false;
+      drawerOpen = false;
+      boardView.setTitleMode(false);
+      audio.playPick();
+      plat.vibrate('light');
+      hud.markDirty();
+      return true;
+    }
+    if (id === 'open_title') {
+      drawerOpen = false;
+      activeTool = null;
+      boardView.setToolMode('none');
+      showTitle = true;
+      boardView.setTitleMode(true);
+      audio.playPick();
+      hud.markDirty();
+      return true;
+    }
     if (id === 'skip_tutorial') {
       save.tutorialDone = true;
       persistSave(plat, save);
+      audio.playPick();
       hud.markDirty();
       return true;
     }
@@ -381,11 +463,13 @@ function bootstrap(): void {
       if (drawerOpen) drawerPage = Math.floor(curLevelIdx / 20);
       activeTool = null;
       boardView.setToolMode('none');
+      audio.playPick();
       hud.markDirty();
       return true;
     }
     if (id === 'close_levels') {
       drawerOpen = false;
+      audio.playUndo();
       hud.markDirty();
       return true;
     }
@@ -415,13 +499,19 @@ function bootstrap(): void {
     }
     if (id === 'restart') {
       activeTool = null;
+      winDemoActive = false;
+      winAnimT = 0;
+      winStarChimesPlayed = 0;
+      maxComboThisLevel = 1;
       boardView.setToolMode('none');
       engine.restart();
+      audio.playUndo();
       boardView.syncSnapshot(engine.getState(), true);
       hud.markDirty();
       return true;
     }
     if (id === 'next_level') {
+      audio.playPick();
       if (engine.getLevel().id === 999) {
         openLevel(curLevelIdx, buildRandomChallengeLevel((Date.now() & 0xffffff) + 17));
       } else if (curLevelIdx + 1 < LEVELS.length) {
@@ -432,16 +522,19 @@ function bootstrap(): void {
       return true;
     }
     if (id === 'pick_level' && typeof payload === 'number') {
+      audio.playPick();
       openLevel(payload);
       return true;
     }
     if (id === 'pick_random') {
+      audio.playPick();
       openLevel(curLevelIdx, buildRandomChallengeLevel(20261209 + Math.floor(Math.random() * 900)));
       return true;
     }
     if (id === 'tool_undo') {
       if (engine.undo()) {
         activeTool = null;
+        winDemoActive = false;
         boardView.setToolMode('none');
         audio.playUndo();
         boardView.syncSnapshot(engine.getState(), false);
@@ -458,12 +551,14 @@ function bootstrap(): void {
     if (id === 'tool_smash') {
       activeTool = activeTool === 'smash' ? null : 'smash';
       boardView.setToolMode(activeTool === 'smash' ? 'smash' : 'none');
+      audio.playPick();
       hud.markDirty();
       return true;
     }
     if (id === 'tool_clearCol') {
       activeTool = activeTool === 'clearCol' ? null : 'clearCol';
       boardView.setToolMode(activeTool === 'clearCol' ? 'clearCol' : 'none');
+      audio.playPick();
       hud.markDirty();
       return true;
     }
@@ -480,6 +575,7 @@ function bootstrap(): void {
 
   plat.onPointer((type, pt) => {
     audio.unlock();
+    if (type === 'down') resetIdle();
 
     if (type === 'down') {
       const hit = hud.hitTest(pt.x, pt.y);
@@ -488,7 +584,12 @@ function bootstrap(): void {
         handleHudAction(hit.id, hit.payload);
         return;
       }
-      if (drawerOpen || engine.getState().status !== 'playing' || boardView.isAnimating()) return;
+      // Clicking the spinning 3D vinyl turntable on the bar counter toggles music (even on Title Screen!)
+      if (!drawerOpen && boardView.hitTestTurntable(pt.x, pt.y)) {
+        handleHudAction('toggle_mute');
+        return;
+      }
+      if (showTitle || drawerOpen || engine.getState().status !== 'playing' || boardView.isAnimating()) return;
 
       // Active tool targeting mode (smash or clearCol)
       if (activeTool === 'smash') {
@@ -523,12 +624,6 @@ function bootstrap(): void {
           boardView.setToolMode('none');
           hud.markDirty();
         }
-        return;
-      }
-
-      // Clicking the spinning 3D vinyl turntable on the bar counter toggles music
-      if (boardView.hitTestTurntable(pt.x, pt.y)) {
-        handleHudAction('toggle_mute');
         return;
       }
 
@@ -669,21 +764,94 @@ function bootstrap(): void {
       hud.markDirty();
     }
 
-    const tutorial = buildTutorialState();
+    // Decay goal-chip elastic arrival pop timers
+    for (const k of Object.keys(goalPopTimers) as SkuId[]) {
+      const v = goalPopTimers[k];
+      if (v !== undefined && v > 0) {
+        goalPopTimers[k] = Math.max(0, v - dt * 2.8);
+        hud.markDirty();
+      }
+    }
+
+    const rawSnap = engine.getState();
+    const effectiveSnap = winDemoActive ? { ...rawSnap, status: 'won' as const } : rawSnap;
+    const isWon = effectiveSnap.status === 'won';
+
+    // Advance victory 1-2-3 sequential star reveal + crisp star chime ticks
+    if (isWon && !drawerOpen && !showTitle) {
+      winAnimT = Math.min(2.5, winAnimT + dt);
+      const starsDue = Math.min(lastEarnedStars, Math.floor(winAnimT / 0.22) + 1);
+      if (starsDue > winStarChimesPlayed && winAnimT >= winStarChimesPlayed * 0.22 + 0.04) {
+        winStarChimesPlayed++;
+        if (!winDemoActive) audio.playClink(winStarChimesPlayed + 1);
+      }
+    }
+
+    const tutorial = !showTitle ? buildTutorialState() : null;
+
+    // Smart 7.5s Idle Hint (gentle pulsing halo when player pauses in active play)
+    let idleHint: IdleHintState | null = null;
+    const canIdleHint =
+      !showTitle &&
+      !drawerOpen &&
+      !tutorial?.active &&
+      effectiveSnap.status === 'playing' &&
+      !boardView.isAnimating() &&
+      boardView.getDraggingIndex() < 0 &&
+      activeTool === null;
+    if (canIdleHint) {
+      idleClock += dt;
+      if (idleClock >= 7.5) {
+        if (!cachedIdleMove) cachedIdleMove = engine.pickBestMove();
+        if (cachedIdleMove) {
+          const fp = boardView.getHandTrayScreenPos(cachedIdleMove.trayIndex);
+          const tp = boardView.getCellScreenPos(cachedIdleMove.row, cachedIdleMove.col);
+          if (fp && tp) {
+            idleHint = { fromPt: fp, toPt: tp, clock: tutorialClock };
+          }
+        }
+      }
+    } else {
+      idleClock = 0;
+      cachedIdleMove = null;
+    }
+
+    // Low-Space 1-Empty-Slot Warning Pulse
+    let lowSpaceCellPt: [number, number] | null = null;
+    if (canIdleHint && engine.countEmptySlots() === 1) {
+      for (let r = 0; r < effectiveSnap.rows && !lowSpaceCellPt; r++) {
+        for (let c = 0; c < effectiveSnap.cols && !lowSpaceCellPt; c++) {
+          if (effectiveSnap.grid[r][c].kind === 'empty') {
+            lowSpaceCellPt = boardView.getCellScreenPos(r, c);
+          }
+        }
+      }
+    }
+
     hud.renderIfNeeded({
       level: engine.getLevel(),
-      snap: engine.getState(),
+      snap: effectiveSnap,
       canUndo: engine.canUndo(),
       activeTool,
       selectedTray: boardView.getSelectedHandIndex(),
       muted: audio.muted,
       weather: boardView.getWeather(),
+      showTitle,
+      titleClock: tutorialClock,
       drawerOpen,
       drawerPage,
       completedIds,
+      levelStars,
+      totalStars: computeTotalStars(),
       allLevels: LEVELS,
       comboToast,
       tutorial,
+      idleHint,
+      lowSpaceCellPt,
+      goalPopTimers,
+      winAnimT,
+      lastEarnedStars,
+      maxComboThisLevel,
       mechanicTip,
     });
 
@@ -703,6 +871,31 @@ function bootstrap(): void {
 
   // Debug & Automated QA interface (window.__dh)
   G.__dh = {
+    title: (open: boolean, instant = true) => {
+      showTitle = open;
+      drawerOpen = false;
+      winDemoActive = false;
+      boardView.setTitleMode(open, instant);
+      hud.markDirty();
+    },
+    winDemo: (stars: 1 | 2 | 3 = 3) => {
+      showTitle = false;
+      drawerOpen = false;
+      boardView.setTitleMode(false, true);
+      winDemoActive = true;
+      lastEarnedStars = stars;
+      maxComboThisLevel = 3;
+      winAnimT = 1.6;
+      boardView.celebrateWin();
+      hud.markDirty();
+    },
+    seedStars: (upToLevel: number) => {
+      for (let id = 1; id <= Math.min(TOTAL_LEVELS, upToLevel); id++) {
+        completedIds.add(id);
+        levelStars[id] = id % 5 === 0 ? 3 : id % 4 === 0 ? 2 : 3;
+      }
+      hud.markDirty();
+    },
     level: (n: number) => openLevel(n - 1),
     weather: (id: WeatherId, instant = true) => {
       weatherLockedByUser = true;
