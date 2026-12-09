@@ -7,6 +7,8 @@ export type ToolId = 'smash' | 'reroll' | 'clearCol';
 
 export type DifficultyTier = 'easy' | 'medium' | 'hard' | 'super_hard';
 
+export type LevelArchetype = 'tutorial' | 'domino' | 'order' | 'ribbon_sweep' | 'cloche_expand' | 'boss';
+
 export interface DifficultyTuning {
   /** Multiplier on quota pack targets (0.5 .. 2.0, default 1.0) */
   targetScale: number;
@@ -84,8 +86,12 @@ export interface LevelDef {
   tip: string;
   /** Classic 2-easy / 1-medium / 1-hard / 1-super_hard puzzle cadence tier */
   difficulty: DifficultyTier;
+  /** Pacing archetype for rhythmic variety across the 100-level campaign */
+  archetype?: LevelArchetype;
   /** Chapter number (1..20) */
   chapter?: number;
+  /** Target move count for 3-star mastery rating */
+  parMoves?: number;
   /** Dealer fair-assist strength (0..1; higher = more helpful bias toward active board SKUs) */
   assistBias?: number;
   rows: number;

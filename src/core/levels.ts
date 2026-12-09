@@ -1,12 +1,14 @@
-// 100-Level Classic Puzzle Progression (《微醺甜品室》 / Patisserie Pack).
+// 100-Level Commercial Puzzle Campaign (《微醺甜品室》 / Patisserie Pack).
 // Strictly follows the classic puzzle sawtooth cadence across 20 themed 5-level chapters:
 //   Pos 1: 简单 (Easy) -> Pos 2: 简单 (Easy) -> Pos 3: 中等 (Medium) -> Pos 4: 困难 (Hard) -> Pos 5: 极难 (Super Hard Boss)
+// Features 24 verified single-component board silhouettes, 5 rotating pacing archetypes (Domino Openers,
+// Order Combos, Ribbon Sweeps, Cloche Expansions, 3-Wave Boss Citadels), and calibrated 1-3 Star par targets.
 // Layout codes: -9 = carved void, 0 = open empty slot, -2/-3/-4 = 1/2/3-layer ribbon gift box, >0 = pack-charge glass cloche lock.
 
 import type { SkuId } from './skus';
 import { SKU_LIST } from './skus';
 import { Rng } from './rng';
-import type { DifficultyTier, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
+import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
 
 export const TOTAL_LEVELS = 100;
 
@@ -19,7 +21,7 @@ export function getDifficultyForLevel(id: number): DifficultyTier {
   return 'super_hard';
 }
 
-const CHAPTER_THEMES: readonly string[] = [
+export const CHAPTER_THEMES: readonly string[] = [
   '海风序曲',
   '玻璃秘境',
   '樱花茶会',
@@ -43,38 +45,55 @@ const CHAPTER_THEMES: readonly string[] = [
 ];
 
 const TIER_SUFFIXES: Record<DifficultyTier, readonly string[]> = {
-  easy: ['微风轻尝', '悠闲午茶', '甜香小憩', '海盐舒芙蕾', '清爽小调', '日光松饼'],
-  medium: ['双味交响', '缎带圆舞', '海湾拼盘', '茶歇连击', '香草阶梯', '果香变奏'],
+  easy: ['双响微风', '悠闲午茶', '甜香小憩', '海盐舒芙蕾', '清爽小调', '日光松饼'],
+  medium: ['礼盒花园', '缎带圆舞', '海湾木桥', '茶歇连击', '香草阶梯', '玻璃扩桌'],
   hard: ['多层谜盒', '暗香迷廊', '高定甜塔', '回廊巧思', '星光叠影', '风铃试炼'],
   super_hard: ['甜品大考', '主厨臻选', '黄金满贯', '极难盛宴', '星辰巅峰', '终极茶会'],
 };
 
-const TIER_TIPS: Record<DifficultyTier, readonly string[]> = {
-  easy: [
-    '轻松舒缓关卡：顺手把同款摆在相邻格，享受连消满箱的治愈手感',
-    '多留出中央空位做中转，很容易触发一盘同时引爆双箱的连锁',
+const ARCHETYPE_TIPS: Record<LevelArchetype, readonly string[]> = {
+  tutorial: ['将下方托盘拖到相邻空格，同款会自动吸附凑满 6 个打包装箱！'],
+  domino: [
+    '开局双响彩蛋！把第一盘双色托盘放到中心空位，一子引爆双箱连击！',
+    '爽快多米诺开局：先触发中央双响连锁，再顺势收割剩余订单～',
   ],
-  medium: [
-    '先贴邻拆开丝带礼盒或点亮玻璃罩，把桌面空间盘活后再冲刺订单',
-    '盘面出现非目标口味时，凑满 6 个照样能腾位兼帮礼盒拆层',
+  order: [
+    '轻松舒缓节奏：多留中央空位作中转，很容易触发一盘双响连锁！',
+    '把接近满 6 个的托盘集中放在相邻格，畅享丝滑满箱手感',
   ],
-  hard: [
-    '困难关口味更多：优先集中收纳接近满 6 的品类，避免桌面被零散盘占满',
-    '巧妙利用“换一批”与“小木锤”打破僵局，顺势引爆多盘连锁',
+  ribbon_sweep: [
+    '礼盒大扫除！贴着粉丝带礼盒四周满 6 打包，一层层拆开解锁大空间',
+    '优先围绕中央礼盒群凑 6 打包，一次满箱可同时震开相邻多座礼盒！',
   ],
-  super_hard: [
-    '每 5 关极难 Boss！开局优先解锁玻璃罩与多层礼盒，善用撤回与三件道具',
-    '极难挑战：先稳扎稳打腾出 2 个以上中转空位，再配合连消一口气收割订单',
+  cloche_expand: [
+    '先紧后松扩桌局！尽快完成前几次打包揭开玻璃罩，桌面豁然开朗',
+    '玻璃罩数字归零自动扩桌，前期先把同款集中摆放避免占满空间',
+  ],
+  boss: [
+    '每 5 关极难 Boss！先破薄盒、开玻璃罩腾空间，善用撤回与三件道具！',
+    '主厨终极大考：开局稳住 2 个以上中转空位，配合魔法棒与连消冲刺！',
   ],
 };
 
-// ── Handcrafted Chapter 1 (Lv.1–5) & Chapter 2 (Lv.6–10) Onboarding & Milestone Levels ──
+/** Computes fair 1–3 Star mastery rating for any completed level based on move efficiency. */
+export function computeLevelStars(level: LevelDef, moves: number): 1 | 2 | 3 {
+  const totalBoxes = Math.max(4, level.quotas.reduce((s, q) => s + q.need, 0));
+  const par3 = level.parMoves ?? Math.round(totalBoxes * 2.4 + 5);
+  const par2 = Math.round(par3 * 1.42);
+  if (moves <= par3) return 3;
+  if (moves <= par2) return 2;
+  return 1;
+}
+
+// ── Handcrafted Chapter 1 (Lv.1–5) & Chapter 2 (Lv.6–10) Golden Onboarding & Milestone Levels ──
 const HANDCRAFTED_FIRST_10: LevelDef[] = [
   // Lv.1 (Easy 1/2) — Interactive Tutorial Level (brisk 4 boxes: 2 guided instant packs + 2 free-play packs!)
   {
     id: 1,
     chapter: 1,
     difficulty: 'easy',
+    archetype: 'tutorial',
+    parMoves: 10,
     assistBias: 0.82,
     title: '海岛初见面',
     subtitle: '新手引导 · 拖放托盘自动归类满六装箱',
@@ -107,7 +126,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.70, rate2: 0.78 },
+      { fromPacks: 0, skus: ['rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.72, rate2: 0.78 },
     ],
     tools: { smash: 0, reroll: 1, clearCol: 0 },
     seed: 101,
@@ -118,6 +137,8 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 2,
     chapter: 1,
     difficulty: 'easy',
+    archetype: 'domino',
+    parMoves: 15,
     assistBias: 0.78,
     title: '双响甜心链',
     subtitle: '一盘居中 · 同时引爆两侧装箱',
@@ -147,7 +168,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.62, rate2: 0.72 },
+      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.64, rate2: 0.74 },
     ],
     tools: { smash: 0, reroll: 1, clearCol: 0 },
     seed: 202,
@@ -158,7 +179,9 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 3,
     chapter: 1,
     difficulty: 'medium',
-    assistBias: 0.56,
+    archetype: 'ribbon_sweep',
+    parMoves: 24,
+    assistBias: 0.58,
     title: '初拆蝴蝶结',
     subtitle: '新机制 · 贴邻满六装箱解开丝带',
     tip: '在粉蝴蝶结礼盒上下左右任意一格凑满 6 个打包，即可拆开 1 层丝带！',
@@ -181,7 +204,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.66 },
+      { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.56, rate2: 0.66 },
       { fromPacks: 5, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.60 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 0 },
@@ -193,7 +216,9 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 4,
     chapter: 1,
     difficulty: 'hard',
-    assistBias: 0.36,
+    archetype: 'ribbon_sweep',
+    parMoves: 30,
+    assistBias: 0.42,
     title: '丝带双塔',
     subtitle: '困难关 · 四味混装围拆双层礼盒',
     tip: '中央双层礼盒需贴邻打包两次解封，优先腾出通道串联两侧口味',
@@ -217,8 +242,8 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.42, rate2: 0.54 },
-      { fromPacks: 6, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.34, rate2: 0.48 },
+      { fromPacks: 0, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
+      { fromPacks: 6, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
     seed: 404,
@@ -229,9 +254,11 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 5,
     chapter: 1,
     difficulty: 'super_hard',
+    archetype: 'boss',
+    parMoves: 38,
     assistBias: 0.38,
     title: '甜品室初考',
-    subtitle: '第 1 极难 Boss · 三重礼盒大连锁',
+    subtitle: '第 1 章极难 Boss · 三重礼盒大连锁',
     tip: '每 5 关迎来极难 Boss！先拆两侧薄礼盒打开局面，再用道具突破三层高定盒',
     rows: 4,
     cols: 3,
@@ -265,6 +292,8 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 6,
     chapter: 2,
     difficulty: 'easy',
+    archetype: 'cloche_expand',
+    parMoves: 22,
     assistBias: 0.78,
     title: '玻璃罩初体验',
     subtitle: '新机制 · 累计装箱自动揭罩扩桌',
@@ -288,7 +317,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['peach_bellini', 'violet_fizz', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.64, rate2: 0.72 },
+      { fromPacks: 0, skus: ['peach_bellini', 'violet_fizz', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.66, rate2: 0.74 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 0 },
     seed: 606,
@@ -299,7 +328,9 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 7,
     chapter: 2,
     difficulty: 'easy',
-    assistBias: 0.75,
+    archetype: 'order',
+    parMoves: 24,
+    assistBias: 0.76,
     title: '海岸微风茶座',
     subtitle: '宽敞大盘 · 畅快连消放松节奏',
     tip: '宽敞的 4×3 海景桌面，尽情铺开四款口味触发酣畅连击吧！',
@@ -322,7 +353,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'choco_cupcake', 'caramel_pudding', 'rose_martini'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.60, rate2: 0.70 },
+      { fromPacks: 0, skus: ['blue_mojito', 'choco_cupcake', 'caramel_pudding', 'rose_martini'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.62, rate2: 0.72 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
     seed: 707,
@@ -333,7 +364,9 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 8,
     chapter: 2,
     difficulty: 'medium',
-    assistBias: 0.54,
+    archetype: 'ribbon_sweep',
+    parMoves: 30,
+    assistBias: 0.56,
     title: '小岛木桥',
     subtitle: '上下分区 · 巧用中桥跨岸连锁',
     tip: '上下小岛由中央木桥连通，把主力口味摆在桥头就能同时接应两边！',
@@ -342,7 +375,7 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     layout: [
       [0, 0, 0],
       [-9, 0, -9],
-      [0, -3, 0],
+      [-2, 0, -2],
       [0, 0, 0],
     ],
     presets: [
@@ -356,8 +389,8 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
-      { fromPacks: 6, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.46, rate2: 0.56 },
+      { fromPacks: 0, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.64 },
+      { fromPacks: 6, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.58 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed: 808,
@@ -368,7 +401,9 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 9,
     chapter: 2,
     difficulty: 'hard',
-    assistBias: 0.34,
+    archetype: 'cloche_expand',
+    parMoves: 36,
+    assistBias: 0.42,
     title: '焦糖迷廊',
     subtitle: '困难关 · 玻璃罩与双盒齐下',
     tip: '先完成前 3 次打包揭开顶角玻璃罩，立刻大幅缓解 5 口味并发压力',
@@ -392,8 +427,8 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.56 },
-      { fromPacks: 6, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.34, rate2: 0.48 },
+      { fromPacks: 0, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.46, rate2: 0.56 },
+      { fromPacks: 6, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.38, rate2: 0.50 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed: 909,
@@ -404,9 +439,11 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     id: 10,
     chapter: 2,
     difficulty: 'super_hard',
-    assistBias: 0.22,
+    archetype: 'boss',
+    parMoves: 44,
+    assistBias: 0.38,
     title: '落日大满贯',
-    subtitle: '第 2 极难 Boss · 玻璃罩 × 三层高定盒',
+    subtitle: '第 2 章极难 Boss · 玻璃罩 × 三层高定盒',
     tip: '极难大考！优先集中解决同色盘解锁玻璃罩，再用魔法棒横扫中列礼盒',
     rows: 4,
     cols: 3,
@@ -428,31 +465,34 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.42, rate2: 0.54 },
-      { fromPacks: 6, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.30, rate2: 0.44 },
-      { fromPacks: 11, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 12], outputMax: 4, outputKind: [1, 3], rate1: 0.26, rate2: 0.40 },
+      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
+      { fromPacks: 6, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
+      { fromPacks: 11, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 12], outputMax: 4, outputKind: [1, 2], rate1: 0.32, rate2: 0.44 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
     seed: 1010,
   },
 ];
 
-// ── Curated 4×3 Architectural Templates for Levels 11–100 (all guarantee >= 7 open starting slots!) ──
-// Template codes: 0 = open, -9 = void, -2..-4 = gift box placeholder, 101/102 = cloche charge placeholder
+// ── 24 Curated Single-Component Board Silhouettes (Zero Isolated Cells, Zero Unreachable Boxes!) ──
 interface LayoutTemplate {
   grid: number[][];
   presetSpots: Array<[number, number]>;
+  /** Optional center spot for Domino Opener double-pack drop (with left & right neighbors!) */
+  dominoCenter?: [number, number];
 }
 
+// 6 Breezy Easy Silhouettes (4×3, 9–11 open cells)
 const EASY_TEMPLATES: readonly LayoutTemplate[] = [
   {
     grid: [
       [0, 0, 0],
+      [0, 0, 0],
       [0, -2, 0],
       [0, 0, 0],
-      [0, 0, 0],
     ],
-    presetSpots: [[0, 1], [2, 1]],
+    presetSpots: [[1, 0], [1, 2]],
+    dominoCenter: [1, 1],
   },
   {
     grid: [
@@ -461,7 +501,8 @@ const EASY_TEMPLATES: readonly LayoutTemplate[] = [
       [0, -2, 0],
       [0, 0, 0],
     ],
-    presetSpots: [[1, 1], [3, 1]],
+    presetSpots: [[1, 0], [1, 2]],
+    dominoCenter: [1, 1],
   },
   {
     grid: [
@@ -480,9 +521,30 @@ const EASY_TEMPLATES: readonly LayoutTemplate[] = [
       [0, 0, 0],
     ],
     presetSpots: [[1, 0], [1, 2]],
+    dominoCenter: [1, 1],
+  },
+  {
+    grid: [
+      [-9, 0, 0],
+      [0, 0, 0],
+      [0, -2, 0],
+      [0, 0, -9],
+    ],
+    presetSpots: [[1, 0], [1, 2]],
+    dominoCenter: [1, 1],
+  },
+  {
+    grid: [
+      [0, 0, 0],
+      [-2, 0, 0],
+      [0, 0, -2],
+      [0, 0, 0],
+    ],
+    presetSpots: [[0, 1], [3, 1]],
   },
 ];
 
+// 6 Engaging Medium Silhouettes (4×3, bridges, ribbon gardens & cloche wings!)
 const MEDIUM_TEMPLATES: readonly LayoutTemplate[] = [
   {
     grid: [
@@ -497,10 +559,10 @@ const MEDIUM_TEMPLATES: readonly LayoutTemplate[] = [
     grid: [
       [0, 0, 0],
       [-9, 0, -9],
-      [0, -2, 0],
-      [0, -3, 0],
+      [-2, 0, -3],
+      [0, 0, 0],
     ],
-    presetSpots: [[0, 1], [2, 0]],
+    presetSpots: [[0, 1], [3, 1]],
   },
   {
     grid: [
@@ -515,13 +577,32 @@ const MEDIUM_TEMPLATES: readonly LayoutTemplate[] = [
     grid: [
       [0, 0, 0],
       [-2, 0, -2],
-      [0, 101, 0],
+      [0, 0, 0],
+      [101, 0, 101],
+    ],
+    presetSpots: [[0, 1], [2, 1]],
+  },
+  {
+    grid: [
+      [0, -2, 0],
+      [0, -3, 0],
+      [0, -2, 0],
       [0, 0, 0],
     ],
-    presetSpots: [[0, 1], [3, 1]],
+    presetSpots: [[0, 0], [3, 1]],
+  },
+  {
+    grid: [
+      [101, 0, 0],
+      [0, -2, 0],
+      [0, 0, 0],
+      [0, -2, 101],
+    ],
+    presetSpots: [[0, 1], [2, 1]],
   },
 ];
 
+// 6 Tactical Hard Silhouettes (4×3, verified 100% single-component, multi-layer towers & twin cloches)
 const HARD_TEMPLATES: readonly LayoutTemplate[] = [
   {
     grid: [
@@ -534,12 +615,12 @@ const HARD_TEMPLATES: readonly LayoutTemplate[] = [
   },
   {
     grid: [
-      [101, 0, 0],
+      [0, 0, 101],
       [0, -3, 0],
-      [0, -3, 101],
       [0, 0, 0],
+      [101, -3, 0],
     ],
-    presetSpots: [[0, 1], [3, 1]],
+    presetSpots: [[0, 1], [2, 1]],
   },
   {
     grid: [
@@ -552,19 +633,38 @@ const HARD_TEMPLATES: readonly LayoutTemplate[] = [
   },
   {
     grid: [
-      [0, 0, 101],
+      [101, 0, 0],
       [0, -3, 0],
-      [0, -3, 0],
-      [102, -2, 0],
+      [0, 0, 0],
+      [102, -3, -2],
     ],
-    presetSpots: [[0, 1], [2, 2]],
+    presetSpots: [[0, 1], [2, 1]],
+  },
+  {
+    grid: [
+      [0, -3, 0],
+      [0, -2, 0],
+      [0, 0, 0],
+      [101, 0, 101],
+    ],
+    presetSpots: [[0, 0], [2, 1]],
+  },
+  {
+    grid: [
+      [101, 0, 0],
+      [-2, -3, 0],
+      [0, 0, 0],
+      [0, -2, 102],
+    ],
+    presetSpots: [[0, 2], [2, 1]],
   },
 ];
 
+// 4 Early Super-Hard Boss Silhouettes (4×3, Ch.3–5, verified 100% single-component)
 const SUPER_HARD_TEMPLATES: readonly LayoutTemplate[] = [
   {
     grid: [
-      [101, -3, 101],
+      [101, -3, 0],
       [0, -4, 0],
       [0, 0, 0],
       [102, -2, 0],
@@ -575,42 +675,44 @@ const SUPER_HARD_TEMPLATES: readonly LayoutTemplate[] = [
     grid: [
       [101, 0, 102],
       [0, 0, 0],
-      [-2, -4, -3],
-      [0, 0, 0],
+      [0, -4, 0],
+      [-2, -3, 0],
     ],
-    presetSpots: [[1, 1], [3, 1]],
+    presetSpots: [[1, 1], [2, 2]],
   },
   {
     grid: [
       [0, 0, 101],
       [0, -4, -2],
-      [101, -3, 0],
+      [0, -3, 0],
       [0, 0, 0],
     ],
-    presetSpots: [[0, 1], [3, 1]],
+    presetSpots: [[0, 0], [3, 1]],
   },
   {
     grid: [
       [101, -2, 101],
       [0, -4, 0],
       [0, -3, 0],
-      [0, 0, 102],
+      [0, 0, 0],
     ],
     presetSpots: [[1, 0], [3, 1]],
   },
 ];
 
-// ── Curated 4×4 Grand Boss & Late-Chapter Hard Templates (16 cells for deep 5–6 SKU tactical arenas!) ──
+// 6 Grand 4×4 Arena Silhouettes (16 cells, verified 100% single-component — Ch.6+ Boss, Ch.9+ Hard, Ch.11+ Medium!)
 const GRAND_4X4_TEMPLATES: readonly LayoutTemplate[] = [
+  // Royal Ring Courtyard
   {
     grid: [
-      [101, 0, 0, 101],
-      [0, -3, -2, 0],
+      [101, 0, 0, 102],
+      [0, -3, 0, 0],
       [0, -2, -4, 0],
-      [102, 0, 0, 102],
+      [0, 0, 0, 0],
     ],
     presetSpots: [[0, 1], [3, 2]],
   },
+  // Twin Ribbon Gateways
   {
     grid: [
       [101, -2, -2, 101],
@@ -620,23 +722,45 @@ const GRAND_4X4_TEMPLATES: readonly LayoutTemplate[] = [
     ],
     presetSpots: [[1, 1], [3, 1]],
   },
+  // Diagonal Starlight Promenade
   {
     grid: [
       [101, 0, 0, 0],
-      [0, -3, -3, 101],
+      [0, -3, -3, 0],
       [0, 0, -4, 0],
-      [102, -2, 0, 0],
+      [102, 0, 0, 0],
     ],
     presetSpots: [[0, 1], [3, 2]],
   },
+  // Grand Patisserie Courtyard
   {
     grid: [
-      [101, 0, 0, 101],
-      [0, -3, -2, 0],
-      [0, -2, -3, 0],
-      [0, 0, 0, 102],
+      [0, 0, 0, 0],
+      [0, -3, -2, 101],
+      [0, -2, -3, 102],
+      [0, 0, 0, 0],
     ],
     presetSpots: [[0, 1], [3, 1]],
+  },
+  // Crown Terrace Plaza
+  {
+    grid: [
+      [0, -2, -2, 0],
+      [0, 0, 0, 0],
+      [0, -4, -3, 101],
+      [0, 0, 0, 102],
+    ],
+    presetSpots: [[1, 1], [3, 1]],
+  },
+  // Chapter 20 Finale Crown Colosseum (used for Lv.100 & select high Bosses!)
+  {
+    grid: [
+      [101, 0, 0, 0],
+      [0, -4, 102, 0],
+      [0, -3, -4, 0],
+      [0, 0, 0, 0],
+    ],
+    presetSpots: [[0, 1], [3, 2]],
   },
 ];
 
@@ -649,11 +773,24 @@ function buildCuratedLevel(id: number): LevelDef {
   const rng = new Rng(seed);
 
   const allSkus = SKU_LIST.map((s) => s.id);
-  // Use grand 4×4 (16-cell) arenas for late-chapter Medium (Ch.11+ 5-SKU), Hard (Ch.9+), & Super Hard Bosses (Ch.6+)!
+
+  // Use grand 4×4 (16-cell) arenas for late-chapter Medium (Ch.11+), Hard (Ch.9+), & Super Hard Bosses (Ch.6+)!
   const useGrand4x4 =
     (difficulty === 'super_hard' && chapter >= 6) ||
     (difficulty === 'hard' && chapter >= 9) ||
     (difficulty === 'medium' && chapter >= 11);
+
+  // Choose rotating archetype for fresh rhythmic variety across all 20 chapters!
+  let archetype: LevelArchetype;
+  if (difficulty === 'super_hard') {
+    archetype = 'boss';
+  } else if (difficulty === 'easy') {
+    archetype = pos === 1 && chapter % 2 === 1 ? 'domino' : pos === 0 && chapter % 3 === 0 ? 'cloche_expand' : 'order';
+  } else if (difficulty === 'medium') {
+    archetype = chapter % 2 === 1 ? 'ribbon_sweep' : 'cloche_expand';
+  } else {
+    archetype = chapter % 2 === 0 ? 'cloche_expand' : 'ribbon_sweep';
+  }
 
   // Pigeonhole-safe simultaneous SKU budget:
   // - 4×3 (12 cells): 4 SKUs on Easy/Medium, 5 SKUs on early Hard/Boss
@@ -670,20 +807,29 @@ function buildCuratedLevel(id: number): LevelDef {
   }
   const pool = rng.sampleUnique(allSkus, poolSize);
 
-  // Meatier, classic puzzle-length box target curve (rises smoothly from ~9 boxes early to ~26 boxes late!)
+  // Sawtooth target box curve: noticeably longer & more intense on Hard/Boss, refreshing breathers on Easy!
   let totalTarget: number;
   if (difficulty === 'easy') {
-    totalTarget = Math.round(9 + t * 7) + (pos === 1 ? 1 : 0); // 9..17 boxes
+    totalTarget = Math.round(8 + t * 6) + (pos === 1 ? 1 : 0); // 9..15 boxes
   } else if (difficulty === 'medium') {
-    totalTarget = Math.round(11 + t * 9); // 11..20 boxes
+    totalTarget = Math.round(11 + t * 8); // 11..19 boxes
   } else if (difficulty === 'hard') {
-    totalTarget = Math.round(13 + t * 10); // 13..23 boxes
+    totalTarget = Math.round(14 + t * 9); // 14..23 boxes
   } else {
-    totalTarget = Math.round(15 + t * 12); // 15..27 boxes
+    totalTarget = Math.round(17 + t * 11); // 17..28 boxes
   }
 
-  // Cap displayed HUD quotas to 3 (easy/medium) or 4 (hard/super_hard) so the top birch pill stays crisp & readable!
-  const quotaKinds = difficulty === 'easy' ? 3 : difficulty === 'medium' ? (chapter >= 8 ? 4 : 3) : 4;
+  // Cap displayed HUD quotas to 2–4 SKUs so the top birch pill stays super clean & readable!
+  const quotaKinds =
+    archetype === 'ribbon_sweep' && difficulty === 'medium'
+      ? 2
+      : difficulty === 'easy'
+        ? 3
+        : difficulty === 'medium'
+          ? chapter >= 8
+            ? 4
+            : 3
+          : 4;
   const quotaSkus = pool.slice(0, Math.min(quotaKinds, pool.length));
   const quotas: QuotaTarget[] = [];
   let rem = totalTarget;
@@ -694,7 +840,7 @@ function buildCuratedLevel(id: number): LevelDef {
     rem = Math.max(0, rem - need);
   }
 
-  // Pick architectural template cleanly without back-to-back repeats
+  // Pick curated silhouette cleanly without back-to-back repeats (Lv.100 gets the special Crown Colosseum!)
   const bank = useGrand4x4
     ? GRAND_4X4_TEMPLATES
     : difficulty === 'easy'
@@ -704,50 +850,90 @@ function buildCuratedLevel(id: number): LevelDef {
         : difficulty === 'hard'
           ? HARD_TEMPLATES
           : SUPER_HARD_TEMPLATES;
-  const tmpl = bank[(chapter + pos) % bank.length];
+  const tmpl =
+    id === 100
+      ? GRAND_4X4_TEMPLATES[5]
+      : archetype === 'domino' && !useGrand4x4
+        ? EASY_TEMPLATES[(chapter % 2) === 0 ? 0 : 1]
+        : bank[(chapter * 2 + pos) % bank.length];
   const rows = tmpl.grid.length;
   const cols = tmpl.grid[0].length;
 
-  // Resolve cloche charge numbers so locks open briskly during early-mid level (rewarding spatial expansion!)
+  // Cloche charge values scale smoothly so locks unlock during early-mid level!
   const clocheLo = Math.max(2, Math.min(4, Math.round(totalTarget * 0.18)));
   const clocheHi = Math.max(clocheLo + 2, Math.min(7, Math.round(totalTarget * 0.30)));
 
   let hasGiftBox = false;
+  let totalBoxLayers = 0;
   const layout = tmpl.grid.map((row) =>
     row.map((code) => {
       if (code === 101) return clocheLo;
       if (code === 102) return clocheHi;
       if (code <= -2 && code >= -4) {
         hasGiftBox = true;
-        if (chapter >= 10 && difficulty === 'super_hard' && code === -2) return -3;
-        return code;
+        const adj = chapter >= 10 && difficulty === 'super_hard' && code === -2 ? -3 : code;
+        totalBoxLayers += Math.abs(adj) - 1;
+        return adj;
       }
       return code;
     }),
   );
 
-  // Give 2 friendly starter preset trays on the board so move 1 immediately feels juicy & interactive!
+  // Exciting opening presets (+ scripted Move-1 double-pack Domino Opener on `domino` archetype!)
   const presets: PresetTray[] = [];
-  for (let i = 0; i < tmpl.presetSpots.length; i++) {
-    const [pr, pc] = tmpl.presetSpots[i];
-    if (layout[pr]?.[pc] === 0) {
-      const pSku = quotaSkus[i % quotaSkus.length];
-      presets.push({ row: pr, col: pc, items: [pSku, pSku, pSku] });
+  let scriptedDeals: SkuId[][][] | undefined;
+
+  if (archetype === 'domino' && tmpl.dominoCenter) {
+    const [dr, dc] = tmpl.dominoCenter;
+    if (layout[dr]?.[dc - 1] === 0 && layout[dr]?.[dc + 1] === 0 && layout[dr]?.[dc] === 0) {
+      const sA = quotaSkus[0];
+      const sB = quotaSkus[1] ?? pool[1];
+      const sC = quotaSkus[2] ?? pool[2];
+      presets.push({ row: dr, col: dc - 1, items: [sA, sA, sA, sA] });
+      presets.push({ row: dr, col: dc + 1, items: [sB, sB, sB, sB] });
+      scriptedDeals = [
+        [
+          [sA, sA, sB, sB],
+          [sC, sC, sC],
+          [sA, sC, sB],
+        ],
+      ];
+    }
+  }
+  if (presets.length === 0) {
+    for (let i = 0; i < tmpl.presetSpots.length; i++) {
+      const [pr, pc] = tmpl.presetSpots[i];
+      if (layout[pr]?.[pc] === 0) {
+        const pSku = quotaSkus[i % quotaSkus.length];
+        presets.push({ row: pr, col: pc, items: [pSku, pSku, pSku] });
+      }
     }
   }
 
-  // Multi-wave intra-level pacing: open cleanly on quota SKUs while unwrapping boxes & cloches, then ramp intensity!
+  // Multi-wave intra-level pacing with true sawtooth contrast between tiers!
   const waves: LevelWave[] = [];
   if (difficulty === 'easy') {
+    const w1Skus = pool.slice(0, Math.min(3, pool.length));
     waves.push({
       fromPacks: 0,
-      skus: pool,
+      skus: w1Skus,
       outputNum: [7, 10],
       outputMax: 4,
       outputKind: [1, 2],
-      rate1: 0.66,
-      rate2: 0.74,
+      rate1: 0.74,
+      rate2: 0.82,
     });
+    if (pool.length > w1Skus.length) {
+      waves.push({
+        fromPacks: Math.max(4, Math.floor(totalTarget * 0.48)),
+        skus: pool,
+        outputNum: [7, 10],
+        outputMax: 4,
+        outputKind: [1, 2],
+        rate1: 0.70,
+        rate2: 0.78,
+      });
+    }
   } else if (difficulty === 'medium') {
     const w1Skus = pool.slice(0, Math.min(4, pool.length));
     waves.push({
@@ -779,8 +965,8 @@ function buildCuratedLevel(id: number): LevelDef {
       outputNum: [7, 10],
       outputMax: 4,
       outputKind: [1, 2],
-      rate1: 0.50,
-      rate2: 0.60,
+      rate1: 0.48,
+      rate2: 0.58,
     });
     waves.push({
       fromPacks: Math.max(4, Math.floor(totalTarget * 0.32)),
@@ -788,8 +974,8 @@ function buildCuratedLevel(id: number): LevelDef {
       outputNum: [8, 11],
       outputMax: 4,
       outputKind: [1, 2],
-      rate1: 0.44,
-      rate2: 0.54,
+      rate1: 0.42,
+      rate2: 0.52,
     });
     if (pool.length > w2Skus.length) {
       waves.push({
@@ -798,12 +984,11 @@ function buildCuratedLevel(id: number): LevelDef {
         outputNum: [8, 11],
         outputMax: 4,
         outputKind: [1, 2],
-        rate1: 0.42,
-        rate2: 0.52,
+        rate1: 0.40,
+        rate2: 0.50,
       });
     }
   } else {
-    // Super Hard Boss: 3 waves ramping from 4 SKUs -> full pool -> high-density mixed climax!
     const w1Skus = pool.slice(0, Math.min(4, pool.length));
     const w2Skus = pool.slice(0, Math.min(5, pool.length));
     waves.push({
@@ -812,8 +997,8 @@ function buildCuratedLevel(id: number): LevelDef {
       outputNum: [7, 10],
       outputMax: 4,
       outputKind: [1, 2],
-      rate1: 0.46,
-      rate2: 0.56,
+      rate1: 0.44,
+      rate2: 0.54,
     });
     waves.push({
       fromPacks: Math.max(4, Math.floor(totalTarget * 0.30)),
@@ -822,7 +1007,7 @@ function buildCuratedLevel(id: number): LevelDef {
       outputMax: 4,
       outputKind: [1, 2],
       rate1: 0.38,
-      rate2: 0.50,
+      rate2: 0.48,
     });
     waves.push({
       fromPacks: Math.max(8, Math.floor(totalTarget * 0.60)),
@@ -830,20 +1015,20 @@ function buildCuratedLevel(id: number): LevelDef {
       outputNum: [8, 12],
       outputMax: 4,
       outputKind: [1, 2],
-      rate1: 0.38,
-      rate2: 0.50,
+      rate1: 0.36,
+      rate2: 0.48,
     });
   }
 
   const assistBias =
     difficulty === 'easy'
-      ? 0.78
+      ? 0.86
       : difficulty === 'medium'
         ? 0.60
         : difficulty === 'hard'
           ? 0.50
           : poolSize >= 6
-            ? 0.48
+            ? 0.52
             : 0.44;
 
   const tools: Record<ToolId, number> =
@@ -855,15 +1040,19 @@ function buildCuratedLevel(id: number): LevelDef {
           ? { smash: 2, reroll: 2, clearCol: 1 }
           : { smash: 2, reroll: 3, clearCol: 2 };
 
+  const parMoves = Math.round(totalTarget * 2.55 + totalBoxLayers * 0.9 + (difficulty === 'easy' ? 4 : 6));
+
   const chapterName = CHAPTER_THEMES[(chapter - 1) % CHAPTER_THEMES.length];
   const suffixes = TIER_SUFFIXES[difficulty];
-  const suffix = suffixes[(chapter + pos) % suffixes.length];
-  const tips = TIER_TIPS[difficulty];
+  const suffix = id === 100 ? '百关大圆满' : suffixes[(chapter + pos) % suffixes.length];
+  const tips = ARCHETYPE_TIPS[archetype];
 
   return {
     id,
     chapter,
     difficulty,
+    archetype,
+    parMoves,
     assistBias,
     title: `${chapterName} · ${suffix}`,
     subtitle:
@@ -877,6 +1066,7 @@ function buildCuratedLevel(id: number): LevelDef {
     presets,
     quotas,
     clearAllBoxes: hasGiftBox,
+    scriptedDeals,
     waves,
     tools,
     seed,
@@ -901,9 +1091,9 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
   const templates: number[][][] = [
     [
       [3, 0, 3],
+      [0, 0, 0],
       [0, -2, 0],
       [0, -3, 0],
-      [0, 0, 0],
     ],
     [
       [0, 0, 0],
@@ -913,16 +1103,18 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     ],
     [
       [-9, 0, -9],
+      [0, 0, 0],
       [0, -2, 0],
       [0, -3, 0],
-      [0, 0, 0],
     ],
   ];
   const layout = rng.pick(templates).map((row) => row.slice());
   return {
     id: 999,
     difficulty: 'medium',
-    assistBias: 0.48,
+    archetype: 'order',
+    parMoves: 34,
+    assistBias: 0.54,
     title: `今日特调 #${seed % 1000}`,
     subtitle: '随机种子挑战 · 公平发牌拼最高连击',
     tip: '固定随机种子生成，随时可重开刷更高连击与更少步数',
@@ -932,8 +1124,8 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     quotas: picked.slice(0, 4).map((sku) => ({ sku, need: 3 })),
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: picked.slice(0, 4), outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.64 },
-      { fromPacks: 5, skus: picked, outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.46, rate2: 0.58 },
+      { fromPacks: 0, skus: picked.slice(0, 4), outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.56, rate2: 0.66 },
+      { fromPacks: 5, skus: picked, outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.58 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed,

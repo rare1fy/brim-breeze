@@ -1,18 +1,35 @@
 import { PuzzleEngine } from '../src/core/engine';
-import { buildRandomChallengeLevel, getDifficultyForLevel, LEVELS, TOTAL_LEVELS } from '../src/core/levels';
+import {
+  buildRandomChallengeLevel,
+  computeLevelStars,
+  getDifficultyForLevel,
+  LEVELS,
+  TOTAL_LEVELS,
+} from '../src/core/levels';
 import { applyDifficultyTuning, DEFAULT_TUNING, summarizeLevelMetrics } from '../src/core/tuning';
-import type { LevelDef } from '../src/core/types';
+import type { DifficultyTier, LevelDef } from '../src/core/types';
 
-/** Plays a level with the lookahead bot, using the level's own tools smartly if the board gets tight. */
-function playLevelWithBot(lvl: LevelDef, maxSteps = 260): 'won' | 'lost' | 'playing' {
+interface BotRunStats {
+  status: 'won' | 'lost' | 'playing';
+  moves: number;
+  minEmpty: number;
+  toolsUsed: number;
+  stars: number;
+}
+
+/** Plays a level with the lookahead bot, optionally using built-in tools when critically tight. */
+function playLevelWithBot(lvl: LevelDef, allowTools = true, maxSteps = 280): BotRunStats {
   const eng = new PuzzleEngine(lvl);
   let steps = 0;
+  let minEmpty = eng.countEmptySlots();
+  let toolsUsed = 0;
+
   while (eng.getState().status === 'playing' && steps < maxSteps) {
     const s = eng.getState();
     const empty = eng.countEmptySlots();
+    minEmpty = Math.min(minEmpty, empty);
 
-    // If critically tight (<= 1 empty slot), use a built-in level tool if available
-    if (empty <= 1) {
+    if (allowTools && empty <= 1) {
       let usedTool = false;
       if (s.tools.clearCol > 0) {
         let bestCol = 0;
@@ -54,6 +71,7 @@ function playLevelWithBot(lvl: LevelDef, maxSteps = 260): 'won' | 'lost' | 'play
         if (!willClear && eng.useToolReroll()) usedTool = true;
       }
       if (usedTool) {
+        toolsUsed++;
         steps++;
         continue;
       }
@@ -64,11 +82,64 @@ function playLevelWithBot(lvl: LevelDef, maxSteps = 260): 'won' | 'lost' | 'play
     eng.placeTray(mv.trayIndex, mv.row, mv.col);
     steps++;
   }
-  return eng.getState().status;
+
+  const finalState = eng.getState();
+  return {
+    status: finalState.status,
+    moves: finalState.moves,
+    minEmpty,
+    toolsUsed,
+    stars: finalState.status === 'won' ? computeLevelStars(lvl, finalState.moves) : 0,
+  };
 }
 
-describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
-  it('Contains exactly 100 levels strictly following 2-Easy, 1-Medium, 1-Hard, 1-Super Hard cadence', () => {
+/** BFS verification that all open starting cells form a single connected component & every gift box is reachable. */
+function checkLayoutTopology(lv: LevelDef): string | null {
+  const openCells: Array<[number, number]> = [];
+  for (let r = 0; r < lv.rows; r++) {
+    for (let c = 0; c < lv.cols; c++) {
+      if (lv.layout[r][c] === 0) openCells.push([r, c]);
+    }
+  }
+  if (openCells.length < 6) return `Lv.${lv.id} has only ${openCells.length} open cells`;
+
+  const visited = new Set<string>();
+  const q: Array<[number, number]> = [openCells[0]];
+  visited.add(`${openCells[0][0]},${openCells[0][1]}`);
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  while (q.length > 0) {
+    const [r, c] = q.shift()!;
+    for (const [dr, dc] of dirs) {
+      const nr = r + dr;
+      const nc = c + dc;
+      const key = `${nr},${nc}`;
+      if (lv.layout[nr]?.[nc] === 0 && !visited.has(key)) {
+        visited.add(key);
+        q.push([nr, nc]);
+      }
+    }
+  }
+  if (visited.size !== openCells.length) {
+    return `Lv.${lv.id} open cells split into multiple disconnected islands (${visited.size}/${openCells.length})`;
+  }
+  for (let r = 0; r < lv.rows; r++) {
+    for (let c = 0; c < lv.cols; c++) {
+      const v = lv.layout[r][c];
+      if (v <= -2 && v >= -4) {
+        const adjOpen = dirs.some(([dr, dc]) => lv.layout[r + dr]?.[c + dc] === 0);
+        const adjBox = dirs.some(([dr, dc]) => {
+          const nb = lv.layout[r + dr]?.[c + dc];
+          return nb !== undefined && nb <= -2 && nb >= -4;
+        });
+        if (!adjOpen && !adjBox) return `Lv.${lv.id} giftbox (${r},${c}) is unreachable`;
+      }
+    }
+  }
+  return null;
+}
+
+describe('Patisserie Pack — 100-Level Commercial Puzzle Engine, Pacing & Tuning', () => {
+  it('Contains exactly 100 levels strictly following 2-Easy, 1-Medium, 1-Hard, 1-Super Hard cadence + single-component topology', () => {
     expect(LEVELS.length).toBe(TOTAL_LEVELS);
     expect(TOTAL_LEVELS).toBe(100);
     const counts = { easy: 0, medium: 0, hard: 0, super_hard: 0 };
@@ -80,24 +151,15 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
       expect(lv.difficulty).toBe(expectedPattern[i % 5]);
       expect(getDifficultyForLevel(lv.id)).toBe(lv.difficulty);
       counts[lv.difficulty]++;
-      // Ensure substantial play length (Lv.1 tutorial = 4 boxes, all other levels >= 6 boxes)
       const totalNeed = lv.quotas.reduce((s, q) => s + q.need, 0);
       expect(totalNeed).toBeGreaterThanOrEqual(lv.id === 1 ? 4 : 6);
-      // Ensure zero trapped isolated starting open cells (every open cell has >= 1 open orthogonal neighbor)
-      for (let r = 0; r < lv.rows; r++) {
-        for (let c = 0; c < lv.cols; c++) {
-          if (lv.layout[r][c] !== 0) continue;
-          const hasOpenNeighbor = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(
-            ([dr, dc]) => lv.layout[r + dr]?.[c + dc] === 0,
-          );
-          expect(hasOpenNeighbor, `Lv.${lv.id} cell (${r},${c}) is isolated!`).toBe(true);
-        }
-      }
+      const topoErr = checkLayoutTopology(lv);
+      expect(topoErr).toBeNull();
     }
     expect(counts).toEqual({ easy: 40, medium: 20, hard: 20, super_hard: 20 });
   });
 
-  it('L1 tutorial: step 1 packs rose martinis, step 2 packs berry cakes, bot finishes level cleanly', () => {
+  it('L1 tutorial: step 1 packs rose martinis, step 2 packs berry cakes, bot finishes cleanly with 3 stars', () => {
     const eng = new PuzzleEngine(LEVELS[0]);
     const prev = eng.previewPlace(0, 1, 1);
     expect(prev.valid).toBe(true);
@@ -105,13 +167,11 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
     expect(prev.willPack[0].sku).toBe('rose_martini');
 
     const r1 = eng.placeTray(0, 1, 1);
-    expect(r1).not.toBeNull();
     expect(r1!.packedPlates[0].sku).toBe('rose_martini');
 
     const r2 = eng.placeTray(1, 1, 1);
-    expect(r2).not.toBeNull();
     expect(r2!.packedPlates[0].sku).toBe('berry_cake');
-    expect(r2!.status).toBe('playing'); // Longer than 2 moves — continues for 2 more free packs!
+    expect(r2!.status).toBe('playing');
 
     let steps = 0;
     while (eng.getState().status === 'playing' && steps < 40) {
@@ -121,9 +181,10 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
       steps++;
     }
     expect(eng.getState().status).toBe('won');
+    expect(computeLevelStars(LEVELS[0], eng.getState().moves)).toBe(3);
   });
 
-  it('L2: single centered drop triggers simultaneous double-pack Combo 3', () => {
+  it('L2 & Domino Openers: single centered drop triggers simultaneous double-pack Combo 3', () => {
     const eng = new PuzzleEngine(LEVELS[1]);
     const r1 = eng.placeTray(0, 1, 1);
     expect(r1).not.toBeNull();
@@ -143,23 +204,19 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
   });
 
   it('Tools (smash, reroll, clearCol) mutate board cleanly and decrement charges', () => {
-    const eng = new PuzzleEngine(LEVELS[4]); // L5 Boss has smash:2, reroll:2, clearCol:1
-    const s0 = eng.getState();
-    expect(s0.tools).toEqual({ smash: 2, reroll: 2, clearCol: 1 });
+    const eng = new PuzzleEngine(LEVELS[4]); // L5 Boss
+    expect(eng.getState().tools).toEqual({ smash: 2, reroll: 2, clearCol: 1 });
 
-    // Smash giftbox at (0,1)
     const rSmash = eng.useToolSmash(0, 1);
     expect(rSmash).not.toBeNull();
     expect(eng.getState().grid[0][1].kind).toBe('empty');
     expect(eng.getState().tools.smash).toBe(1);
 
-    // Reroll hand
     const prevFirstUid = eng.getState().hand[0].items[0].uid;
     const rReroll = eng.useToolReroll();
     expect(rReroll?.dealtNewHand).toBe(true);
     expect(eng.getState().hand[0].items[0].uid).not.toBe(prevFirstUid);
 
-    // Clear column 1 (has multi-layer boxes at (1,1) & (2,1))
     const rCol = eng.useToolClearCol(1);
     expect(rCol).not.toBeNull();
     expect(rCol!.unwrappedBoxes.length).toBeGreaterThanOrEqual(1);
@@ -167,7 +224,7 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
   });
 
   it('Difficulty tuning non-destructively overrides target length, SKUs, board size, assist, obstacles & tools', () => {
-    const base = LEVELS[9]; // L10 Boss
+    const base = LEVELS[9];
     const baseCopy = JSON.stringify(base);
     const tuned = applyDifficultyTuning(base, {
       ...DEFAULT_TUNING,
@@ -180,7 +237,7 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
       toolMode: 'generous',
     });
 
-    expect(JSON.stringify(base)).toBe(baseCopy); // Base level never mutated!
+    expect(JSON.stringify(base)).toBe(baseCopy);
     const mBase = summarizeLevelMetrics(base);
     const mTuned = summarizeLevelMetrics(tuned);
     expect(mTuned.totalTargets).toBeGreaterThan(mBase.totalTargets);
@@ -193,15 +250,50 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
     expect(mTuned.toolTotal).toBe(mBase.toolTotal + 6);
   });
 
-  it('All 100 levels (Lv.1..Lv.100) are verified solvable with zero dead-on-arrival layouts', () => {
+  it('All 100 levels are 100% solvable AND exhibit true sawtooth commercial difficulty escalation', () => {
     const failures: string[] = [];
+    const byTier: Record<DifficultyTier, { n: number; moves: number; noToolWins: number; stars: number }> = {
+      easy: { n: 0, moves: 0, noToolWins: 0, stars: 0 },
+      medium: { n: 0, moves: 0, noToolWins: 0, stars: 0 },
+      hard: { n: 0, moves: 0, noToolWins: 0, stars: 0 },
+      super_hard: { n: 0, moves: 0, noToolWins: 0, stars: 0 },
+    };
+
     for (const lvl of LEVELS) {
-      const status = playLevelWithBot(lvl, 280);
-      if (status !== 'won') {
-        failures.push(`Lv.${lvl.id} (${lvl.difficulty}, ${lvl.title}): ${status}`);
+      const res = playLevelWithBot(lvl, true, 300);
+      if (res.status !== 'won') {
+        failures.push(`Lv.${lvl.id} (${lvl.difficulty}, ${lvl.title}): ${res.status}`);
+      } else {
+        const b = byTier[lvl.difficulty];
+        b.n++;
+        b.moves += res.moves;
+        b.stars += res.stars;
+        if (res.toolsUsed === 0) b.noToolWins++;
       }
     }
+
     expect(failures, `Unsolvable levels:\n${failures.join('\n')}`).toEqual([]);
+
+    const avgMoves = {
+      easy: byTier.easy.moves / byTier.easy.n,
+      medium: byTier.medium.moves / byTier.medium.n,
+      hard: byTier.hard.moves / byTier.hard.n,
+      super_hard: byTier.super_hard.moves / byTier.super_hard.n,
+    };
+    console.log('[Pacing Telemetry 100 Levels]', {
+      avgMoves: Object.fromEntries(Object.entries(avgMoves).map(([k, v]) => [k, Number(v.toFixed(1))])),
+      avgStars: Object.fromEntries(Object.entries(byTier).map(([k, v]) => [k, Number((v.stars / v.n).toFixed(2))])),
+      noToolWinPct: Object.fromEntries(
+        Object.entries(byTier).map(([k, v]) => [k, `${Math.round((v.noToolWins / v.n) * 100)}%`]),
+      ),
+    });
+
+    // Strict commercial sawtooth curve proof: Easy < Medium < Hard < Super Hard!
+    expect(avgMoves.easy).toBeLessThan(avgMoves.medium);
+    expect(avgMoves.medium).toBeLessThan(avgMoves.hard);
+    expect(avgMoves.hard).toBeLessThan(avgMoves.super_hard);
+    // Easy levels should feel breezy & relaxing (>= 95% 0-tool win rate)
+    expect(byTier.easy.noToolWins / byTier.easy.n).toBeGreaterThanOrEqual(0.95);
   });
 
   it('Seeded random challenge level (id 999) is deterministic and solvable by bot', () => {
@@ -209,6 +301,6 @@ describe('Patisserie Pack — 100-Level Puzzle Engine & Live Tuning', () => {
     const lvlB = buildRandomChallengeLevel(20261209);
     expect(lvlA.id).toBe(999);
     expect(lvlA).toEqual(lvlB);
-    expect(playLevelWithBot(lvlA, 260)).toBe('won');
+    expect(playLevelWithBot(lvlA, true, 260).status).toBe('won');
   });
 });
