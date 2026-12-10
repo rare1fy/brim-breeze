@@ -194,18 +194,18 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       [0, 0, 0],
     ],
     presets: [
-      { row: 0, col: 1, items: ['caramel_pudding', 'caramel_pudding', 'caramel_pudding'] },
+      { row: 0, col: 1, items: ['aperol_spritz', 'aperol_spritz', 'aperol_spritz'] },
       { row: 3, col: 1, items: ['rose_martini', 'rose_martini', 'rose_martini'] },
     ],
     quotas: [
-      { sku: 'caramel_pudding', need: 3 },
+      { sku: 'aperol_spritz', need: 3 },
       { sku: 'rose_martini', need: 3 },
       { sku: 'berry_cake', need: 3 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.56, rate2: 0.66 },
-      { fromPacks: 5, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.60 },
+      { fromPacks: 0, skus: ['aperol_spritz', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.56, rate2: 0.66 },
+      { fromPacks: 5, skus: ['aperol_spritz', 'rose_martini', 'berry_cake', 'emerald_mojito'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.60 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 0 },
     seed: 303,
@@ -232,18 +232,18 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
     ],
     presets: [
       { row: 0, col: 1, items: ['blue_mojito', 'blue_mojito', 'blue_mojito'] },
-      { row: 3, col: 1, items: ['matcha_mousse', 'matcha_mousse', 'matcha_mousse'] },
+      { row: 3, col: 1, items: ['emerald_mojito', 'emerald_mojito', 'emerald_mojito'] },
     ],
     quotas: [
       { sku: 'blue_mojito', need: 3 },
-      { sku: 'matcha_mousse', need: 3 },
-      { sku: 'rose_martini', need: 3 },
+      { sku: 'emerald_mojito', need: 3 },
+      { sku: 'mango_colada', need: 3 },
       { sku: 'berry_cake', need: 2 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
-      { fromPacks: 6, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
+      { fromPacks: 0, skus: ['blue_mojito', 'emerald_mojito', 'mango_colada', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
+      { fromPacks: 6, skus: ['blue_mojito', 'emerald_mojito', 'mango_colada', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
     seed: 404,
@@ -269,19 +269,19 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       [0, 0, 0],
     ],
     presets: [
-      { row: 0, col: 0, items: ['peach_bellini', 'peach_bellini', 'peach_bellini'] },
-      { row: 3, col: 1, items: ['caramel_pudding', 'caramel_pudding', 'caramel_pudding'] },
+      { row: 0, col: 0, items: ['aperol_spritz', 'aperol_spritz', 'aperol_spritz'] },
+      { row: 3, col: 1, items: ['sakura_champagne', 'sakura_champagne', 'sakura_champagne'] },
     ],
     quotas: [
-      { sku: 'peach_bellini', need: 4 },
-      { sku: 'caramel_pudding', need: 4 },
-      { sku: 'rose_martini', need: 3 },
-      { sku: 'matcha_mousse', need: 3 },
+      { sku: 'aperol_spritz', need: 4 },
+      { sku: 'sakura_champagne', need: 4 },
+      { sku: 'mango_colada', need: 3 },
+      { sku: 'caramel_pudding', need: 3 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['peach_bellini', 'caramel_pudding', 'rose_martini', 'matcha_mousse'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
-      { fromPacks: 6, skus: ['peach_bellini', 'caramel_pudding', 'rose_martini', 'matcha_mousse', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
+      { fromPacks: 0, skus: ['aperol_spritz', 'sakura_champagne', 'mango_colada', 'caramel_pudding'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
+      { fromPacks: 6, skus: ['aperol_spritz', 'sakura_champagne', 'mango_colada', 'caramel_pudding', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
     seed: 505,
@@ -307,17 +307,17 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       [0, 0, 0],
     ],
     presets: [
-      { row: 1, col: 1, items: ['peach_bellini', 'peach_bellini', 'peach_bellini'] },
+      { row: 1, col: 1, items: ['sakura_champagne', 'sakura_champagne', 'sakura_champagne'] },
       { row: 3, col: 1, items: ['violet_fizz', 'violet_fizz', 'violet_fizz'] },
     ],
     quotas: [
-      { sku: 'peach_bellini', need: 3 },
+      { sku: 'sakura_champagne', need: 3 },
       { sku: 'violet_fizz', need: 3 },
-      { sku: 'berry_cake', need: 2 },
+      { sku: 'peach_bellini', need: 2 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['peach_bellini', 'violet_fizz', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.66, rate2: 0.74 },
+      { fromPacks: 0, skus: ['sakura_champagne', 'violet_fizz', 'peach_bellini'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.66, rate2: 0.74 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 0 },
     seed: 606,
@@ -343,17 +343,17 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       [0, 0, 0],
     ],
     presets: [
-      { row: 0, col: 1, items: ['blue_mojito', 'blue_mojito', 'blue_mojito'] },
-      { row: 2, col: 1, items: ['choco_cupcake', 'choco_cupcake', 'choco_cupcake'] },
+      { row: 0, col: 1, items: ['emerald_mojito', 'emerald_mojito', 'emerald_mojito'] },
+      { row: 2, col: 1, items: ['mango_colada', 'mango_colada', 'mango_colada'] },
     ],
     quotas: [
-      { sku: 'blue_mojito', need: 3 },
+      { sku: 'emerald_mojito', need: 3 },
+      { sku: 'mango_colada', need: 3 },
       { sku: 'choco_cupcake', need: 3 },
-      { sku: 'caramel_pudding', need: 3 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'choco_cupcake', 'caramel_pudding', 'rose_martini'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.62, rate2: 0.72 },
+      { fromPacks: 0, skus: ['emerald_mojito', 'mango_colada', 'choco_cupcake', 'rose_martini'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.62, rate2: 0.72 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
     seed: 707,
@@ -454,20 +454,20 @@ const HANDCRAFTED_FIRST_10: LevelDef[] = [
       [4, 0, 0],
     ],
     presets: [
-      { row: 2, col: 1, items: ['rose_martini', 'rose_martini', 'rose_martini'] },
+      { row: 2, col: 1, items: ['aperol_spritz', 'aperol_spritz', 'aperol_spritz'] },
       { row: 2, col: 0, items: ['blue_mojito', 'blue_mojito', 'blue_mojito'] },
     ],
     quotas: [
-      { sku: 'rose_martini', need: 4 },
+      { sku: 'aperol_spritz', need: 4 },
       { sku: 'blue_mojito', need: 4 },
-      { sku: 'peach_bellini', need: 4 },
-      { sku: 'choco_cupcake', need: 4 },
+      { sku: 'sakura_champagne', need: 4 },
+      { sku: 'mango_colada', need: 4 },
     ],
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
-      { fromPacks: 6, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
-      { fromPacks: 11, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 12], outputMax: 4, outputKind: [1, 2], rate1: 0.32, rate2: 0.44 },
+      { fromPacks: 0, skus: ['aperol_spritz', 'blue_mojito', 'sakura_champagne', 'mango_colada'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
+      { fromPacks: 6, skus: ['aperol_spritz', 'blue_mojito', 'sakura_champagne', 'mango_colada', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.36, rate2: 0.48 },
+      { fromPacks: 11, skus: ['aperol_spritz', 'blue_mojito', 'sakura_champagne', 'mango_colada', 'violet_fizz'], outputNum: [8, 12], outputMax: 4, outputKind: [1, 2], rate1: 0.32, rate2: 0.44 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
     seed: 1010,
@@ -773,6 +773,7 @@ function buildCuratedLevel(id: number): LevelDef {
   const rng = new Rng(seed);
 
   const allSkus = SKU_LIST.map((s) => s.id);
+  const cocktailSkus = SKU_LIST.filter((s) => s.category === 'cocktail').map((s) => s.id);
 
   // Use grand 4×4 (16-cell) arenas for late-chapter Medium (Ch.11+), Hard (Ch.9+), & Super Hard Bosses (Ch.6+)!
   const useGrand4x4 =
@@ -805,7 +806,11 @@ function buildCuratedLevel(id: number): LevelDef {
   } else {
     poolSize = useGrand4x4 ? (chapter >= 12 ? 6 : 5) : 5;
   }
-  const pool = rng.sampleUnique(allSkus, poolSize);
+  // Guarantee every island level feels bright & liquid-rich (at least 3 cocktails + balanced desserts!)
+  const minDrinks = Math.min(poolSize - 1, Math.max(2, Math.ceil(poolSize * 0.65)));
+  const pickedDrinks = rng.sampleUnique(cocktailSkus, minDrinks);
+  const remPool = allSkus.filter((s) => !pickedDrinks.includes(s));
+  const pool = [...pickedDrinks, ...rng.sampleUnique(remPool, poolSize - pickedDrinks.length)];
 
   // Sawtooth target box curve: noticeably longer & more intense on Hard/Boss, refreshing breathers on Easy!
   let totalTarget: number;
@@ -1087,7 +1092,10 @@ export const LEVELS: readonly LevelDef[] = buildAll100Levels();
 export function buildRandomChallengeLevel(seed: number): LevelDef {
   const rng = new Rng(seed);
   const allIds = SKU_LIST.map((s) => s.id);
-  const picked = rng.sampleUnique(allIds, 5);
+  const drinkIds = SKU_LIST.filter((s) => s.category === 'cocktail').map((s) => s.id);
+  const pickedDrinks = rng.sampleUnique(drinkIds, 3);
+  const remIds = allIds.filter((s) => !pickedDrinks.includes(s));
+  const picked = [...pickedDrinks, ...rng.sampleUnique(remIds, 2)];
   const templates: number[][][] = [
     [
       [3, 0, 3],
@@ -1114,7 +1122,7 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     difficulty: 'medium',
     archetype: 'order',
     parMoves: 34,
-    assistBias: 0.54,
+    assistBias: 0.62,
     title: `今日特调 #${seed % 1000}`,
     subtitle: '随机种子挑战 · 公平发牌拼最高连击',
     tip: '固定随机种子生成，随时可重开刷更高连击与更少步数',
@@ -1124,8 +1132,8 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     quotas: picked.slice(0, 4).map((sku) => ({ sku, need: 3 })),
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: picked.slice(0, 4), outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.56, rate2: 0.66 },
-      { fromPacks: 5, skus: picked, outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.58 },
+      { fromPacks: 0, skus: picked.slice(0, 4), outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.58, rate2: 0.68 },
+      { fromPacks: 5, skus: picked, outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed,

@@ -152,6 +152,18 @@ export interface LiquidUniforms {
   uBottomColor: { value: THREE.Color };
   uTopColor: { value: THREE.Color };
   uGlowColor: { value: THREE.Color };
+  uClarity: { value: number };
+  uTopRadius: { value: number };
+  uFizz: { value: number };
+}
+
+export interface LiquidOptions {
+  /** 0.55 = lush nectar, 0.82 = crisp cocktail, 0.94 = crystal champagne/mojito */
+  clarity?: number;
+  /** Approximate radius at the top liquid surface for crisp meniscus ring evaluation */
+  topRadius?: number;
+  /** Effervescent micro-fizz sparkle intensity (0..1.4) */
+  fizz?: number;
 }
 
 export function applyVerticalAo(
@@ -583,13 +595,82 @@ function enhanceSoftFoodPbr(
   };
 }
 
-/** Upgrades transparent glass into clean airy daylight crystal (crisp white edge, zero greasy orange glare!). */
+/**
+ * Upgrades transparent glassware into crisp sunlit studio crystal:
+ * - Ultra-clean transparent center (zero milky fog hiding the drink/ice/straw inside!)
+ * - Crisp Fresnel sky-white edge silhouette + subtle thick-glass base bounce
+ * - Dual sharp specular highlight ribbons WITH specular alpha boost so curved white glass glints stay razor-sharp!
+ */
 function enhanceCrystalGlass(
   mat: THREE.MeshPhysicalMaterial,
   baseOpacity: number,
   edgeOpacity: number,
-  rimBoost = 0.32,
+  rimBoost = 0.36,
 ): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vGlassLocalPos;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\nvGlassLocalPos = position;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vGlassLocalPos;`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        /* glsl */ `
+      {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(vViewPosition);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 2.8);
+
+        // Anisotropic cylindrical studio window/sun specular ribbons (works cleanly at 50-deg top-down angle!)
+        vec2 nHoriz = length(N.xz) > 0.001 ? normalize(N.xz) : vec2(0.0, 1.0);
+        float sideMask = 1.0 - smoothstep(0.65, 0.95, abs(N.y));
+        // Primary sleek crystal reflection ribbon on left-front curve of every glass (sharp & fine, never milky!)
+        float mainBar = pow(max(dot(nHoriz, normalize(vec2(-0.62, 0.78))), 0.0), 72.0) * sideMask;
+        float mainCore = pow(max(dot(nHoriz, normalize(vec2(-0.62, 0.78))), 0.0), 230.0) * sideMask;
+        // Secondary fine cool-sky rim streak on right-front curve
+        float skyBar = pow(max(dot(nHoriz, normalize(vec2(0.76, 0.65))), 0.0), 64.0) * sideMask;
+
+        // 3D pinpoint highlight on curved shoulders, stem & rounded crystal rim lip
+        vec3 Lsun = normalize(vec3(-0.54, 0.62, 0.56));
+        vec3 Hsun = normalize(Lsun + V);
+        float specPin = pow(max(dot(N, Hsun), 0.0), 190.0) * 1.55;
+
+        // Crisp glowing upper glass lip + thick solid crystal base/foot catch-light
+        float baseThick = (1.0 - smoothstep(0.006, 0.052, vGlassLocalPos.y)) * 0.24;
+        float lipRing = smoothstep(0.42, 0.90, abs(N.y)) * smoothstep(0.28, 0.34, vGlassLocalPos.y);
+        float lipShine = lipRing * (0.46 + 0.85 * pow(max(dot(nHoriz, normalize(vec2(-0.55, 0.83))), 0.0), 6.0));
+
+        float specEnergy = mainCore * 1.15 + mainBar * 0.28 + skyBar * 0.24 + specPin * 0.85 + lipShine * 0.65;
+        float alphaBase = mix(${baseOpacity.toFixed(3)}, ${edgeOpacity.toFixed(3)}, fres)
+                        + baseThick * (0.28 + 0.68 * fres)
+                        + lipRing * 0.42;
+        // Specular reflections on crystal glass are physically bright even over ultra-clear centers!
+        gl_FragColor.a = clamp(alphaBase + specEnergy * 0.64, 0.02, 0.94);
+
+        vec3 glassRimCol = vec3(0.92, 0.99, 1.0) * (fres * ${rimBoost.toFixed(3)} + baseThick * 0.30 + lipShine * 0.72);
+        vec3 glassSpecCol = vec3(1.0, 0.995, 0.97) * (mainCore * 1.65 + mainBar * 0.38 + specPin)
+                          + vec3(0.84, 0.97, 1.0) * (skyBar * 0.44);
+        gl_FragColor.rgb = gl_FragColor.rgb * 0.42 + glassRimCol + glassSpecCol;
+      }
+      #include <dithering_fragment>
+      `,
+      );
+  };
+}
+
+/** Upgrades ice cubes into crisp sparkling faceted crystal (clear center + bright frosty-white beveled edges!). */
+function enhanceCrystalIce(mat: THREE.MeshPhysicalMaterial): void {
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
@@ -597,15 +678,59 @@ function enhanceCrystalGlass(
       {
         vec3 N = normalize(vNormal);
         vec3 V = normalize(vViewPosition);
-        float ndv = abs(dot(N, V));
-        float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.5);
-        gl_FragColor.a = clamp(mix(${baseOpacity.toFixed(3)}, ${edgeOpacity.toFixed(3)}, fres), 0.05, 0.86);
-        gl_FragColor.rgb += vec3(0.96, 0.99, 1.0) * fres * ${rimBoost.toFixed(3)};
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float fres = pow(1.0 - ndv, 1.65);
+        vec3 Lsun = normalize(vec3(-0.48, 0.74, 0.46));
+        vec3 Hsun = normalize(Lsun + V);
+        float glint = pow(max(dot(N, Hsun), 0.0), 84.0) * 1.95;
+        float topFrost = smoothstep(0.55, 0.95, N.y) * 0.32;
+        gl_FragColor.a = clamp(mix(0.42, 0.94, fres) + topFrost * 0.35 + glint * 0.55, 0.36, 0.98);
+        vec3 iceBase = mix(vec3(0.78, 0.95, 1.0), vec3(0.98, 1.0, 1.0), clamp(fres * 0.92 + topFrost, 0.0, 1.0));
+        gl_FragColor.rgb = iceBase * 0.95 + vec3(1.0, 1.0, 1.0) * glint;
       }
       #include <dithering_fragment>
       `,
     );
   };
+}
+
+/** Procedural sunlit colored caustic light pool + delicate glass base ring cast onto white porcelain! */
+export function createCausticTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Soft colored jewel tint beneath & opposite the sun
+  const baseG = ctx.createRadialGradient(cx + 4, cy + 3, 4, cx + 4, cy + 3, 56);
+  baseG.addColorStop(0, 'rgba(255, 255, 255, 0.68)');
+  baseG.addColorStop(0.50, 'rgba(255, 255, 255, 0.38)');
+  baseG.addColorStop(0.80, 'rgba(255, 255, 255, 0.16)');
+  baseG.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = baseG;
+  ctx.fillRect(0, 0, size, size);
+
+  // Focused sunlit refracted caustic crescent (jewel sunlight pooling through the liquid lens!)
+  const focusG = ctx.createRadialGradient(cx + 15, cy + 10, 2, cx + 13, cy + 8, 32);
+  focusG.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  focusG.addColorStop(0.45, 'rgba(255, 255, 255, 0.60)');
+  focusG.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = focusG;
+  ctx.beginPath();
+  ctx.arc(cx + 13, cy + 8, 32, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp refracted glass-base jewel rim arc
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.60)';
+  ctx.lineWidth = 4.0;
+  ctx.beginPath();
+  ctx.arc(cx + 3, cy + 2, 35, -0.7, 2.0);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -818,12 +943,23 @@ export function createMicroGrainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Physically-inspired Crystal Translucent Sloshing Liquid Shader!
+ * Key real-liquid optical cues:
+ * 1. Beer-Lambert optical clarity: center & top-down view look CLEARLY through the drink (alpha 0.44..0.64)
+ *    so submerged ice cubes, straw, citrus slices & white porcelain glow right through!
+ * 2. Edge optical thickening: grazing cylinder edges deepen into rich saturated jewel absorption (alpha 0.84..0.92).
+ * 3. Concave meniscus ring + animated surface wave normal: crisp bright liquid-contact rim & dancing sunlight glints!
+ * 4. Internal refracted sun caustic glow: warm-bright glowing core opposite the key sun (zero matte plastic look!).
+ * 5. Specular alpha boost: sharp wet specular highlights stay 100% crisp even over ultra-clear liquid centers.
+ */
 export function createSloshLiquidMaterial(
   bottomHex: string,
   topHex: string,
   glowHex: string,
   liquidYMin: number,
   liquidYMax: number,
+  opts?: LiquidOptions,
 ): { mat: THREE.ShaderMaterial; uniforms: LiquidUniforms } {
   const uniforms: LiquidUniforms = {
     uTime: { value: 0 },
@@ -831,6 +967,9 @@ export function createSloshLiquidMaterial(
     uBottomColor: { value: new THREE.Color(bottomHex) },
     uTopColor: { value: new THREE.Color(topHex) },
     uGlowColor: { value: new THREE.Color(glowHex) },
+    uClarity: { value: opts?.clarity ?? 0.82 },
+    uTopRadius: { value: opts?.topRadius ?? 0.118 },
+    uFizz: { value: opts?.fizz ?? 0.85 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -840,7 +979,8 @@ export function createSloshLiquidMaterial(
       uYMax: { value: liquidYMax },
     },
     transparent: true,
-    depthWrite: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform vec2 uTilt;
@@ -848,18 +988,21 @@ export function createSloshLiquidMaterial(
       uniform float uYMax;
       varying float vH;
       varying vec3 vNormalW;
+      varying vec3 vNormalL;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
 
       void main() {
         vec3 p = position;
         float h = clamp((p.y - uYMin) / max(0.001, uYMax - uYMin), 0.0, 1.0);
-        float slosh = (p.x * uTilt.x + p.z * uTilt.y) * smoothstep(0.32, 1.0, h);
-        float ripple = sin(uTime * 5.2 + p.x * 26.0 + p.z * 21.0) * 0.005 * smoothstep(0.6, 1.0, h);
-        p.y += clamp(slosh, -0.048, 0.048) + ripple;
+        float topFactor = smoothstep(0.45, 1.0, h);
+        float slosh = (p.x * uTilt.x + p.z * uTilt.y) * topFactor;
+        float ripple = sin(uTime * 4.6 + p.x * 28.0 + p.z * 23.0) * 0.0038 * smoothstep(0.75, 1.0, h);
+        p.y += clamp(slosh, -0.044, 0.044) + ripple;
 
         vH = h;
         vLocalPos = p;
+        vNormalL = normalize(normal);
         vec4 worldPos = modelMatrix * vec4(p, 1.0);
         vNormalW = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
@@ -871,36 +1014,111 @@ export function createSloshLiquidMaterial(
       uniform vec3 uBottomColor;
       uniform vec3 uTopColor;
       uniform vec3 uGlowColor;
+      uniform float uClarity;
+      uniform float uTopRadius;
+      uniform float uFizz;
       varying float vH;
       varying vec3 vNormalW;
+      varying vec3 vNormalL;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
 
       void main() {
         vec3 N = normalize(vNormalW);
         vec3 V = normalize(vViewDir);
-        vec3 L = normalize(vec3(-0.26, 0.62, -0.74)); // Backlit Golden Sunset Sun!
-        vec3 H = normalize(L + V);
-        vec3 Lfront = normalize(vec3(-0.35, 0.78, 0.55));
-        vec3 Hfront = normalize(Lfront + V);
+        // Align with the sunlit island key light (-4.8, 8.8, 3.8) + crisp seaside back-rim
+        vec3 Lkey = normalize(vec3(-0.46, 0.80, 0.37));
+        vec3 Lrim = normalize(vec3(0.32, 0.56, -0.76));
 
-        float ndl = clamp(dot(N, Lfront) * 0.48 + 0.54, 0.0, 1.0);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
-        float backlight = pow(max(dot(V, -L), 0.0), 2.8) * 0.36;
-        float spec = pow(max(dot(N, H), 0.0), 72.0) * 0.62 + pow(max(dot(N, Hfront), 0.0), 56.0) * 0.40;
+        float isTop = smoothstep(0.50, 0.86, vNormalL.y);
+        float radial = clamp(length(vLocalPos.xz) / max(0.035, uTopRadius), 0.0, 1.0);
 
-        vec3 baseCol = mix(uBottomColor, uTopColor, smoothstep(0.0, 0.90, vH));
-        float bub = sin(vLocalPos.x * 65.0 + vLocalPos.z * 55.0) * sin(vLocalPos.y * 80.0 - uTime * 3.8);
-        float sparkle = smoothstep(0.92, 0.995, bub) * 0.34;
+        // Live shimmering liquid surface wave normal + concave meniscus tilt near inner glass wall
+        vec3 Nsurf = N;
+        if (isTop > 0.01) {
+          float wx = cos(vLocalPos.x * 46.0 + uTime * 3.1 + vLocalPos.z * 18.0) * 0.135;
+          float wz = sin(vLocalPos.z * 42.0 - uTime * 2.7 + vLocalPos.x * 16.0) * 0.135;
+          vec2 radDir = length(vLocalPos.xz) > 0.002 ? normalize(vLocalPos.xz) : vec2(0.0);
+          float menTilt = smoothstep(0.70, 1.0, radial) * 0.52;
+          Nsurf = normalize(N + vec3(wx - radDir.x * menTilt, 0.0, wz - radDir.y * menTilt) * isTop);
+        }
 
-        float meniscus = smoothstep(0.84, 1.0, vH);
-        // Luminous juicy jewel-like cocktail clarity (fresh dopamine shine, zero chalky wash!)
-        vec3 col = baseCol * (0.64 + 0.56 * ndl + backlight * 0.72 + meniscus * 0.28);
-        col += uGlowColor * (fresnel * 0.28 + sparkle * 1.15);
-        col += vec3(1.0, 0.96, 0.88) * spec * 1.25;
+        float ndv = clamp(dot(Nsurf, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.5);
+        float ndl = clamp(dot(Nsurf, Lkey), 0.0, 1.0);
 
-        float alpha = mix(0.96, 0.90, fresnel * 0.20);
-        gl_FragColor = vec4(col, alpha);
+        vec3 Hkey = normalize(Lkey + V);
+        vec3 Hrim = normalize(Lrim + V);
+
+        // Sharp energy-conserving liquid specular reflections (wet pinpoint sun glint + glossy ripple flash!)
+        float specPin = pow(max(dot(Nsurf, Hkey), 0.0), 140.0) * 2.25;
+        float specWet = pow(max(dot(Nsurf, Hkey), 0.0), 28.0) * 0.36;
+        float specRim = pow(max(dot(Nsurf, Hrim), 0.0), 76.0) * 0.95;
+
+        // Beer-Lambert optical absorption: luminous clear center -> deep saturated jewel depth at grazing edges & base!
+        vec3 coreCol = mix(uBottomColor, uTopColor, smoothstep(0.04, 0.86, vH));
+        // Grazing edges & bottom curve deepen optically into rich jewel refraction (creates real glass-wall depth!)
+        float edgeThick = pow(1.0 - ndv, 1.35) * (1.0 - isTop * 0.65);
+        float bottomDepth = (1.0 - smoothstep(0.0, 0.34, vH)) * (1.0 - isTop);
+        vec3 sideCol = mix(coreCol * 1.08, uBottomColor * 0.68, clamp(edgeThick * 0.85 + bottomDepth * 0.35, 0.0, 0.95));
+
+        // Internal refracted caustic crescent (sunlight focusing through curved liquid cylinder -> glows like real juice/wine!)
+        float oppositeSun = pow(clamp(dot(-N, Lkey) * 0.68 + 0.32, 0.0, 1.0), 1.9);
+        float causticZone = smoothstep(0.04, 0.28, vH) * (1.0 - smoothstep(0.45, 0.88, vH)) * (1.0 - isTop);
+        float causticGlow = (oppositeSun * 0.72 + causticZone * 0.55) * (0.48 + 0.52 * uClarity);
+
+        // Top liquid pool: clear see-through core + crisp dark-saturated meniscus outline + bright wet surface crescent!
+        float meniscusRing = smoothstep(0.76, 0.94, radial) * isTop;
+        float meniscusOuter = smoothstep(0.88, 0.995, radial) * isTop;
+        // Directional bright meniscus catch-light crescent along the sunlit & back-lit inner liquid edge!
+        vec2 radN = length(vLocalPos.xz) > 0.002 ? normalize(vLocalPos.xz) : vec2(0.0, 1.0);
+        float sunCrescent = pow(clamp(dot(radN, normalize(vec2(-0.55, 0.84))) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+        float oppCrescent = pow(clamp(dot(radN, normalize(vec2(0.55, -0.84))) * 0.5 + 0.5, 0.0, 1.0), 4.0);
+        float meniscusGlint = meniscusOuter * (0.42 + 1.35 * sunCrescent + 0.85 * oppCrescent);
+
+        // Surface ripple shimmer line across the open liquid pool
+        float topShimmer = isTop * (1.0 - meniscusRing * 0.6) *
+          pow(clamp(dot(Nsurf, normalize(vec3(-0.35, 0.82, 0.45) + V)), 0.0, 1.0), 54.0) * 1.45;
+
+        // Makoto-Shinkai style crisp dark-jewel meniscus outline right next to the white highlight!
+        vec3 topCol = mix(uTopColor * 1.08, uBottomColor * 0.70, meniscusRing * 0.82);
+
+        vec3 liquidCol = mix(sideCol, topCol, isTop);
+        // Subtle directional shading + radiant internal caustic core
+        liquidCol = liquidCol * (0.74 + 0.36 * ndl) + uGlowColor * (causticGlow * 0.68 + fresnel * 0.22);
+
+        // Effervescent rising micro-carbonation glints inside the liquid
+        float b1 = sin(vLocalPos.x * 78.0 + sin(uTime * 1.7 + vLocalPos.y * 18.0)) *
+                   sin(vLocalPos.z * 72.0) *
+                   sin(vLocalPos.y * 92.0 - uTime * 5.2);
+        float b2 = sin(vLocalPos.x * 112.0 - 1.3) *
+                   cos(vLocalPos.z * 105.0 + 0.9) *
+                   sin(vLocalPos.y * 130.0 - uTime * 7.4);
+        float fizz = (smoothstep(0.84, 0.98, b1) * 0.55 + smoothstep(0.88, 0.99, b2) * 0.45) * uFizz;
+
+        // Crisp glistening white wet meniscus highlight + surface ripple sparkle + sky reflection
+        vec3 skyTint = vec3(0.88, 0.97, 1.0);
+        liquidCol += mix(uGlowColor, vec3(1.0), 0.84) * (meniscusGlint * 1.05 + fizz * 0.95);
+        liquidCol += skyTint * (fresnel * isTop * 0.45 + specRim * 0.65);
+        liquidCol += vec3(1.0, 0.99, 0.94) * (specPin + specWet + topShimmer);
+
+        // TRUE CRYSTAL TRANSLUCENCY ALPHA:
+        // - Looking straight down into top pool: crystal clear (0.34..0.54) so submerged ice, straw & fruit pop!
+        // - Center of curved side wall: luminous clear jewel transmission (0.50..0.68)
+        // - Grazing outer wall & meniscus edge: rich optical absorption (0.86..0.95)
+        // - Wet specular highlights & meniscus arc push alpha -> 0.98 so liquid gleams razor-sharp!
+        float topCenterA = mix(0.56, 0.34, uClarity);
+        float sideCenterA = mix(0.72, 0.50, uClarity);
+        float sideEdgeA = mix(0.94, 0.85, uClarity * 0.45);
+        float baseDepthA = (1.0 - smoothstep(0.0, 0.32, vH)) * 0.14;
+        float sideAlpha = mix(sideCenterA, sideEdgeA, edgeThick) + baseDepthA;
+        float topAlpha = mix(topCenterA, sideEdgeA, meniscusRing * 0.90);
+        float bodyAlpha = mix(sideAlpha, topAlpha, isTop);
+
+        float specAlphaBoost = (specPin * 0.58 + topShimmer * 0.58 + specRim * 0.38 + meniscusGlint * 0.62 + fizz * 0.42);
+        float finalAlpha = clamp(bodyAlpha + specAlphaBoost, 0.30, 0.98);
+
+        gl_FragColor = vec4(liquidCol, finalAlpha);
       }
     `,
   });
@@ -908,11 +1126,81 @@ export function createSloshLiquidMaterial(
   return { mat, uniforms };
 }
 
+/**
+ * Animated 3D Rising Effervescent Fizz Bubbles Shader (1 draw call per drink, GPU vertex-animated!).
+ * Loops tiny sparkling crystal spheres continuously upward inside [yMin, yMax], popping softly at the meniscus.
+ */
+export function createFizzBubblesMaterial(
+  tintHex: string,
+  yMin: number,
+  yMax: number,
+  timeUniform: { value: number },
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: timeUniform,
+      uYMin: { value: yMin },
+      uYMax: { value: yMax },
+      uTint: { value: new THREE.Color(tintHex) },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uYMin;
+      uniform float uYMax;
+      attribute vec3 aBubbleData; // x = baseCenterY, y = speed, z = phase
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying float vFade;
+
+      void main() {
+        float span = max(0.04, uYMax - uYMin);
+        float raw = (aBubbleData.x - uYMin) / span + uTime * aBubbleData.y;
+        float t = fract(raw);
+        float yShift = (uYMin + t * span) - aBubbleData.x;
+
+        // Gentle organic rising wiggle
+        float wob = uTime * 3.4 + aBubbleData.z;
+        vec3 p = position;
+        p.y += yShift;
+        p.x += sin(wob) * 0.0045;
+        p.z += cos(wob * 0.85) * 0.0045;
+
+        vFade = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.84, 1.0, t));
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+        vNormalV = normalize(normalMatrix * normal);
+        vViewPos = -mvPos.xyz;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTint;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying float vFade;
+
+      void main() {
+        vec3 N = normalize(vNormalV);
+        vec3 V = normalize(vViewPos);
+        float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 1.6);
+        vec3 H = normalize(normalize(vec3(-0.45, 0.78, 0.44)) + V);
+        float glint = pow(max(dot(N, H), 0.0), 42.0) * 1.8;
+        vec3 col = mix(uTint, vec3(1.0), 0.75) * (0.65 + 0.65 * fres) + vec3(1.0) * glint;
+        float alpha = clamp((0.35 + fres * 0.55 + glint * 0.55) * vFade, 0.0, 0.92);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
 export interface SalonMaterialBank {
   marbleTex: THREE.CanvasTexture;
   shadowTex: THREE.CanvasTexture;
   grainTex: THREE.CanvasTexture;
   glowTex: THREE.CanvasTexture;
+  causticTex: THREE.CanvasTexture;
   tileTex: THREE.CanvasTexture;
   woodTex: THREE.CanvasTexture;
   glass: THREE.MeshPhysicalMaterial;
@@ -972,6 +1260,7 @@ export function createSalonMaterials(): SalonMaterialBank {
   const shadowTex = createSoftShadowTexture();
   const grainTex = createMicroGrainTexture();
   const glowTex = createGlowTexture();
+  const causticTex = createCausticTexture();
   const tileSet = createCounterPlankTextures();
   const wallTileMap = createBeadboardWallTexture();
   const vinylTex = createVinylDiscTexture();
@@ -985,17 +1274,30 @@ export function createSalonMaterials(): SalonMaterialBank {
   wallTileNorm.repeat.set(3.2, 0.9);
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf6fdff,
+    color: 0xf8feff,
     transparent: true,
-    opacity: 0.14,
-    roughness: 0.10,
+    opacity: 0.12,
+    roughness: 0.04,
     metalness: 0.0,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 0.72,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.05,
     depthWrite: false,
   });
-  enhanceCrystalGlass(glassMat, 0.055, 0.42, 0.22);
+  enhanceCrystalGlass(glassMat, 0.025, 0.56, 0.38);
+
+  const iceMat = new THREE.MeshPhysicalMaterial({
+    color: 0xeafcff,
+    transparent: true,
+    opacity: 0.44,
+    roughness: 0.06,
+    metalness: 0.0,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.15,
+    depthWrite: true,
+  });
+  enhanceCrystalIce(iceMat);
 
   const clocheMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -1113,19 +1415,12 @@ export function createSalonMaterials(): SalonMaterialBank {
     shadowTex,
     grainTex,
     glowTex,
+    causticTex,
     tileTex: tileSet.map,
     woodTex: woodSet.map,
     glass: glassMat,
     frostedCloche: clocheMat,
-    ice: new THREE.MeshPhysicalMaterial({
-      color: 0xeefbff,
-      transparent: true,
-      opacity: 0.66,
-      roughness: 0.14,
-      metalness: 0.0,
-      clearcoat: 0.50,
-      envMapIntensity: 0.82,
-    }),
+    ice: iceMat,
     // Smooth clean milky-maple carved pocket chamfer lip (blends naturally into the raised maple tray!)
     gold: new THREE.MeshStandardMaterial({
       color: 0xf9ebdc,

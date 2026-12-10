@@ -912,6 +912,75 @@ function bootstrap(): void {
       hud.markDirty();
     },
     level: (n: number) => openLevel(n - 1),
+    closeup: (pos: [number, number, number] | null, target?: [number, number, number]) => {
+      boardView.setCloseup(pos, target);
+    },
+    showcaseDrinks: () => {
+      const showcaseLvl: LevelDef = {
+        id: 88,
+        chapter: 18,
+        difficulty: 'easy',
+        archetype: 'order',
+        parMoves: 24,
+        assistBias: 0.78,
+        title: '海岛微醺 · 全系晶透特调',
+        subtitle: '8 款高透冰饮鸡尾酒 × 4 款海岛甜品',
+        tip: '轻拖托盘自动归类满六装箱，欣赏阳光穿透晶莹鸡尾酒的清透光影！',
+        rows: 4,
+        cols: 3,
+        layout: [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, -2, 3],
+        ],
+        presets: [
+          { row: 0, col: 0, items: ['rose_martini', 'rose_martini', 'rose_martini'] },
+          { row: 0, col: 1, items: ['blue_mojito', 'blue_mojito', 'blue_mojito'] },
+          { row: 0, col: 2, items: ['emerald_mojito', 'emerald_mojito', 'emerald_mojito'] },
+          { row: 1, col: 0, items: ['aperol_spritz', 'aperol_spritz', 'aperol_spritz'] },
+          { row: 1, col: 1, items: ['peach_bellini', 'peach_bellini', 'peach_bellini'] },
+          { row: 1, col: 2, items: ['violet_fizz', 'violet_fizz', 'violet_fizz'] },
+          { row: 2, col: 0, items: ['mango_colada', 'mango_colada', 'mango_colada'] },
+          { row: 2, col: 1, items: ['sakura_champagne', 'sakura_champagne', 'sakura_champagne'] },
+          { row: 2, col: 2, items: ['berry_cake', 'caramel_pudding', 'matcha_mousse'] },
+          { row: 3, col: 0, items: ['choco_cupcake', 'rose_martini', 'blue_mojito'] },
+        ],
+        quotas: [
+          { sku: 'emerald_mojito', need: 3 },
+          { sku: 'aperol_spritz', need: 3 },
+          { sku: 'mango_colada', need: 3 },
+          { sku: 'sakura_champagne', need: 3 },
+        ],
+        clearAllBoxes: true,
+        scriptedDeals: [
+          [
+            ['emerald_mojito', 'aperol_spritz', 'mango_colada'],
+            ['sakura_champagne', 'blue_mojito', 'rose_martini'],
+            ['violet_fizz', 'peach_bellini', 'berry_cake'],
+          ],
+        ],
+        waves: [
+          {
+            fromPacks: 0,
+            skus: ['emerald_mojito', 'aperol_spritz', 'mango_colada', 'sakura_champagne'],
+            outputNum: [7, 10],
+            outputMax: 4,
+            outputKind: [1, 2],
+            rate1: 0.65,
+            rate2: 0.75,
+          },
+        ],
+        tools: { smash: 2, reroll: 2, clearCol: 1 },
+        seed: 8888,
+      };
+      showTitle = false;
+      drawerOpen = false;
+      boardView.setTitleMode(false, true);
+      boardView.setCloseup(null);
+      openLevel(curLevelIdx, showcaseLvl);
+      return true;
+    },
     weather: (id: WeatherId, instant = true) => {
       weatherLockedByUser = true;
       if (instant) boardView.setTimeCycleSpeed(0);
