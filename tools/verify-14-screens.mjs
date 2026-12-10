@@ -1,4 +1,4 @@
-// Automated 14-Screen Live WebGL + NB3 UI Visual Verification Harness for 《满杯海风》 (Brim & Breeze)
+// Automated Multi-Viewport Visual & REAL Touch-Drag Interactive QA Harness for 《满杯海风》 (Brim & Breeze)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const distDir = path.join(root, 'dist');
-const outDir = path.join(root, 'out', 'qa-brim-breeze');
-fs.mkdirSync(outDir, { recursive: true });
+const baseOutDir = path.join(root, 'out', 'qa-brim-breeze');
+fs.mkdirSync(baseOutDir, { recursive: true });
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -41,31 +41,140 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 const url = `http://127.0.0.1:${port}/`;
 
-const screens = [
+async function runCap(subDir, size, dpr, actions) {
+  const outDir = path.join(baseOutDir, subDir);
+  fs.mkdirSync(outDir, { recursive: true });
+  const actionsFile = path.join(outDir, 'actions.json');
+  fs.writeFileSync(actionsFile, JSON.stringify(actions, null, 2), 'utf8');
+  console.log(`\n[QA] Running ${subDir} (${size} @${dpr}x)...`);
+  const child = spawn(
+    process.execPath,
+    [path.join(root, 'tools', 'cap.mjs'), url, outDir, actionsFile, size, String(dpr)],
+    { stdio: 'inherit' },
+  );
+  const code = await new Promise((resolve) => child.on('close', (c) => resolve(c ?? 1)));
+  if (code !== 0) throw new Error(`cap failed for ${subDir} with exit ${code}`);
+  return fs.readFileSync(path.join(outDir, 'log.txt'), 'utf8');
+}
+
+const ALL_14 = [
   'U01', 'U02', 'U03A', 'U04', 'U05', 'U06',
   'U07', 'U08', 'U09', 'U10', 'U11', 'U13', 'U14', 'U15',
 ];
 
-const actions = [
-  { waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 },
-  { wait: 350 },
-];
-for (const sc of screens) {
-  actions.push({ eval: `window.__dh.screen('${sc}')` });
-  actions.push({ wait: 320 });
-  actions.push({ shot: sc });
+try {
+  // 1. Primary Mobile Viewport (390x844 iPhone 15): ALL 14 screens + REAL TOUCH DRAG-AND-DROP E2E TEST!
+  const mobileActions = [
+    { waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 },
+    { wait: 350 },
+  ];
+  for (const sc of ALL_14) {
+    mobileActions.push({ eval: `window.__dh.screen('${sc}')` });
+    mobileActions.push({ wait: 300 });
+    mobileActions.push({ shot: sc });
+  }
+  // REAL TOUCH DRAG E2E on Lv.1 (U03A): drag hand tray 0 onto empty center cell (1,1) using real CDP touchStart/touchMove/touchEnd!
+  // Note: because touch drag lifts the tray ~48px above finger, touch ends 48px below cell center so tray lands right on (1,1)!
+  mobileActions.push({ eval: `window.__dh.screen('U03A')` });
+  mobileActions.push({ wait: 420 });
+  mobileActions.push({ eval: `({ beforeMoves: window.__dh.state().moves, h0: window.__dh.handPos(0), c11: window.__dh.cellPos(1,1) })` });
+  mobileActions.push({
+    touchPathEval: `(() => {
+      const h = window.__dh.handPos(0);
+      const c = window.__dh.cellPos(1, 1);
+      if (!h || !c) return [];
+      return [[h[0], h[1]], [c[0], c[1] + 46]];
+    })()`,
+    stepMs: 22,
+    holdMs: 80,
+  });
+  mobileActions.push({ wait: 900 });
+  mobileActions.push({ shot: 'E2E_AFTER_TOUCH_DRAG' });
+  mobileActions.push({
+    json: `(() => {
+      const s = window.__dh.state();
+      return { moves: s.moves, totalPacks: s.totalPacks, score: s.score, status: s.status };
+    })()`,
+    file: 'e2e_touch_drag.json',
+  });
+
+  const log390 = await runCap('iphone15_390x844', '390x844', 2, mobileActions);
+
+  // Assert REAL touch drag succeeded!
+  const e2eResult = JSON.parse(fs.readFileSync(path.join(baseOutDir, 'iphone15_390x844', 'e2e_touch_drag.json'), 'utf8'));
+  console.log('[QA] REAL MOBILE TOUCH DRAG E2E RESULT:', e2eResult);
+  if (e2eResult.moves < 1) {
+    throw new Error(`MOBILE TOUCH DRAG FAILED! Expected moves >= 1, got ${JSON.stringify(e2eResult)}`);
+  }
+
+  // 2. Short Mobile Viewport (375x667 iPhone SE): verify zero overlap / zero squash on short phones + touch drag!
+  const seScreens = ['U02', 'U03A', 'U04', 'U05', 'U06', 'U07', 'U08', 'U09', 'U13', 'U14', 'U15'];
+  const seActions = [{ waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 }, { wait: 350 }];
+  for (const sc of seScreens) {
+    seActions.push({ eval: `window.__dh.screen('${sc}')` });
+    seActions.push({ wait: 280 });
+    seActions.push({ shot: sc });
+  }
+  await runCap('iphonese_375x667', '375x667', 2, seActions);
+
+  // 3. Tall Android Viewport (412x915): verify zero squash on tall modern phones!
+  const tallScreens = ['U02', 'U04', 'U06', 'U10', 'U11', 'U14'];
+  const tallActions = [{ waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 }, { wait: 350 }];
+  for (const sc of tallScreens) {
+    tallActions.push({ eval: `window.__dh.screen('${sc}')` });
+    tallActions.push({ wait: 280 });
+    tallActions.push({ shot: sc });
+  }
+  await runCap('android_412x915', '412x915', 2, tallActions);
+
+  // 4. Desktop Viewport (1280x720): verify centered phone stage + mouse drag!
+  const deskActions = [
+    { waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 },
+    { wait: 350 },
+    { eval: `window.__dh.screen('U02')` },
+    { wait: 280 },
+    { shot: 'U02_desktop' },
+    { eval: `window.__dh.screen('U04')` },
+    { wait: 280 },
+    { shot: 'U04_desktop' },
+    // Verify real desktop mouse drag on centered phone stage (offset by canvas bounding rect!)
+    { eval: `window.__dh.screen('U03A')` },
+    { wait: 400 },
+    {
+      pathEval: `(() => {
+        const cv = document.getElementById('pxui-canvas');
+        const r = cv.getBoundingClientRect();
+        const h = window.__dh.handPos(0);
+        const c = window.__dh.cellPos(1, 1);
+        if (!h || !c) return [];
+        return [[r.left + h[0], r.top + h[1]], [r.left + c[0], r.top + c[1] + 6]];
+      })()`,
+      stepMs: 20,
+      holdMs: 60,
+    },
+    { wait: 800 },
+    {
+      json: `(() => {
+        const s = window.__dh.state();
+        return { moves: s.moves, totalPacks: s.totalPacks, score: s.score };
+      })()`,
+      file: 'e2e_mouse_drag.json',
+    },
+  ];
+  await runCap('desktop_1280x720', '1280x720', 1, deskActions);
+
+  const deskE2e = JSON.parse(fs.readFileSync(path.join(baseOutDir, 'desktop_1280x720', 'e2e_mouse_drag.json'), 'utf8'));
+  console.log('[QA] REAL DESKTOP MOUSE DRAG E2E RESULT:', deskE2e);
+  if (deskE2e.moves < 1) {
+    throw new Error(`DESKTOP MOUSE DRAG FAILED! Expected moves >= 1, got ${JSON.stringify(deskE2e)}`);
+  }
+
+  // Check for console errors or exceptions in logs
+  if (log390.includes('EXCEPTION') || log390.includes('console.error')) {
+    throw new Error('Console error or exception detected in mobile QA log!');
+  }
+
+  console.log('\n[QA] ALL MULTI-VIEWPORT VISUAL + REAL TOUCH/MOUSE DRAG E2E CHECKS PASSED!');
+} finally {
+  server.close();
 }
-actions.push({ eval: 'window.__dh.stats()' });
-
-const actionsFile = path.join(outDir, 'actions.json');
-fs.writeFileSync(actionsFile, JSON.stringify(actions, null, 2), 'utf8');
-
-console.log(`[QA] Capturing ${screens.length} live screens from ${url} -> ${outDir}`);
-const child = spawn(
-  process.execPath,
-  [path.join(root, 'tools', 'cap.mjs'), url, outDir, actionsFile, '412x732', '2'],
-  { stdio: 'inherit' },
-);
-const code = await new Promise((resolve) => child.on('close', (c) => resolve(c ?? 1)));
-server.close();
-if (code !== 0) process.exit(code);

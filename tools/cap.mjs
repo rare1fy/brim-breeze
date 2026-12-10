@@ -122,14 +122,24 @@ try {
   P = await connect(await pageWs(), onEvent);
   await P.send('Runtime.enable'); await P.send('Page.enable');
   if (VT) await P.send('Page.addScriptToEvaluateOnNewDocument', { source: VT_SCRIPT });
-  if (mobile) await P.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36' });
+  if (mobile) {
+    await P.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36' });
+    await P.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  }
   await P.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile });
   await P.send('Page.navigate', { url });
   if (VT) for (let i = 0; i < 200; i++) { if (await P.evaluate('!!window.__vt')) break; await sleep(50); }
   const mouse = (type, x, y) => P.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  const touch = (type, x, y) => P.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1, radiusX: 12, radiusY: 12, force: 1 }],
+  });
   const path = async (pts, st = 24, hold = 0) => { await mouse('mousePressed', pts[0][0], pts[0][1]);
     for (let k = 1; k < pts.length; k++) { const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 12)); for (let i = 1; i <= n; i++) { await mouse('mouseMoved', x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n); await advance(st); } }
     if (hold) await advance(hold); const L = pts[pts.length - 1]; await mouse('mouseReleased', L[0], L[1]); };
+  const touchPath = async (pts, st = 24, hold = 0) => { await touch('touchStart', pts[0][0], pts[0][1]); await advance(30);
+    for (let k = 1; k < pts.length; k++) { const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], n = Math.max(4, Math.round(Math.hypot(x1 - x0, y1 - y0) / 14)); for (let i = 1; i <= n; i++) { await touch('touchMove', x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n); await advance(st); } }
+    if (hold) await advance(hold); const L = pts[pts.length - 1]; await touch('touchEnd', L[0], L[1]); };
   for (const a of actions) {
     if (a.wait) await advance(a.wait);
     else if (a.shot) { const r = await P.send('Page.captureScreenshot', Object.assign({ format: 'png' }, a.clip ? { clip: { x: a.clip[0], y: a.clip[1], width: a.clip[2], height: a.clip[3], scale: 1 } } : {})); writeFileSync(`${outDir}/${a.shot}.png`, Buffer.from(r.result.data, 'base64')); log('shot ' + a.shot); }
@@ -142,6 +152,7 @@ try {
     else if (a.eval) log('eval ' + a.eval.slice(0, 90) + ' => ' + String(JSON.stringify(await P.evaluate(a.eval, !VT))).slice(0, 500));
     else if (a.tapEval) { const p = await P.evaluate(a.tapEval, !VT); log('tapEval ' + JSON.stringify(p)); if (Array.isArray(p)) { await mouse('mousePressed', p[0], p[1]); await advance(70); await mouse('mouseReleased', p[0], p[1]); } }
     else if (a.pathEval) { const pts = await P.evaluate(a.pathEval, !VT); log('pathEval ' + JSON.stringify(pts)); if (Array.isArray(pts) && pts.length) await path(pts, a.stepMs, a.holdMs); }
+    else if (a.touchPathEval) { const pts = await P.evaluate(a.touchPathEval, !VT); log('touchPathEval ' + JSON.stringify(pts)); if (Array.isArray(pts) && pts.length) await touchPath(pts, a.stepMs, a.holdMs); }
     else if (a.waitFor) {
       const lim = a.ms || 20000, ts = Date.now(); let v, waited = 0;
       while (waited < lim) { v = await P.evaluate(a.waitFor, !VT); if (v && !(typeof v === 'string' && v.startsWith('EVAL ERROR'))) break; if (VT) { await stepFrame(); waited += STEP; } else { await sleep(100); waited = Date.now() - ts; } }

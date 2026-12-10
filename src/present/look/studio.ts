@@ -167,6 +167,7 @@ export function fitSalonCamera(
 ): { target: THREE.Vector3; basePos: THREE.Vector3; vistaFraction: number } {
   const aspect = Math.max(0.38, width / Math.max(1, height));
   const isPortrait = aspect < 0.85;
+  const isShortPortrait = isPortrait && aspect > 0.51;
 
   camera.fov = isPortrait ? 32 : 29;
   camera.aspect = aspect;
@@ -178,7 +179,7 @@ export function fitSalonCamera(
   const tanH = tanV * aspect;
 
   const barBackZ = -boardD * 0.5 - 1.02;
-  const frontDockZ = dockZ + (isPortrait ? 0.62 : 1.08);
+  const frontDockZ = dockZ + (isPortrait ? 0.56 : 1.02);
   const spanZ = frontDockZ - barBackZ;
   // Tight horizontal fit for chunky 3-column boards so every tray fills the mobile portrait width!
   const spanX = Math.max(boardW + 0.58, 4.18);
@@ -191,26 +192,45 @@ export function fitSalonCamera(
   const sinE = Math.sin(elev);
 
   const verticalProj = spanZ * sinE * 0.5 + 0.30;
-  const usableV = isPortrait ? 0.77 : 0.77;
+  const usableV = isPortrait ? 0.72 : 0.76;
   const distV = verticalProj / (tanV * usableV);
-  const distH = (spanX * 0.5) / (tanH * (isPortrait ? 0.94 : 0.78));
-  const dist = Math.max(distV, distH, 5.55);
+  const distH = (spanX * 0.5) / (tanH * (isPortrait ? 0.92 : 0.78));
+  let dist = Math.max(distV, distH, 5.55);
 
-  const basePos = new THREE.Vector3(0, target.y + dist * sinE, target.z + dist * cosE);
-  camera.position.copy(basePos);
-  camera.lookAt(target);
-  camera.updateMatrixWorld();
+  // Desired screen-fraction bands so Top HUD (0..23%), Board+HandShelf (24..82.5%), and Bottom 4 Tools (84..98%) NEVER overlap!
+  const desiredTopFrac = isPortrait ? (isShortPortrait ? 0.232 : 0.252) : 0.242;
+  const maxFrontFrac = isPortrait ? (isShortPortrait ? 0.822 : 0.832) : 0.84;
 
-  // Align rear counter tile sill near ~25.5% from top (shows sunny beach + mint-cream cafe awning cleanly!)
-  const desiredTopFrac = isPortrait ? 0.258 : 0.242;
-  const backPt = new THREE.Vector3(0, 0.05, barBackZ).project(camera);
-  const currentTopFrac = (1 - backPt.y) * 0.5;
-  const deltaFrac = desiredTopFrac - currentTopFrac;
-  const clampedDelta = THREE.MathUtils.clamp(deltaFrac, -0.10, 0.14);
-  if (Math.abs(clampedDelta) > 0.002) {
-    camera.setViewOffset(width, height, 0, -clampedDelta * height, width, height);
+  const basePos = new THREE.Vector3();
+  const applyCam = () => {
+    camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    basePos.set(0, target.y + dist * sinE, target.z + dist * cosE);
+    camera.position.copy(basePos);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+
+    const backPt = new THREE.Vector3(0, 0.05, barBackZ).project(camera);
+    const currentTopFrac = (1 - backPt.y) * 0.5;
+    const deltaFrac = desiredTopFrac - currentTopFrac;
+    const clampedDelta = THREE.MathUtils.clamp(deltaFrac, -0.14, 0.16);
+    if (Math.abs(clampedDelta) > 0.001) {
+      camera.setViewOffset(width, height, 0, -clampedDelta * height, width, height);
+      camera.updateProjectionMatrix();
+    }
+  };
+
+  // Iterative projective guarantee: keeps hand tray front edge strictly above the bottom 4 tool buttons on EVERY aspect ratio!
+  for (let iter = 0; iter < 3; iter++) {
+    applyCam();
+    const frontPt = new THREE.Vector3(0, 0.05, frontDockZ).project(camera);
+    const frontFrac = (1 - frontPt.y) * 0.5;
+    if (frontFrac <= maxFrontFrac + 0.004) break;
+    const curSpan = Math.max(0.1, frontFrac - desiredTopFrac);
+    const targetSpan = Math.max(0.1, maxFrontFrac - desiredTopFrac);
+    dist *= curSpan / targetSpan;
   }
+  applyCam();
 
   const finalBackPt = new THREE.Vector3(0, 0.05, barBackZ).project(camera);
   const finalBackFrac = THREE.MathUtils.clamp((1 - finalBackPt.y) * 0.5, 0.18, 0.32);

@@ -34,6 +34,77 @@ export function setRoundedFont(
   ctx.font = `${weight} ${px.toFixed(1)}px ${getBrimFontFamily()}`;
 }
 
+export function fitAspectRect(
+  maxW: number,
+  maxH: number,
+  aspect: number,
+): { w: number; h: number } {
+  const safeAsp = Math.max(0.1, aspect);
+  let w = maxW;
+  let h = w / safeAsp;
+  if (h > maxH) {
+    h = maxH;
+    w = h * safeAsp;
+  }
+  return { w, h };
+}
+
+export function drawHorizontalWaveCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  theme: 'mint' | 'peach' | 'yellow' | 'sky',
+  selected = false,
+): void {
+  const palette = {
+    mint: { bg: '#fffaf0', wave: '#d8f1e6', border: '#e9dcc2' },
+    peach: { bg: '#fffaf0', wave: '#fde2d6', border: '#edd8c4' },
+    yellow: { bg: '#fffaf0', wave: '#faecc2', border: '#ead7b2' },
+    sky: { bg: '#fffaf0', wave: '#daf0fa', border: '#d8e4ea' },
+  }[theme];
+  const r = Math.min(18, h * 0.24);
+
+  ctx.save();
+  // Soft warm drop shadow
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.fillStyle = selected ? '#fff6d8' : palette.bg;
+  ctx.shadowColor = 'rgba(92, 62, 34, 0.12)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2.5;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+
+  // Clip inner organic pastel bottom wave
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.clip();
+  ctx.fillStyle = selected ? '#fae5a6' : palette.wave;
+  ctx.beginPath();
+  ctx.moveTo(x - 2, y + h * 0.66);
+  ctx.bezierCurveTo(
+    x + w * 0.28,
+    y + h * 0.56,
+    x + w * 0.66,
+    y + h * 0.80,
+    x + w + 2,
+    y + h * 0.64,
+  );
+  ctx.lineTo(x + w + 2, y + h + 2);
+  ctx.lineTo(x - 2, y + h + 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp ACNH card rim
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.lineWidth = selected ? 2.8 : 1.6;
+  ctx.strokeStyle = selected ? '#f2b830' : palette.border;
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function roundRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -210,6 +281,27 @@ export class BrimSpriteKit {
     return { x: dx, y: dy, w, h };
   }
 
+  /** Aspect-safe horizontal pill renderer: uses native draw when close to native ratio, or clean 3-slice preserving circular caps! */
+  drawPill(
+    ctx: CanvasRenderingContext2D,
+    id: BrimSpriteId,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    capFrac = 0.34,
+  ): boolean {
+    const im = this.get(id);
+    if (!im || w <= 1 || h <= 1) return false;
+    const natAsp = im.width / Math.max(1, im.height);
+    const dstAsp = w / Math.max(1, h);
+    if (Math.abs(natAsp - dstAsp) / natAsp < 0.16) {
+      ctx.drawImage(im, x, y, w, h);
+      return true;
+    }
+    return this.drawThreeSlice(ctx, id, x, y, w, h, capFrac);
+  }
+
   /** Clean horizontal 3-slice preserving organic pill end caps! */
   drawThreeSlice(
     ctx: CanvasRenderingContext2D,
@@ -297,13 +389,22 @@ export class BrimSpriteKit {
     return true;
   }
 
-  /** Draws full-width scalloped beach awning cleanly from y=0 down to awningH. */
+  /** Draws full-width scalloped beach awning cleanly from y=0 down to awningH without vertical or horizontal squashing. */
   drawAwning(ctx: CanvasRenderingContext2D, width: number, awningH: number): void {
     const im = this.get('awning_top_strip');
     if (im) {
-      const tileW = Math.max(width, (im.width / im.height) * awningH);
-      const x = (width - tileW) * 0.5;
-      ctx.drawImage(im, x, 0, tileW, awningH);
+      const natAsp = im.width / Math.max(1, im.height);
+      const drawW = Math.max(width, awningH * natAsp);
+      const drawH = drawW / natAsp;
+      const x = (width - drawW) * 0.5;
+      // Anchor scallop bottom cleanly at awningH so awning never stretches vertically!
+      const y = awningH - drawH;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, awningH + 2);
+      ctx.clip();
+      ctx.drawImage(im, x, y, drawW, drawH);
+      ctx.restore();
     } else {
       // Crisp coral & cream fallback before image decodes
       const stripes = 11;

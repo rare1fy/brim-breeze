@@ -334,30 +334,31 @@ export class SalonHud {
     const padX = Math.max(12, W * 0.032);
 
     // ── 1. Deep Terracotta-and-Cream Scalloped Beach Awning (absorbs Notch & WeChat Capsule!) ──
-    const awningH = Math.max(this.safe.top + 80, Math.min(126, H * 0.145));
+    const isShort = W / Math.max(1, H) > 0.51;
+    const awningH = Math.max(this.safe.top + (isShort ? 56 : 64), Math.min(isShort ? 82 : 98, H * 0.118));
     this.kit.drawAwning(ctx, W, awningH);
 
     // ── 2. Top-Left Row 0: STRICTLY ONLY [⏸ Pause] + static [第 N 关] (NO dropdown, NO right icons!) ──
     if (!hideInteractiveChrome) {
-      const row0Y = Math.max(this.safe.top + 26, awningH * 0.44);
-      const pauseH = Math.max(34, Math.min(40, W * 0.094));
+      const pauseH = Math.max(30, Math.min(36, W * 0.088));
       const pauseW = pauseH * (162 / 127);
+      const row0Y = Math.max(this.safe.top + 10, awningH - pauseH - 12);
       this.kit.draw(ctx, 'btn_pause_pebble', padX, row0Y, pauseW, pauseH);
       hits.push({ id: 'open_pause', x: padX - 4, y: row0Y - 4, w: pauseW + 8, h: pauseH + 8 });
 
-      const badgeX = padX + pauseW + 8;
-      const badgeW = Math.max(92, pauseH * (403 / 125) * 0.92);
-      this.kit.drawThreeSlice(ctx, 'badge_level_plaque', badgeX, row0Y, badgeW, pauseH, 0.30);
+      const badgeX = padX + pauseW + 7;
+      const badgeW = pauseH * (403 / 125);
+      this.kit.drawPill(ctx, 'badge_level_plaque', badgeX, row0Y, badgeW, pauseH, 0.30);
       const lvLabel = st.level.id === 999 ? '每日特调' : `第 ${st.level.id} 关`;
-      drawRoundedText(ctx, lvLabel, badgeX + badgeW * 0.46, row0Y + pauseH * 0.52, {
+      drawRoundedText(ctx, lvLabel, badgeX + badgeW * 0.45, row0Y + pauseH * 0.52, {
         weight: 900,
-        size: Math.max(14.5, pauseH * 0.44),
+        size: Math.max(13.5, pauseH * 0.43),
         color: '#5a3d29',
       });
     }
 
     // ── 3. Row 1 Goal Zone (U03A FTUE vs U04 Mode A+ vs U05 Mode B+) ──
-    const goalTop = awningH - 2;
+    const goalTop = awningH - 4;
     const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
     const totalGoalDone = Math.min(
       totalGoalNeed,
@@ -410,39 +411,41 @@ export class SalonHud {
 
     // ── 7. Bottom 4-Tool ACNH Pebble Dock (+ optional U06 Active Tool Hint Cloud) ──
     const dockPadX = Math.max(10, W * 0.028);
-    const dockGap = Math.max(7, W * 0.018);
-    const dockW = Math.min(W - dockPadX * 2, 420);
+    const dockGap = Math.max(6, W * 0.017);
+    const dockW = Math.min(W - dockPadX * 2, 412);
     const dockX = (W - dockW) * 0.5;
     const btnW = (dockW - dockGap * 3) / 4;
-    const btnH = Math.max(66, Math.min(82, btnW * (254 / 334) * 1.05));
-    const dockY = H - this.safe.bottom - btnH - Math.max(12, H * 0.018);
+    // Lock strictly to tool_pebble_wave_blank's native 334x254 aspect ratio (ZERO squash!)
+    const btnH = Math.min(isShort ? 64 : 74, btnW * (254 / 334));
+    const drawBtnW = btnH * (334 / 254);
+    const dockY = H - this.safe.bottom - btnH - Math.max(8, H * 0.012);
 
     // U06 Active Tool Hint Cloud cleanly positioned above the 4 bottom pebbles
     if (!hideInteractiveChrome && (st.activeTool === 'smash' || st.activeTool === 'clearCol')) {
-      const hintW = Math.min(W * 0.88, 358);
-      const hintH = Math.max(54, hintW * (261 / 1165));
+      const hintW = Math.min(W * 0.88, 356);
+      const hintH = hintW * (261 / 1165);
       const hintX = (W - hintW) * 0.5;
-      const hintY = dockY - hintH - 12;
+      const hintY = dockY - hintH - 8;
       this.kit.draw(ctx, 'tool_hint_cloud_blank', hintX, hintY, hintW, hintH);
 
       const isHammer = st.activeTool === 'smash';
       // Center tool name directly inside the sprite's built-in tilted coral pill tab
       ctx.save();
-      ctx.translate(hintX + hintW * 0.155, hintY + hintH * 0.19);
+      ctx.translate(hintX + hintW * 0.152, hintY + hintH * 0.21);
       ctx.rotate(-0.08);
       drawRoundedText(ctx, isHammer ? '碎盘锤' : '清整列', 0, 0.5, {
         weight: 900,
-        size: 12.5,
+        size: Math.max(11, hintH * 0.165),
         color: '#fffef8',
       });
       ctx.restore();
 
       const copy = isHammer ? '点选要敲开的冰桶或托盘 · 再点取消' : '点选要清空的整列 · 再点取消';
-      drawRoundedText(ctx, copy, W * 0.5, hintY + hintH * 0.61, {
+      drawRoundedText(ctx, copy, W * 0.5, hintY + hintH * 0.62, {
         weight: 800,
-        size: Math.max(12.5, Math.min(14.5, hintW * 0.040)),
+        size: Math.max(12, Math.min(14, hintW * 0.039)),
         color: '#5a3d29',
-        maxWidth: hintW - 32,
+        maxWidth: hintW - 30,
       });
     }
 
@@ -490,31 +493,31 @@ export class SalonHud {
 
     for (let i = 0; i < tools.length; i++) {
       const t = tools[i];
-      const bx = dockX + i * (btnW + dockGap);
-      const lift = t.active ? -7 : 0;
+      const slotX = dockX + i * (btnW + dockGap);
+      const bx = slotX + (btnW - drawBtnW) * 0.5;
+      const lift = t.active ? -6 : 0;
       const by = dockY + lift;
 
       ctx.save();
       if (!t.enabled && !t.active) ctx.globalAlpha = 0.62;
-      this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, btnW, btnH);
+      this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
       if (t.active) {
-        const ringPad = 6;
-        this.kit.draw(ctx, 'tool_active_coral_ring', bx - ringPad, by - ringPad, btnW + ringPad * 2, btnH + ringPad * 2);
+        this.kit.drawContain(ctx, 'tool_active_coral_ring', bx + drawBtnW * 0.5, by + btnH * 0.5, drawBtnW * 1.18, btnH * 1.24);
       }
 
-      const icSize = Math.min(btnW * 0.48, btnH * 0.50);
-      this.kit.drawContain(ctx, t.icon, bx + btnW * 0.5, by + btnH * 0.36, icSize, icSize);
-      drawRoundedText(ctx, t.label, bx + btnW * 0.5, by + btnH * 0.75, {
+      const icSize = Math.min(drawBtnW * 0.46, btnH * 0.48);
+      this.kit.drawContain(ctx, t.icon, bx + drawBtnW * 0.5, by + btnH * 0.36, icSize, icSize);
+      drawRoundedText(ctx, t.label, bx + drawBtnW * 0.5, by + btnH * 0.76, {
         weight: 900,
-        size: Math.max(12, Math.min(14, btnW * 0.165)),
+        size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
         color: '#5a3d29',
       });
       ctx.restore();
 
       // Count badge top-right
       if (t.count !== null) {
-        const dotX = bx + btnW - 10;
-        const dotY = by + 10;
+        const dotX = bx + drawBtnW - 9;
+        const dotY = by + 9;
         if (t.count > 0) {
           ctx.save();
           ctx.fillStyle = '#f26956';
@@ -548,7 +551,7 @@ export class SalonHud {
         }
       }
 
-      hits.push({ id: t.id, x: bx, y: by - 4, w: btnW, h: btnH + 8 });
+      hits.push({ id: t.id, x: slotX, y: by - 4, w: btnW, h: btnH + 8 });
     }
   }
 
@@ -563,10 +566,11 @@ export class SalonHud {
     st: HudRenderState,
   ): void {
     const gap = 8;
-    const maxRowW = Math.min(W - padX * 2, 412);
+    const maxRowW = Math.min(W - padX * 2, 404);
     const startX = (W - maxRowW) * 0.5;
     const cardW = (maxRowW - gap) * 0.5;
-    const cardH = Math.max(68, Math.min(82, cardW * (255 / 656) * 1.08));
+    // Lock strictly to goal_card_wave_mint/yellow native 656x255 aspect ratio (ZERO squash!)
+    const cardH = cardW * (255 / 656);
 
     // Left card: 吧台出杯 (Mint Wave)
     const lx = startX;
@@ -664,34 +668,36 @@ export class SalonHud {
     topY: number,
     done: number,
     need: number,
-  ): void {
-    const cW = Math.min(W * 0.74, 286);
-    const cH = Math.max(70, cW * (337 / 1033));
+  ): number {
+    const cW = Math.min(W * 0.70, 272);
+    const cH = cW * (337 / 1033);
     const cX = (W - cW) * 0.5;
     this.kit.draw(ctx, 'ftue_goal_single_cloud', cX, topY, cW, cH);
-    this.kit.drawContain(ctx, 'icon_goal_cocktail', cX + 22, topY + cH * 0.46, 44, 48);
-    drawRoundedText(ctx, `吧台出杯  ${done} / ${need}`, cX + cW * 0.54, topY + cH * 0.36, {
+    this.kit.drawContain(ctx, 'icon_goal_cocktail', cX + cW * 0.08, topY + cH * 0.44, cH * 0.58, cH * 0.64);
+    drawRoundedText(ctx, `吧台出杯  ${done} / ${need}`, cX + cW * 0.55, topY + cH * 0.35, {
       weight: 900,
-      size: 17,
+      size: Math.max(15, cH * 0.215),
       color: '#5a3d29',
     });
     const barX = cX + cW * 0.16;
     const barW = cW * 0.72;
-    const barY = topY + cH * 0.62;
+    const barY = topY + cH * 0.60;
+    const barH = Math.max(11, cH * 0.16);
     const frac = Math.min(1, done / Math.max(1, need));
     ctx.save();
-    roundRectPath(ctx, barX, barY, barW, 13, 6.5);
+    roundRectPath(ctx, barX, barY, barW, barH, barH * 0.5);
     ctx.fillStyle = '#e9d8b8';
     ctx.fill();
     if (frac > 0.02) {
       ctx.save();
-      roundRectPath(ctx, barX, barY, Math.max(12, barW * frac), 13, 6.5);
+      roundRectPath(ctx, barX, barY, Math.max(12, barW * frac), barH, barH * 0.5);
       ctx.clip();
-      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', barX, barY, barW, 13, 0.22);
+      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', barX, barY, barW, barH, 0.22);
       ctx.restore();
     }
     ctx.restore();
     this.primaryGoalCenter = [W * 0.5, topY + cH * 0.5];
+    return cH;
   }
 
   // ── Mode B+ Guest Dual Orders (U05: 吧台点单 X/Y + Twin Tilted SKU Order Cards) ──
@@ -704,9 +710,9 @@ export class SalonHud {
     needAll: number,
     st: HudRenderState,
   ): void {
-    // Dual cards composite container (already includes the top golden bridge pill!)
+    // Dual cards composite container locked to exact native 1357x356 ratio (ZERO squash!)
     const rowW = Math.min(W - padX * 2, 396);
-    const rowH = Math.max(96, rowW * (356 / 1357));
+    const rowH = rowW * (356 / 1357);
     const rowX = (W - rowW) * 0.5;
     const rowY = topY - 4;
     this.kit.draw(ctx, 'order_dual_cards_blank', rowX, rowY, rowW, rowH);
@@ -788,7 +794,7 @@ export class SalonHud {
   private drawFtueGoalAndGuide(
     ctx: CanvasRenderingContext2D,
     W: number,
-    _H: number,
+    H: number,
     topY: number,
     padX: number,
     done: number,
@@ -797,17 +803,18 @@ export class SalonHud {
     hits: HitRegion[],
   ): void {
     const tut = st.tutorial!;
+    const isShort = H < 720;
     // 1. Single Centered Goal Cloud
-    this.drawModeASingleCard(ctx, W, topY - 6, done, need);
+    const goalH = this.drawModeASingleCard(ctx, W, topY - (isShort ? 10 : 6), done, need);
 
-    // 2. Guide Cloud Banner + Skip Pill directly below Goal Cloud
-    const guideY = topY + 66;
+    // 2. Guide Cloud Banner + Skip Pill cleanly nested directly below Goal Cloud
+    const guideY = topY + goalH - (isShort ? 14 : 8);
     const skipW = 54;
-    const skipH = 30;
-    const guideW = Math.min(W - padX * 2 - skipW - 8, 296);
+    const skipH = 28;
+    const guideW = Math.min(W - padX * 2 - skipW - 8, isShort ? 264 : 286);
     const totalRowW = guideW + 8 + skipW;
     const gx = (W - totalRowW) * 0.5;
-    const guideH = Math.max(64, guideW * (336 / 1193));
+    const guideH = guideW * (336 / 1193);
 
     this.kit.draw(ctx, 'ftue_guide_cloud_blank', gx, guideY, guideW, guideH);
 
@@ -815,32 +822,32 @@ export class SalonHud {
     ctx.save();
     ctx.translate(gx + guideW * 0.145, guideY + guideH * 0.21);
     ctx.rotate(-0.10);
-    drawRoundedText(ctx, '吧台指南', 0, 0.5, { weight: 900, size: 12.5, color: '#fffef8' });
+    drawRoundedText(ctx, '吧台指南', 0, 0.5, { weight: 900, size: Math.max(11, guideH * 0.155), color: '#fffef8' });
     ctx.restore();
 
     drawRoundedText(ctx, tut.text, gx + guideW * 0.54, guideY + guideH * 0.45, {
       weight: 800,
-      size: 13,
+      size: Math.max(12, guideH * 0.165),
       color: '#5a3d29',
-      maxWidth: guideW - 28,
+      maxWidth: guideW - 26,
     });
     if (tut.subText) {
       drawRoundedText(ctx, tut.subText, gx + guideW * 0.54, guideY + guideH * 0.74, {
         weight: 700,
-        size: 12,
+        size: Math.max(11, guideH * 0.15),
         color: '#6e503a',
-        maxWidth: guideW - 28,
+        maxWidth: guideW - 26,
       });
     }
 
-    // Skip pill right beside guide cloud
+    // Skip pill right beside guide cloud (aspect-safe 3-slice!)
     if (tut.canSkip) {
       const sx = gx + guideW + 8;
       const sy = guideY + (guideH - skipH) * 0.5;
-      this.kit.draw(ctx, 'pill_secondary_cream', sx, sy, skipW, skipH);
+      this.kit.drawPill(ctx, 'pill_secondary_cream', sx, sy, skipW, skipH, 0.34);
       drawRoundedText(ctx, '跳过', sx + skipW * 0.5, sy + skipH * 0.52, {
         weight: 800,
-        size: 13,
+        size: 12.5,
         color: '#5a3d29',
       });
       hits.push({ id: 'skip_tutorial', x: sx - 4, y: sy - 4, w: skipW + 8, h: skipH + 8 });

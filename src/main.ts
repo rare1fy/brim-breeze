@@ -449,12 +449,19 @@ function bootstrap(): void {
 
   const findDefaultToolTarget = (tool: ToolId): { row: number; col: number } | null => {
     const snap = engine.getState();
-    // Prefer beach ice coolers first, then any placed tray!
+    // Prefer center-most beach ice cooler first (clean framing away from top HUD & combo banner!), then any placed tray!
+    let bestBox: { row: number; col: number; dist: number } | null = null;
+    const midR = (snap.rows - 1) * 0.5;
+    const midC = (snap.cols - 1) * 0.5;
     for (let r = 0; r < snap.rows; r++) {
       for (let c = 0; c < snap.cols; c++) {
-        if (snap.grid[r][c].kind === 'giftbox') return { row: r, col: c };
+        if (snap.grid[r][c].kind === 'giftbox') {
+          const dist = Math.abs(r - midR) + Math.abs(c - midC) * 0.5;
+          if (!bestBox || dist < bestBox.dist) bestBox = { row: r, col: c, dist };
+        }
       }
     }
+    if (bestBox) return { row: bestBox.row, col: bestBox.col };
     for (let r = 0; r < snap.rows; r++) {
       for (let c = 0; c < snap.cols; c++) {
         if (snap.grid[r][c].kind === 'placed') return { row: r, col: c };
@@ -896,10 +903,21 @@ function bootstrap(): void {
   let draggingHand = false;
   let downHandIndex = -1;
   let movedFar = false;
+  let downIsTouch = false;
+
+  const computeDragScreenY = (x: number, y: number, isTouch: boolean): number => {
+    if (!isTouch) return Math.max(24, y - 6);
+    // Smoothly lift the dragged tray ~46px above the thumb as it moves toward the board
+    // so the player always has a crystal-clear view of the target cell!
+    const dist = Math.hypot(x - downX, y - downY);
+    const liftPx = Math.min(48, 16 + dist * 0.95);
+    return Math.max(28, y - liftPx);
+  };
 
   plat.onPointer((type, pt) => {
     const x = pt.x;
     const y = pt.y;
+    const isTouch = pt.pointerType === 'touch' || (pt.pointerType !== 'mouse' && isMobile);
 
     if (type === 'down') {
       pointerIsDown = true;
@@ -908,6 +926,7 @@ function bootstrap(): void {
       movedFar = false;
       draggingHand = false;
       downHandIndex = -1;
+      downIsTouch = isTouch;
       activeSlider = null;
       audio.unlock();
 
@@ -963,8 +982,8 @@ function bootstrap(): void {
       if (handIdx >= 0) {
         downHandIndex = handIdx;
         draggingHand = true;
-        const liftOff = isMobile ? 54 : 18;
-        boardView.beginDrag(handIdx, x, y, liftOff);
+        const dragSy = computeDragScreenY(x, y, downIsTouch);
+        boardView.beginDrag(handIdx, x, dragSy, 0);
         boardView.touchHandTray(handIdx);
         hud.markDirty();
         return;
@@ -992,13 +1011,13 @@ function bootstrap(): void {
 
       if (draggingHand && pointerIsDown) {
         if (Math.hypot(x - downX, y - downY) > 10) movedFar = true;
-        const liftOff = isMobile ? 54 : 18;
+        const dragSy = computeDragScreenY(x, y, downIsTouch);
         boardView.updateDrag(
           x,
-          y,
+          dragSy,
           engine.getState(),
           (ti, r, c) => engine.previewPlace(ti, r, c),
-          liftOff,
+          0,
         );
       } else if (activeTool === 'smash' || activeTool === 'clearCol') {
         boardView.updateToolHover(x, y);
@@ -1015,9 +1034,9 @@ function bootstrap(): void {
       activeSliderGeom = null;
       if (draggingHand && pointerIsDown) {
         const snap = engine.getState();
-        const liftOff = isMobile ? 54 : 18;
+        const dragSy = computeDragScreenY(x, y, downIsTouch);
         const dropCell = movedFar
-          ? boardView.updateDrag(x, y, snap, (ti, r, c) => engine.previewPlace(ti, r, c), liftOff)
+          ? boardView.updateDrag(x, dragSy, snap, (ti, r, c) => engine.previewPlace(ti, r, c), 0)
           : null;
         const idx = downHandIndex;
         boardView.cancelDrag();
@@ -1299,7 +1318,7 @@ function bootstrap(): void {
           activeTool = 'smash';
           hoveredToolCell = findDefaultToolTarget('smash');
           boardView.setToolMode('smash');
-          hud.vfx.spawnPinnedComboDemo(curW * 0.54, curH * 0.455, curW * 0.80);
+          hud.vfx.spawnPinnedComboDemo(curW * 0.50, curH * (curH < 720 ? 0.245 : 0.262), Math.min(curW * 0.68, 260));
           break;
         case 'U07':
           for (let id = 1; id <= 4; id++) {

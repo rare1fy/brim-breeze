@@ -320,22 +320,22 @@ export class BoardPropFactory {
     this.clocheKnobGeo = new THREE.SphereGeometry(0.062, 14, 12);
     this.clocheCoinGeo = new THREE.CylinderGeometry(0.195, 0.205, 0.048, 24);
 
-    // 4. Tactile ACNH Turquoise & Birch-Wood Beach Ice Cooler bound with 1–3 Natural Hemp Ropes (ZERO pink bows!)
-    const bw = 0.98;
-    const bd = 0.78;
-    const bh = 0.42;
-    const rawBody = new RoundedBoxGeometry(bw, bh, bd, 3, 0.068);
-    const rawBottomBand = new RoundedBoxGeometry(bw + 0.024, 0.095, bd + 0.024, 2, 0.032);
-    const rawLatchPlate = new RoundedBoxGeometry(0.28, 0.11, 0.055, 2, 0.022);
-    const rawLatchBar = new RoundedBoxGeometry(0.20, 0.042, 0.075, 2, 0.016);
-    const rawSideGrip = new RoundedBoxGeometry(0.05, 0.07, 0.24, 2, 0.02);
+    // 4. Tactile ACNH Sleek Low-Profile Turquoise & Cream-Birch Beach Ice Cooler bound with 1–3 Natural Hemp Ropes
+    const bw = 0.96;
+    const bd = 0.74;
+    const bh = 0.34;
+    const rawBody = new RoundedBoxGeometry(bw, bh, bd, 3, 0.064);
+    const rawBottomBand = new RoundedBoxGeometry(bw + 0.022, 0.076, bd + 0.022, 2, 0.028);
+    const rawLatchPlate = new RoundedBoxGeometry(0.24, 0.095, 0.048, 2, 0.020);
+    const rawLatchBar = new RoundedBoxGeometry(0.18, 0.036, 0.068, 2, 0.014);
+    const rawSideGrip = new RoundedBoxGeometry(0.046, 0.062, 0.22, 2, 0.018);
     this.boxBodyGeo = bakeAndMerge([
-      { geo: rawBody, color: 0x2ba49a, ao: [-bh / 2, bh / 2, 0.84, 1.0] },
-      { geo: rawBottomBand, color: 0xefd8b5, pos: [0, -bh / 2 + 0.055, 0], ao: [-0.05, 0.05, 0.88, 1.0] },
-      { geo: rawLatchPlate, color: 0x20847c, pos: [0, 0.03, bd / 2 + 0.015] },
-      { geo: rawLatchBar, color: 0xfff6e6, pos: [0, 0.025, bd / 2 + 0.035] },
-      { geo: rawSideGrip, color: 0xebd1a7, pos: [-bw / 2 - 0.016, 0.04, 0] },
-      { geo: rawSideGrip, color: 0xebd1a7, pos: [bw / 2 + 0.016, 0.04, 0] },
+      { geo: rawBody, color: 0x35b3a7, ao: [-bh / 2, bh / 2, 0.85, 1.0] },
+      { geo: rawBottomBand, color: 0xf4dec0, pos: [0, -bh / 2 + 0.044, 0], ao: [-0.04, 0.04, 0.88, 1.0] },
+      { geo: rawLatchPlate, color: 0x258f86, pos: [0, 0.02, bd / 2 + 0.012] },
+      { geo: rawLatchBar, color: 0xfff8ec, pos: [0, 0.018, bd / 2 + 0.030] },
+      { geo: rawSideGrip, color: 0xefd5ad, pos: [-bw / 2 - 0.014, 0.03, 0] },
+      { geo: rawSideGrip, color: 0xefd5ad, pos: [bw / 2 + 0.014, 0.03, 0] },
     ]);
     rawBody.dispose();
     rawBottomBand.dispose();
@@ -343,29 +343,29 @@ export class BoardPropFactory {
     rawLatchBar.dispose();
     rawSideGrip.dispose();
 
-    const rawLid = new RoundedBoxGeometry(bw + 0.055, 0.135, bd + 0.055, 3, 0.046);
-    const rawLidInlay = new RoundedBoxGeometry(bw - 0.12, 0.025, bd - 0.14, 2, 0.012);
-    const rawGasket = new RoundedBoxGeometry(bw + 0.062, 0.024, bd + 0.062, 2, 0.01);
+    const rawLid = new RoundedBoxGeometry(bw + 0.052, 0.115, bd + 0.052, 3, 0.044);
+    const rawLidInlay = new RoundedBoxGeometry(bw - 0.14, 0.024, bd - 0.14, 2, 0.012);
+    const rawGasket = new RoundedBoxGeometry(bw + 0.058, 0.022, bd + 0.058, 2, 0.01);
     this.boxLidGeo = bakeAndMerge([
-      { geo: rawLid, color: 0xf4e2c4, ao: [-0.068, 0.068, 0.90, 1.0] },
-      { geo: rawLidInlay, color: 0xfff8eb, pos: [0, 0.064, 0] },
-      { geo: rawGasket, color: 0x227e77, pos: [0, -0.056, 0] },
+      { geo: rawLid, color: 0xfff4df, ao: [-0.058, 0.058, 0.90, 1.0] },
+      { geo: rawLidInlay, color: 0x67cfc4, pos: [0, 0.054, 0] },
+      { geo: rawGasket, color: 0x248b83, pos: [0, -0.046, 0] },
     ]);
     rawLid.dispose();
     rawLidInlay.dispose();
     rawGasket.dispose();
 
     // Layer 0 (final hemp rope): Chunky horizontal & center natural braided hemp cord + sailor knot on top!
-    const ropeCross = new RoundedBoxGeometry(bw + 0.095, 0.068, 0.072, 2, 0.028);
-    const ropeFront = new RoundedBoxGeometry(0.072, bh + 0.16, bd + 0.092, 2, 0.028);
-    const knotLoop = new THREE.TorusGeometry(0.072, 0.028, 8, 16);
-    const knotCore = new THREE.SphereGeometry(0.052, 10, 10);
+    const ropeCross = new RoundedBoxGeometry(bw + 0.090, 0.062, 0.068, 2, 0.026);
+    const ropeFront = new RoundedBoxGeometry(0.068, bh + 0.14, bd + 0.088, 2, 0.026);
+    const knotLoop = new THREE.TorusGeometry(0.066, 0.025, 8, 16);
+    const knotCore = new THREE.SphereGeometry(0.048, 10, 10);
     const l0Parts: PlainPart[] = [
-      { geo: ropeCross, pos: [0, bh + 0.052, 0] },
-      { geo: ropeFront, pos: [0, (bh + 0.10) / 2, 0] },
-      { geo: knotCore, pos: [0, bh + 0.115, 0], scale: [1.35, 0.72, 1.05] },
-      { geo: knotLoop, pos: [-0.072, bh + 0.112, 0], rot: [Math.PI / 2, 0.18, 0.2], scale: [1.05, 0.82, 0.85] },
-      { geo: knotLoop, pos: [0.072, bh + 0.112, 0], rot: [Math.PI / 2, -0.18, -0.2], scale: [1.05, 0.82, 0.85] },
+      { geo: ropeCross, pos: [0, bh + 0.044, 0] },
+      { geo: ropeFront, pos: [0, (bh + 0.08) / 2, 0] },
+      { geo: knotCore, pos: [0, bh + 0.098, 0], scale: [1.35, 0.72, 1.05] },
+      { geo: knotLoop, pos: [-0.066, bh + 0.096, 0], rot: [Math.PI / 2, 0.18, 0.2], scale: [1.05, 0.82, 0.85] },
+      { geo: knotLoop, pos: [0.066, bh + 0.096, 0], rot: [Math.PI / 2, -0.18, -0.2], scale: [1.05, 0.82, 0.85] },
     ];
     this.boxLayer0Geo = mergePlainParts(l0Parts);
     ropeCross.dispose();
@@ -374,19 +374,19 @@ export class BoardPropFactory {
     knotCore.dispose();
 
     // Layer 1 (2nd rope): Twin heavy vertical braided side hemp straps wrapping the cooler left & right
-    const strapGeo = new RoundedBoxGeometry(0.076, bh + 0.168, bd + 0.102, 2, 0.030);
+    const strapGeo = new RoundedBoxGeometry(0.072, bh + 0.148, bd + 0.096, 2, 0.028);
     this.boxLayer1Geo = mergePlainParts([
-      { geo: strapGeo, pos: [-0.27, (bh + 0.10) / 2, 0] },
-      { geo: strapGeo, pos: [0.27, (bh + 0.10) / 2, 0] },
+      { geo: strapGeo, pos: [-0.26, (bh + 0.08) / 2, 0] },
+      { geo: strapGeo, pos: [0.26, (bh + 0.08) / 2, 0] },
     ]);
     strapGeo.dispose();
 
     // Layer 2 (3rd rope): Thick waist hemp lashing + terracotta marine wood buckle seal
-    const bellyGeo = new RoundedBoxGeometry(bw + 0.106, 0.095, bd + 0.106, 2, 0.036);
-    const sealGeo = new THREE.CylinderGeometry(0.105, 0.112, 0.038, 16);
+    const bellyGeo = new RoundedBoxGeometry(bw + 0.100, 0.082, bd + 0.100, 2, 0.032);
+    const sealGeo = new THREE.CylinderGeometry(0.095, 0.102, 0.034, 16);
     this.boxLayer2Geo = bakeAndMerge([
       { geo: bellyGeo, color: 0xc89f69, pos: [0, bh * 0.48, 0] },
-      { geo: sealGeo, color: 0xe68462, pos: [0, bh + 0.142, 0] },
+      { geo: sealGeo, color: 0xe68462, pos: [0, bh + 0.122, 0] },
     ]);
     bellyGeo.dispose();
     sealGeo.dispose();
@@ -448,7 +448,7 @@ export class BoardPropFactory {
 
   createGiftBox(initialLayers: number): GiftBox3D {
     const root = new THREE.Group();
-    const bh = 0.46;
+    const bh = 0.37;
 
     const body = new THREE.Mesh(this.boxBodyGeo, this.mats.matteDessert);
     body.position.y = bh / 2 + 0.01;

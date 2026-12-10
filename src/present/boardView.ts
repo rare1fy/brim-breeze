@@ -1072,7 +1072,7 @@ export class SalonBoardView {
     const pt = this.screenToTable(sx, sy, this.scratchVec);
     if (!pt) return -1;
     let best = -1;
-    let bestD = 0.85;
+    let bestD = 1.06;
     for (const hv of this.handVisuals) {
       if (!hv.root.visible || hv.slideT < 0.75) continue;
       const d = Math.hypot(pt.x - hv.homePos.x, pt.z - hv.homePos.z);
@@ -1177,13 +1177,13 @@ export class SalonBoardView {
 
     // Anti-misdrop snap with sticky hysteresis: keeps current target steady until cursor moves decisively closer to another cell
     let best: { row: number; col: number } | null = null;
-    let bestD = 0.68;
+    let bestD = 0.86;
     let prevDist = Infinity;
     if (this.dragHoverCell) {
       const pcv = this.cells[this.dragHoverCell.row]?.[this.dragHoverCell.col];
       if (pcv && snap.grid[this.dragHoverCell.row][this.dragHoverCell.col].kind === 'empty') {
         prevDist = Math.hypot(pt.x - pcv.worldPos.x, targetZ - pcv.worldPos.z);
-        if (prevDist < 0.78) {
+        if (prevDist < 0.94) {
           best = this.dragHoverCell;
           bestD = prevDist - 0.14;
         }

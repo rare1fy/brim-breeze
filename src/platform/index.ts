@@ -19,6 +19,10 @@ export interface SafeArea {
   right: number;
 }
 
+export interface PlatformPointerEvent extends PxPointerEvent {
+  pointerType?: string;
+}
+
 export interface Platform {
   readonly raw: PxPlatform;
   readonly name: 'browser' | 'wx' | 'tt';
@@ -29,7 +33,7 @@ export interface Platform {
   now(): number;
   raf(cb: (t: number) => void): number;
   onResize(fn: (w: number, h: number, dpr: number) => void): void;
-  onPointer(fn: (type: 'down' | 'move' | 'up' | 'cancel', pt: PxPointerEvent) => void): void;
+  onPointer(fn: (type: 'down' | 'move' | 'up' | 'cancel', pt: PlatformPointerEvent) => void): void;
   onKey(fn: (type: 'down' | 'up', code: string) => void): void;
   vibrate(level: VibeLevel): void;
   safeArea(): SafeArea;
@@ -73,12 +77,13 @@ export function initPlatform(): Platform {
       cssH = sz.h;
       return;
     }
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vv = window.visualViewport;
+    const vw = Math.round(vv?.width || window.innerWidth);
+    const vh = Math.round(vv?.height || window.innerHeight);
     const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 
     // When opened on a wide desktop screen, frame cleanly as a sleek centered mobile portrait phone viewport!
-    if (vw > vh * 0.64) {
+    if (vw > vh * 0.68) {
       const targetH = Math.max(480, Math.min(vh - 20, 920));
       const targetW = Math.max(320, Math.min(vw - 24, Math.min(448, Math.round(targetH * 0.485))));
       cssW = targetW;
@@ -93,6 +98,7 @@ export function initPlatform(): Platform {
       canvas.style.boxShadow =
         '0 22px 64px rgba(72, 118, 126, 0.28), 0 0 0 4px rgba(255, 251, 242, 0.94), 0 0 0 6px rgba(196, 166, 128, 0.36)';
       canvas.style.imageRendering = 'auto';
+      canvas.style.touchAction = 'none';
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
     } else {
@@ -107,12 +113,23 @@ export function initPlatform(): Platform {
       canvas.style.borderRadius = '0';
       canvas.style.boxShadow = 'none';
       canvas.style.imageRendering = 'auto';
+      canvas.style.touchAction = 'none';
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
     }
   };
 
   fitPortraitStage();
+
+  // Prevent iOS Safari / Android Chrome / WeChat browser pull-to-refresh & scroll gestures from canceling touch drags!
+  if (HAS_DOM && typeof window !== 'undefined') {
+    const blockTouchScroll = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    canvas.addEventListener('touchstart', blockTouchScroll, { passive: false });
+    canvas.addEventListener('touchmove', blockTouchScroll, { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
 
   let cachedSafe: SafeArea | null = null;
 
@@ -122,21 +139,76 @@ export function initPlatform(): Platform {
     canvas,
     width: () => cssW,
     height: () => cssH,
-    dpr: () => raw.dpr(),
+    dpr: () => Math.min(2, Math.max(1, raw.dpr())),
     now: () => raw.now(),
     raf: (cb) => raw.raf(cb),
     onResize: (fn) => {
-      raw.onResize(() => {
+      const fire = () => {
         cachedSafe = null;
         fitPortraitStage();
-        fn(cssW, cssH, raw.dpr());
-      });
+        fn(cssW, cssH, plat.dpr());
+      };
+      raw.onResize(fire);
+      if (HAS_DOM && typeof window !== 'undefined' && window.visualViewport) {
+        window.visualViewport.addEventListener('resize', fire);
+      }
     },
     onPointer: (fn) => {
-      raw.onPointer((ev) => {
-        fn(ev.type, ev);
-        return true;
-      });
+      if (!HAS_DOM || typeof window === 'undefined') {
+        raw.onPointer((ev) => {
+          fn(ev.type, { ...ev, pointerType: 'touch' });
+          return true;
+        });
+        return;
+      }
+
+      // Rock-solid single-finger pointer capture for desktop mouse + mobile touch (iOS Safari / Android Chrome / WeChat)
+      let activeId: number | null = null;
+      const toEv = (e: PointerEvent, type: 'down' | 'move' | 'up' | 'cancel'): PlatformPointerEvent => {
+        const r = canvas.getBoundingClientRect();
+        return {
+          type,
+          id: e.pointerId,
+          x: e.clientX - r.left,
+          y: e.clientY - r.top,
+          raw: e,
+          pointerType: e.pointerType || 'mouse',
+        };
+      };
+
+      const onDown = (e: PointerEvent) => {
+        if (e.target !== canvas && e.target !== document.body && e.target !== document.documentElement) return;
+        if (activeId !== null && activeId !== e.pointerId) return;
+        activeId = e.pointerId;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {
+          /* best effort */
+        }
+        if (e.cancelable) e.preventDefault();
+        fn('down', toEv(e, 'down'));
+      };
+      const onMove = (e: PointerEvent) => {
+        if (activeId !== null && e.pointerId !== activeId) return;
+        if (activeId !== null && e.cancelable) e.preventDefault();
+        fn('move', toEv(e, 'move'));
+      };
+      const onEnd = (type: 'up' | 'cancel') => (e: PointerEvent) => {
+        if (activeId !== null && e.pointerId !== activeId) return;
+        activeId = null;
+        try {
+          if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          /* best effort */
+        }
+        if (e.cancelable) e.preventDefault();
+        fn(type, toEv(e, type));
+      };
+
+      canvas.addEventListener('pointerdown', onDown, { passive: false });
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onEnd('up'), { passive: false });
+      window.addEventListener('pointercancel', onEnd('cancel'), { passive: false });
     },
     onKey: (fn) => {
       if (HAS_DOM && typeof window !== 'undefined') {
