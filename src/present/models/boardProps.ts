@@ -8,6 +8,7 @@
 // - Zero neon tubes, zero dark iron lanterns, zero greasy casino gold!
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeCanvas } from '../../platform/index';
 import {
   bakeAndMerge,
@@ -238,7 +239,7 @@ export class BoardPropFactory {
     const slotRing = new THREE.RingGeometry(0.126, 0.146, 18);
     slotRing.rotateX(-Math.PI / 2);
 
-    const trayParts: BakePart[] = [{ geo: trayBase, color: 0xfffefb, ao: [-0.018, 0.076, 0.88, 1.0] }];
+    const trayParts: BakePart[] = [{ geo: trayBase, color: 0xf7f2ea, ao: [-0.018, 0.076, 0.88, 1.0] }];
     for (const [sx, sz] of SLOT_OFFSETS) {
       trayParts.push({ geo: wellDisc, color: 0xf5efe6, pos: [sx, 0.0755, sz] });
       trayParts.push({ geo: slotRing, color: 0xe7dfd2, pos: [sx, 0.0765, sz] });
@@ -323,21 +324,21 @@ export class BoardPropFactory {
     const bw = 0.98;
     const bd = 0.80;
     const bh = 0.46;
-    const rawBody = new THREE.BoxGeometry(bw, bh, bd);
-    this.boxBodyGeo = bakeAndMerge([{ geo: rawBody, color: 0xffa8c2, ao: [-bh / 2, bh / 2, 0.86, 1.0] }]);
+    const rawBody = new RoundedBoxGeometry(bw, bh, bd, 3, 0.07);
+    this.boxBodyGeo = bakeAndMerge([{ geo: rawBody, color: 0xf9c3c2, ao: [-bh / 2, bh / 2, 0.86, 1.0] }]);
     rawBody.dispose();
 
-    const rawLid = new THREE.BoxGeometry(bw + 0.065, 0.12, bd + 0.065);
-    const rawTrim = new THREE.BoxGeometry(bw + 0.072, 0.020, bd + 0.072);
+    const rawLid = new RoundedBoxGeometry(bw + 0.065, 0.12, bd + 0.065, 3, 0.045);
+    const rawTrim = new RoundedBoxGeometry(bw + 0.072, 0.020, bd + 0.072, 2, 0.009);
     this.boxLidGeo = bakeAndMerge([
-      { geo: rawLid, color: 0xfffaf2, ao: [-0.06, 0.06, 0.92, 1.0] },
-      { geo: rawTrim, color: 0x62dab8, pos: [0, -0.050, 0] },
+      { geo: rawLid, color: 0xf7efe4, ao: [-0.06, 0.06, 0.92, 1.0] },
+      { geo: rawTrim, color: 0xe48f92, pos: [0, -0.050, 0] },
     ]);
     rawLid.dispose();
     rawTrim.dispose();
 
-    const r0a = new THREE.BoxGeometry(0.125, bh + 0.145, bd + 0.088);
-    const r0b = new THREE.BoxGeometry(bw + 0.088, bh + 0.145, 0.125);
+    const r0a = new RoundedBoxGeometry(0.125, bh + 0.145, bd + 0.088, 2, 0.035);
+    const r0b = new RoundedBoxGeometry(bw + 0.088, bh + 0.145, 0.125, 2, 0.035);
     const bowLoop = new THREE.TorusGeometry(0.11, 0.036, 8, 16);
     const bowKnot = new THREE.SphereGeometry(0.058, 10, 10);
     const l0Parts: PlainPart[] = [
@@ -360,31 +361,31 @@ export class BoardPropFactory {
     bowLoop.dispose();
     bowKnot.dispose();
 
-    const stripGeo = new THREE.BoxGeometry(0.078, bh + 0.152, bd + 0.098);
+    const stripGeo = new RoundedBoxGeometry(0.078, bh + 0.152, bd + 0.098, 2, 0.024);
     this.boxLayer1Geo = mergePlainParts([
       { geo: stripGeo, pos: [-0.26, (bh + 0.115) / 2, 0] },
       { geo: stripGeo, pos: [0.26, (bh + 0.115) / 2, 0] },
     ]);
     stripGeo.dispose();
 
-    const bellyGeo = new THREE.BoxGeometry(bw + 0.098, 0.125, bd + 0.098);
+    const bellyGeo = new RoundedBoxGeometry(bw + 0.098, 0.125, bd + 0.098, 2, 0.035);
     const sealGeo = new THREE.CylinderGeometry(0.12, 0.125, 0.034, 16);
     this.boxLayer2Geo = bakeAndMerge([
-      { geo: bellyGeo, color: 0xb09ef0, pos: [0, bh * 0.48, 0] },
-      { geo: sealGeo, color: 0xfad268, pos: [0, bh + 0.165, 0] },
+      { geo: bellyGeo, color: 0xf2c768, pos: [0, bh * 0.48, 0] },
+      { geo: sealGeo, color: 0xe9876c, pos: [0, bh + 0.165, 0] },
     ]);
     bellyGeo.dispose();
     sealGeo.dispose();
 
     // Joyful ACNH berry-strawberry & fresh spearmint ribbons
     this.ribbonPinkMat = new THREE.MeshStandardMaterial({
-      color: 0xf84e82,
+      color: 0xf2707c,
       roughness: 0.56,
       metalness: 0.0,
       envMapIntensity: 0.36,
     });
     this.ribbonMintMat = new THREE.MeshStandardMaterial({
-      color: 0x4ad4ae,
+      color: 0x5cbf9e,
       roughness: 0.56,
       metalness: 0.0,
       envMapIntensity: 0.36,
@@ -720,7 +721,7 @@ export class BoardPropFactory {
       curveSegments: 10,
     });
     baseBox.rotateX(-Math.PI / 2);
-    mintParts.push({ geo: baseBox, color: 0x5eddc4, ao: [-0.02, 0.24, 0.88, 1.0], pos: [0, 0.025, 0] });
+    mintParts.push({ geo: baseBox, color: 0x6cc2a6, ao: [-0.02, 0.24, 0.88, 1.0], pos: [0, 0.025, 0] });
 
     // Top deck inner cream panel
     const deckPanel = new THREE.BoxGeometry(0.96, 0.02, 0.68);
@@ -735,7 +736,7 @@ export class BoardPropFactory {
       bevelSegments: 2,
       curveSegments: 10,
     });
-    mintParts.push({ geo: lidOuter, color: 0x5eddc4, ao: [-0.37, 0.37, 0.90, 1.0], pos: [0, 0.64, -0.46], rot: [-0.12, 0, 0] });
+    mintParts.push({ geo: lidOuter, color: 0x6cc2a6, ao: [-0.37, 0.37, 0.90, 1.0], pos: [0, 0.64, -0.46], rot: [-0.12, 0, 0] });
 
     // Cozy milk-cream padded lining clearly visible inside the open suitcase lid (matches NB3 mockup!)
     const lidInner = new THREE.BoxGeometry(0.92, 0.62, 0.06);
@@ -869,7 +870,7 @@ export class BoardPropFactory {
       const a = (k / 6) * Math.PI * 2 + 0.25;
       propParts.push({
         geo: leafGeo,
-        color: k % 2 === 0 ? 0x4ec84e : 0x76e05c,
+        color: k % 2 === 0 ? 0x3f9a45 : 0x62b04e,
         pos: [potX, 0.245 + (k % 2) * 0.055, potZ],
         rot: [0.16, a, 0.44 + (k % 2) * 0.12],
       });
@@ -930,7 +931,7 @@ export class BoardPropFactory {
     const pegX = boardW * 0.5 + 0.075;
     const pegZ = boardD * 0.5 + 0.075;
     for (const [px, pz] of [[-pegX, -pegZ], [pegX, -pegZ], [-pegX, pegZ], [pegX, pegZ]]) {
-      propParts.push({ geo: pegGeo, color: 0x76dec0, pos: [px, 0.004, pz] });
+      propParts.push({ geo: pegGeo, color: 0xd9a26e, pos: [px, 0.004, pz] });
     }
     const miniKnobGeo = new THREE.SphereGeometry(0.028, 10, 10);
     propParts.push({ geo: miniKnobGeo, color: 0xffe49e, pos: [standX, 0.415, standZ] });

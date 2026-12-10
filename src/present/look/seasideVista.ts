@@ -177,19 +177,40 @@ function buildRichAcnhIslandCluster(
   moundGeo.scale(1.25, 0.34, 0.92);
   solidParts.push({
     geo: moundGeo,
-    color: 0x68cc48,
-    ao: [0, 0.48, 0.85, 1.0],
+    color: 0x5aa845,
+    ao: [0, 0.48, 0.80, 1.0],
     pos: [-dir * 0.55, -1.46, -0.35],
   });
   moundGeo.dispose();
 
+  // Earthy cliff band under the grass cap + a golden sand apron at the waterline, so the islet reads as
+  // a little ACNH island standing in the sea instead of a flat green disc floating on it.
+  const cliffGeo = new THREE.CylinderGeometry(1.0, 1.07, 0.26, 20, 1, true);
+  solidParts.push({
+    geo: cliffGeo,
+    color: 0xb4824f,
+    ao: [-0.13, 0.13, 0.70, 1.0],
+    pos: [-dir * 0.55, -1.58, -0.35],
+    scale: [1.80, 1.0, 1.32],
+  });
+  cliffGeo.dispose();
+  const apronGeo = new THREE.CylinderGeometry(1.0, 1.04, 0.06, 24);
+  solidParts.push({
+    geo: apronGeo,
+    color: 0xf0d08e,
+    ao: [-0.03, 0.03, 0.86, 1.0],
+    pos: [-dir * 0.55, -1.72, -0.30],
+    scale: [2.05, 1.0, 1.55],
+  });
+  apronGeo.dispose();
+
   // Cute round scalloped leafy shoreline shrubs (fresh ACNH spring green!)
   const shrubGeo = new THREE.SphereGeometry(0.28, 12, 10);
   const shrubCfgs: Array<[number, number, number, number, number]> = [
-    [-dir * 0.48, -1.16, -0.18, 1.25, 0x42be46],
-    [-dir * 0.85, -1.10, -0.10, 1.05, 0x6ee04e],
-    [-dir * 1.24, -1.14, -0.22, 1.18, 0x38b248],
-    [dir * 0.24, -1.24, -0.12, 0.82, 0x62d64c],
+    [-dir * 0.48, -1.16, -0.18, 1.25, 0x3c9a40],
+    [-dir * 0.85, -1.10, -0.10, 1.05, 0x5aad48],
+    [-dir * 1.24, -1.14, -0.22, 1.18, 0x358f3c],
+    [dir * 0.24, -1.24, -0.12, 0.82, 0x4fa745],
   ];
   for (const [sx, sy, sz, sc, col] of shrubCfgs) {
     solidParts.push({ geo: shrubGeo, color: col, ao: [-0.28, 0.28, 0.80, 1.0], pos: [sx, sy, sz], scale: [sc * 1.15, sc * 0.82, sc] });
@@ -240,7 +261,7 @@ function buildRichAcnhIslandCluster(
     const sc = 1.15 - t * 0.34;
     solidParts.push({
       geo: barkRingGeo,
-      color: i % 2 === 0 ? 0xe8ab60 : 0xd49248,
+      color: i % 2 === 0 ? 0xdcae6e : 0xb98550,
       ao: [-0.14, 0.15, 0.82, 1.0],
       pos: [tx, ty, 0.08],
       rot: [0, 0, -dir * (0.08 + t * 0.22)],
@@ -280,7 +301,7 @@ function buildRichAcnhIslandCluster(
     const ang = lowerAngles[i];
     solidParts.push({
       geo: frondBlade,
-      color: i % 2 === 0 ? 0x3eb84c : 0x4ac654,
+      color: i % 2 === 0 ? 0x2f8c3c : 0x3a9a43,
       ao: [-0.45, 0.28, 0.86, 1.0],
       pos: [crownX, crownY + 0.04, crownZ],
       rot: [0.06, ang, -0.10],
@@ -288,7 +309,7 @@ function buildRichAcnhIslandCluster(
     });
     solidParts.push({
       geo: frondSpine,
-      color: 0x9cf068,
+      color: 0x8cc85e,
       pos: [crownX, crownY + 0.055, crownZ],
       rot: [0.06, ang, -0.10],
       scale: [1.02, 1.02, 1.02],
@@ -299,7 +320,7 @@ function buildRichAcnhIslandCluster(
     const ang = upperAngles[i];
     solidParts.push({
       geo: frondBlade,
-      color: i % 2 === 0 ? 0x62da4e : 0x74e65c,
+      color: i % 2 === 0 ? 0x4fae47 : 0x60bb4e,
       ao: [-0.45, 0.28, 0.90, 1.0],
       pos: [crownX, crownY + 0.13, crownZ],
       rot: [0.05, ang, 0.18],
@@ -307,7 +328,7 @@ function buildRichAcnhIslandCluster(
     });
     solidParts.push({
       geo: frondSpine,
-      color: 0xb6f87c,
+      color: 0x9ed46a,
       pos: [crownX, crownY + 0.145, crownZ],
       rot: [0.05, ang, 0.18],
       scale: [0.85, 0.92, 0.90],
@@ -315,7 +336,7 @@ function buildRichAcnhIslandCluster(
   }
   // Cute tiny upright center sprout curl at apex of palm crown
   const sproutGeo = new THREE.ConeGeometry(0.055, 0.28, 7);
-  solidParts.push({ geo: sproutGeo, color: 0x9ce26c, pos: [crownX, crownY + 0.24, crownZ], rot: [0.1, 0, -dir * 0.14] });
+  solidParts.push({ geo: sproutGeo, color: 0x84c25a, pos: [crownX, crownY + 0.24, crownZ], rot: [0.1, 0, -dir * 0.14] });
   frondBlade.dispose();
   frondSpine.dispose();
   sproutGeo.dispose();
@@ -395,9 +416,9 @@ function buildRichAcnhIslandCluster(
       const yNorm = THREE.MathUtils.clamp((posAttr.getY(i) + 0.35) / 1.38, 0, 1);
       // Joyful ACNH spring apple-lime crown top -> vivid fresh emerald underside!
       tmpCol.setRGB(
-        THREE.MathUtils.lerp(0.24, 0.54, yNorm),
-        THREE.MathUtils.lerp(0.68, 0.95, yNorm),
-        THREE.MathUtils.lerp(0.30, 0.34, yNorm),
+        THREE.MathUtils.lerp(0.10, 0.36, yNorm),
+        THREE.MathUtils.lerp(0.30, 0.68, yNorm),
+        THREE.MathUtils.lerp(0.08, 0.16, yNorm),
       );
       cols[i * 3] = tmpCol.r;
       cols[i * 3 + 1] = tmpCol.g;
@@ -481,7 +502,7 @@ export class MiamiSeasideVista {
     this.sunKey = new THREE.DirectionalLight(0xfffaf0, 1.18);
     this.sunKey.position.set(-3.5, 6.5, 8.0);
     this.scene.add(this.sunKey);
-    this.skyFill = new THREE.DirectionalLight(0xf6fbff, 0.58);
+    this.skyFill = new THREE.DirectionalLight(0xf6fbff, 0.30);
     this.skyFill.position.set(4.5, 3.0, 6.0);
     this.scene.add(this.skyFill);
 
@@ -559,16 +580,20 @@ export class MiamiSeasideVista {
           );
         }
 
-        // Cute puffy flat-bottomed Animal Crossing storybook cloud cluster!
-        float puffCloud(vec2 p, vec2 c, float s) {
+        // ACNH-style cloud: wide, flat-bottomed, soft-edged puff. Returns coverage; 'shade' gets 0 at the
+        // flat underside and 1 at the sunlit crown so each cloud carries its own grey-blue belly.
+        float puffCloud(vec2 p, vec2 c, float s, out float shade) {
           vec2 q = (p - c) / s;
-          float d1 = length((q - vec2(0.0, 0.03)) * vec2(0.75, 1.25));
-          float d2 = length((q - vec2(-0.56, -0.05)) * vec2(0.86, 1.35));
-          float d3 = length((q - vec2(0.58, -0.04)) * vec2(0.84, 1.30));
-          float d4 = length((q - vec2(0.18, 0.16)) * vec2(0.98, 1.20));
-          float d = min(min(d1, d2), min(d3, d4));
-          float flatBottom = smoothstep(-0.24, -0.10, q.y);
-          return (1.0 - smoothstep(0.42, 0.54, d)) * flatBottom;
+          q.x *= 0.72;
+          float d1 = length((q - vec2(0.0, 0.05)) * vec2(0.78, 1.30));
+          float d2 = length((q - vec2(-0.52, -0.04)) * vec2(0.90, 1.45));
+          float d3 = length((q - vec2(0.55, -0.05)) * vec2(0.88, 1.40));
+          float d4 = length((q - vec2(0.20, 0.17)) * vec2(1.00, 1.25));
+          float d5 = length((q - vec2(-0.25, 0.12)) * vec2(1.05, 1.35));
+          float d = min(min(min(d1, d2), min(d3, d4)), d5);
+          float flatBottom = smoothstep(-0.26, -0.12, q.y);
+          shade = smoothstep(-0.18, 0.30, q.y);
+          return (1.0 - smoothstep(0.36, 0.56, d)) * flatBottom;
         }
 
         void main() {
@@ -628,53 +653,60 @@ export class MiamiSeasideVista {
             sky = mix(sky, vec3(1.0, 0.97, 0.78), crescent * uMoonStrength * 0.96);
           }
 
-          // ── FLUFFY STORYBOOK CLOUDS (expand warmly during Rainy Mint!) ──
+          // ── SOFT FLAT-BOTTOMED CLOUDS (white crowns, grey-blue bellies, edges melt into the sky) ──
           float drift = mod(uTime * (0.008 + uRainStrength * 0.008), 2.2);
+          float cScale = mix(0.92, 1.30, clamp((uCloudCover - 0.75) / 0.75, 0.0, 1.0));
           float cl = 0.0;
-          float cScale = mix(0.88, 1.24, clamp((uCloudCover - 0.75) / 0.75, 0.0, 1.0));
-          cl = max(cl, puffCloud(p, vec2(mod(-0.36 + drift, 2.2) - 1.1, 0.26), 0.18 * cScale));
-          cl = max(cl, puffCloud(p, vec2(mod(0.30 + drift * 0.72, 2.2) - 1.1, 0.23), 0.22 * cScale));
-          cl = max(cl, puffCloud(p, vec2(mod(0.86 + drift * 0.55, 2.2) - 1.1, 0.15), 0.17 * cScale));
-          cl = max(cl, puffCloud(p, vec2(mod(-0.88 + drift * 0.60, 2.2) - 1.1, 0.14), 0.16 * cScale));
+          float cShade = 1.0;
+          float sh;
+          float c1 = puffCloud(p, vec2(mod(-0.36 + drift, 2.2) - 1.1, 0.27), 0.19 * cScale, sh); if (c1 > cl) { cl = c1; cShade = sh; }
+          float c2 = puffCloud(p, vec2(mod(0.30 + drift * 0.72, 2.2) - 1.1, 0.22), 0.23 * cScale, sh); if (c2 > cl) { cl = c2; cShade = sh; }
+          float c3 = puffCloud(p, vec2(mod(0.86 + drift * 0.55, 2.2) - 1.1, 0.14), 0.15 * cScale, sh); if (c3 > cl) { cl = c3; cShade = sh; }
+          float c4 = puffCloud(p, vec2(mod(-0.88 + drift * 0.60, 2.2) - 1.1, 0.12), 0.14 * cScale, sh); if (c4 > cl) { cl = c4; cShade = sh; }
+          float c5 = puffCloud(p, vec2(mod(0.05 + drift * 0.40, 2.2) - 1.1, 0.075), 0.09 * cScale, sh); if (c5 > cl) { cl = c5; cShade = sh; }
           if (uRainStrength > 0.05) {
-            cl = max(cl, puffCloud(p, vec2(mod(0.02 + drift * 0.65, 2.2) - 1.1, 0.30), 0.24) * uRainStrength);
+            float c6 = puffCloud(p, vec2(mod(0.02 + drift * 0.65, 2.2) - 1.1, 0.31), 0.26, sh) * uRainStrength;
+            if (c6 > cl) { cl = c6; cShade = sh; }
           }
-          vec3 cloudCol = mix(uCloudShade, uCloudTop, smoothstep(0.06, 0.30, p.y));
-          sky = mix(sky, cloudCol, cl * mix(0.88, 0.94, uRainStrength));
+          vec3 cloudCol = mix(uCloudShade, uCloudTop, cShade);
+          // Clouds near the horizon sink into the haze
+          float cloudFade = smoothstep(0.0, 0.10, p.y);
+          sky = mix(sky, cloudCol, cl * cloudFade * mix(0.92, 0.96, uRainStrength));
 
           vec3 col = sky;
 
-          // ── DYNAMIC ISLAND SEA, SUN/MOON SHIMMER, RAIN RIPPLES & SANDY COVES ──
+          // ── SEA: deep teal at the horizon → turquoise → glassy shallows over sand, white surf, wet sand ──
           if (uv.y < horizonY) {
             float depth = clamp((horizonY - uv.y) / horizonY, 0.0, 1.0);
             float perspZ = 1.0 / (0.06 + depth * 0.85);
             float perspX = (uv.x - 0.5) * (1.25 + perspZ * 0.18);
 
-            vec3 sea = mix(uSeaFar, uSeaMid, smoothstep(0.0, 0.46, depth));
-            sea = mix(sea, uSeaNear, smoothstep(0.42, 0.78, depth));
+            vec3 sea = mix(uSeaFar, uSeaMid, smoothstep(0.0, 0.40, depth));
+            sea = mix(sea, uSeaNear, smoothstep(0.38, 0.66, depth));
 
-            float w1 = noise(vec2(perspX * 4.4 + uTime * 0.12, perspZ * 2.2 - uTime * 0.58));
-            float w2 = noise(vec2(perspX * 10.5 - uTime * 0.16, perspZ * 4.6 - uTime * 0.95));
-            float sparkle = smoothstep(0.66, 0.84, w1 * 0.6 + w2 * 0.4) * (1.0 - depth * 0.45);
-            sea = mix(sea, uFoamColor, sparkle * (0.36 - uRainStrength * 0.18));
+            // Large slow tonal swells (keeps the body of water calm and smooth, no white speckle)
+            float swell = noise(vec2(perspX * 2.2 + uTime * 0.05, perspZ * 1.1 - uTime * 0.22));
+            sea *= 0.97 + 0.07 * swell;
 
-            // Soft sunset peach or moonlit cream reflection path dancing on the waves!
+            // Sparse thin wavy highlight lines (ACNH's long white glints), thinner toward the horizon
+            float lineField = sin(perspZ * 5.5 - uTime * 0.9 + noise(vec2(perspX * 3.0, perspZ * 0.8 + uTime * 0.1)) * 4.0);
+            float lineMask = noise(vec2(perspX * 1.6 - uTime * 0.04, perspZ * 0.7));
+            float glintLine = smoothstep(0.965, 0.995, lineField) * smoothstep(0.55, 0.75, lineMask) * (0.25 + depth * 0.75);
+            sea = mix(sea, uFoamColor, glintLine * (0.55 - uRainStrength * 0.30));
+
+            // Sun / moon reflection path: long soft vertical streaks
             float reflectStrength = max(uSunStrength * 0.65, uMoonStrength * 0.58);
             if (reflectStrength > 0.05) {
               float rx = mix(uSunPos.x, -0.22, uMoonStrength);
               float pathX = 0.5 + rx / max(1.0, uAspect * 0.56);
-              float spread = 0.055 + depth * 0.16;
+              float spread = 0.05 + depth * 0.14;
               float band = exp(-pow(abs(uv.x - pathX) / spread, 1.7));
-              float glint = smoothstep(0.46, 0.78, w1 * 0.55 + w2 * 0.45) * band;
+              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 60.0, perspZ * 3.0 - uTime * 0.8)));
               vec3 refCol = mix(uSunColor, vec3(0.95, 0.96, 0.85), uMoonStrength);
-              sea += refCol * (band * 0.14 + glint * 0.36) * reflectStrength * (1.0 - depth * 0.35);
+              sea += refCol * (band * 0.10 + band * streak * 0.32) * reflectStrength * (1.0 - depth * 0.35);
             }
 
-            // Cute soft white horizontal wave streaks across the sea
-            float waveLine = smoothstep(0.80, 0.92, sin(perspZ * 4.2 - uTime * 1.3 + w1 * 3.0)) * (1.0 - depth) * 0.24;
-            sea = mix(sea, uFoamColor, waveLine);
-
-            // Animated circular raindrop ripples across the water during Rainy Mint!
+            // Animated circular raindrop ripples during rain
             if (uRainStrength > 0.05) {
               vec2 rUv = vec2(uv.x * 16.0, depth * 10.0);
               vec2 rId = floor(rUv);
@@ -682,33 +714,38 @@ export class MiamiSeasideVista {
               float rPh = fract(uTime * 1.15 + hash(rId) * 6.28);
               float rDist = abs(length(rF * vec2(1.0, 2.2)) - rPh * 0.42);
               float ripple = smoothstep(0.05, 0.008, rDist) * (1.0 - rPh) * (1.0 - depth * 0.4);
-              sea = mix(sea, uFoamColor, ripple * 0.48 * uRainStrength);
+              sea = mix(sea, uFoamColor, ripple * 0.40 * uRainStrength);
             }
 
-            // Curved sandy beach shoreline + crisp white foamy surf ribbon
-            float foamWave = sin(uv.x * 11.0 + uTime * 0.85) * 0.018 + (w1 - 0.5) * 0.020;
-            float shoreLine = 0.72 + foamWave;
-            float foam1 = smoothstep(shoreLine - 0.042, shoreLine, depth) * (1.0 - smoothstep(shoreLine, shoreLine + 0.036, depth));
-            float foam2 = smoothstep(shoreLine - 0.13, shoreLine - 0.10, depth) * (1.0 - smoothstep(shoreLine - 0.10, shoreLine - 0.075, depth)) * 0.48;
-            sea = mix(sea, uFoamColor, clamp(foam1 * 0.92 + foam2, 0.0, 1.0));
+            // Shoreline: glassy shallow band → thick white surf with a soft trailing edge → wet sand → dry sand
+            float wob = sin(uv.x * 9.0 + uTime * 0.7) * 0.014 + sin(uv.x * 23.0 - uTime * 1.1) * 0.006;
+            float surge = sin(uTime * 0.55) * 0.012;
+            float shoreLine = 0.73 + wob + surge;
+            vec3 shallow = mix(uSeaNear, uSandColor, 0.35) * 1.06;
+            sea = mix(sea, shallow, smoothstep(shoreLine - 0.10, shoreLine - 0.01, depth));
+            float foamCore = smoothstep(shoreLine - 0.030, shoreLine - 0.012, depth) * (1.0 - smoothstep(shoreLine + 0.010, shoreLine + 0.022, depth));
+            float foamTrail = smoothstep(shoreLine - 0.085, shoreLine - 0.030, depth) * 0.35;
+            float foam2 = smoothstep(shoreLine - 0.150, shoreLine - 0.135, depth) * (1.0 - smoothstep(shoreLine - 0.125, shoreLine - 0.108, depth)) * 0.55;
+            sea = mix(sea, uFoamColor, clamp(foamCore + foamTrail + foam2, 0.0, 1.0));
 
-            float sandMask = smoothstep(shoreLine, shoreLine + 0.048, depth);
-            vec3 sandCol = mix(uSandColor * 0.94, uSandColor * 1.04, w2 * 0.6 + depth * 0.4);
+            float sandMask = smoothstep(shoreLine + 0.006, shoreLine + 0.022, depth);
+            float wet = 1.0 - smoothstep(shoreLine + 0.02, shoreLine + 0.09, depth);
+            vec3 sandCol = uSandColor * mix(1.0, 0.80, wet) * (0.97 + 0.05 * swell);
             col = mix(sea, sandCol, sandMask);
 
-            // Twin gentle sandy island coves under left & right palm/peach clusters
+            // Twin sandy coves under the left & right tree islands
             float coveL = smoothstep(0.33, 0.07, uv.x + depth * 0.42) * smoothstep(0.26, 0.03, depth);
             float coveR = smoothstep(0.67, 0.93, uv.x - depth * 0.42) * smoothstep(0.26, 0.03, depth);
             float cove = clamp(coveL + coveR, 0.0, 1.0);
             float grassCap = smoothstep(0.15, 0.02, depth) * cove;
-            vec3 grassCol = mix(vec3(0.24, 0.64, 0.20), vec3(0.12, 0.36, 0.24), uMoonStrength * 0.65);
-            vec3 penCol = mix(uSandColor, grassCol, grassCap * 0.76);
+            vec3 grassCol = mix(vec3(0.13, 0.36, 0.08), vec3(0.05, 0.16, 0.12), uMoonStrength * 0.65);
+            vec3 penCol = mix(uSandColor, grassCol, grassCap * 0.80);
             col = mix(col, penCol, smoothstep(0.28, 0.65, cove));
           }
 
-          // Horizon mist blend
-          float haze = exp(-abs(uv.y - horizonY) * 24.0);
-          col = mix(col, uSkyLow, haze * 0.34);
+          // Horizon haze: a soft bright band where sea meets sky
+          float haze = exp(-abs(uv.y - horizonY) * 18.0);
+          col = mix(col, uSkyLow, haze * 0.28);
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -852,7 +889,7 @@ export class MiamiSeasideVista {
     this.hemiLight.intensity = w.vistaHemiInt;
     this.sunKey.color.copy(w.vistaSunColor);
     this.sunKey.intensity = w.vistaSunInt;
-    this.sunKey.position.set(w.keyPos.x * 0.75, Math.max(3.5, w.keyPos.y * 0.7), 8.0);
+    this.sunKey.position.set(w.keyPos.x * 1.1, Math.max(3.5, w.keyPos.y * 0.8), 6.0);
 
     this.curRain = w.rainStrength;
     this.curPetal = w.petalStrength;
@@ -920,10 +957,11 @@ export class MiamiSeasideVista {
     const tabGeo = new THREE.CylinderGeometry(stripeW * 0.495, stripeW * 0.495, 0.12, 16);
     tabGeo.rotateX(Math.PI * 0.5);
 
-    const mintCol = 0x68dbb9;
-    const creamCol = 0xfffdf5;
-    const mintRim = 0x4cc4a2;
-    const creamRim = 0xf0e4cc;
+    // Coral & cream cafe stripes: one warm accent at the top instead of yet more mint
+    const mintCol = 0xf29a80;
+    const creamCol = 0xfdf6e8;
+    const mintRim = 0xdc7c66;
+    const creamRim = 0xe8d8bc;
 
     for (let i = 0; i < count; i++) {
       const x = startX + i * stripeW;

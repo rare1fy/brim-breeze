@@ -473,7 +473,7 @@ export class SkuModelFactory {
     this.g('pudding_matte', () =>
       bakeAndMerge([
         { geo: this.geos.get('pudding_saucer')!, color: 0xfffdf6, ao: [0, 0.038, 0.88, 1.0] },
-        { geo: this.geos.get('pudding_custard')!, color: 0xffd23a, ao: [0.018, 0.218, 0.86, 1.0] },
+        { geo: this.geos.get('pudding_custard')!, color: 0xf7c35e, ao: [0.018, 0.218, 0.86, 1.0] },
         { geo: this.geos.get('cake_rosette')!, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.220, 0], scale: [0.78, 0.72, 0.78] },
         { geo: this.geos.get('blossom_petal')!, color: 0x46c648, pos: [-0.042, 0.255, 0.016], rot: [0.2, 0.4, 0.35], scale: [1.4, 0.42, 0.85] },
       ]),

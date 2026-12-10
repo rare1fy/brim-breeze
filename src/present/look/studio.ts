@@ -34,12 +34,12 @@ export function buildStudioLighting(
   pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x9ee0f6);
+  envScene.background = new THREE.Color(0x7fa8c8);
 
   // Soft overhead daylight cloud canopy (gives smooth gentle matte/ceramic highlight, zero greasy glare!)
   const cloudDome = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 14),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.42, 1.44, 1.46) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.78, 1.02) }),
   );
   cloudDome.position.set(0, 9.8, 0.5);
   cloudDome.lookAt(0, 0, 0);
@@ -48,7 +48,7 @@ export function buildStudioLighting(
   // Breezy mint-turquoise seaside bounce behind counter
   const seaBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(18, 7.5),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.76, 1.24, 1.22) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.30, 0.42, 0.48) }),
   );
   seaBounce.position.set(0, 2.2, -10.5);
   seaBounce.lookAt(0, 0, 0);
@@ -57,7 +57,7 @@ export function buildStudioLighting(
   // Gentle warm sunlight card (left-upper sky)
   const sunCard = new THREE.Mesh(
     new THREE.CircleGeometry(2.6, 24),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.66, 1.48) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.75, 1.45) }),
   );
   sunCard.position.set(-5.8, 7.2, 2.5);
   sunCard.lookAt(0, 0, 0);
@@ -66,7 +66,7 @@ export function buildStudioLighting(
   // Soft warm cream-sand floor & front card so wood & ceramics look airy and inviting
   const frontCard = new THREE.Mesh(
     new THREE.PlaneGeometry(14, 7.0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.15, 1.08) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.46, 0.42, 0.36) }),
   );
   frontCard.position.set(0, 3.6, 10.6);
   frontCard.lookAt(0, 0, 0);
@@ -74,7 +74,7 @@ export function buildStudioLighting(
 
   const sandFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(20, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.88, 0.76) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.52, 0.38, 0.22) }),
   );
   sandFloor.position.set(0, -6.5, 0);
   sandFloor.lookAt(0, 0, 0);

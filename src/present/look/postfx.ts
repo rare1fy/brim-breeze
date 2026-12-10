@@ -19,6 +19,69 @@ class DualBarScenePass extends Pass {
   clearColor = new THREE.Color(0xbfeaf7);
   lastCalls = 0;
   lastTris = 0;
+  /** Backdrop softness in blur-target pixels (light ACNH-style distance softening so the sea sits behind the counter). */
+  vistaBlur = 0.32;
+  /** Resolution scale of the blurred backdrop target (1 = full res; lower adds extra softness). */
+  vistaScale = 1.0;
+
+  // Ping-pong targets + fullscreen quads for the vista blur & composite (A is multisampled: palm fronds stay clean)
+  private readonly vistaRtA = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
+  private readonly vistaRtB = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType });
+  private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly quadScene = new THREE.Scene();
+  private readonly blurMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tSrc: { value: null as THREE.Texture | null },
+      uStep: { value: new THREE.Vector2() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc;
+      uniform vec2 uStep;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tSrc, vUv) * 0.2270270270;
+        c += texture2D(tSrc, vUv + uStep * 1.3846153846) * 0.3162162162;
+        c += texture2D(tSrc, vUv - uStep * 1.3846153846) * 0.3162162162;
+        c += texture2D(tSrc, vUv + uStep * 3.2307692308) * 0.0702702703;
+        c += texture2D(tSrc, vUv - uStep * 3.2307692308) * 0.0702702703;
+        gl_FragColor = c;
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  /** Aerial perspective: the backdrop is lifted a touch toward the horizon sky colour so its darks sit well
+   *  above the foreground's (depth from value, not from heavy blur). */
+  readonly hazeColor = new THREE.Color(0xb6defa);
+  hazeAmount = 0.12;
+  private readonly copyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tSrc: { value: null as THREE.Texture | null },
+      uHaze: { value: new THREE.Color() },
+      uHazeAmt: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tSrc;
+      uniform vec3 uHaze;
+      uniform float uHazeAmt;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tSrc, vUv);
+        gl_FragColor = vec4(mix(c.rgb, uHaze, uHazeAmt), 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  private readonly quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), this.blurMat);
 
   constructor(
     getVistaScene: () => { scene: THREE.Scene; camera: THREE.Camera; frac: number },
@@ -30,6 +93,42 @@ class DualBarScenePass extends Pass {
     this.mainScene = mainScene;
     this.mainCamera = mainCamera;
     this.needsSwap = false;
+    this.quad.frustumCulled = false;
+    this.quadScene.add(this.quad);
+    this.quadCam.position.z = 0.5;
+  }
+
+  /** Renders the vista at vistaScale resolution, blurs it (two separable passes), leaves the result in vistaRtA. */
+  private renderBlurredVista(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    w: number,
+    h: number,
+  ): { calls: number; tris: number } {
+    const hw = Math.max(2, Math.round(w * this.vistaScale));
+    const hh = Math.max(2, Math.round(h * this.vistaScale));
+    if (this.vistaRtA.width !== hw || this.vistaRtA.height !== hh) {
+      this.vistaRtA.setSize(hw, hh);
+      this.vistaRtB.setSize(hw, hh);
+    }
+    renderer.setRenderTarget(this.vistaRtA);
+    renderer.setClearColor(this.clearColor, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+    const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+
+    this.quad.material = this.blurMat;
+    const u = this.blurMat.uniforms;
+    u.tSrc.value = this.vistaRtA.texture;
+    (u.uStep.value as THREE.Vector2).set(this.vistaBlur / hw, 0);
+    renderer.setRenderTarget(this.vistaRtB);
+    renderer.render(this.quadScene, this.quadCam);
+    u.tSrc.value = this.vistaRtB.texture;
+    (u.uStep.value as THREE.Vector2).set(0, this.vistaBlur / hh);
+    renderer.setRenderTarget(this.vistaRtA);
+    renderer.render(this.quadScene, this.quadCam);
+    return stats;
   }
 
   override render(
@@ -58,11 +157,22 @@ class DualBarScenePass extends Pass {
     // 1. Render sunset ocean, wooden awning, fairy string lights & lush 3D palms into top band
     const v = this.getVistaScene();
     const vistaPxH = Math.min(rtH, Math.max(48, Math.ceil(rtH * v.frac) + Math.ceil(26 * dpr)));
+    let vCalls = 0;
+    let vTris = 0;
     if (target) {
+      // Backdrop goes through a soft half-res blur first, then is composited into the band
+      const vs = this.renderBlurredVista(renderer, v.scene, v.camera, rtW, vistaPxH);
+      vCalls = vs.calls;
+      vTris = vs.tris;
       target.viewport.set(0, rtH - vistaPxH, rtW, vistaPxH);
       target.scissor.set(0, rtH - vistaPxH, rtW, vistaPxH);
       target.scissorTest = true;
       renderer.setRenderTarget(target);
+      this.copyMat.uniforms.tSrc.value = this.vistaRtA.texture;
+      (this.copyMat.uniforms.uHaze.value as THREE.Color).copy(this.hazeColor);
+      this.copyMat.uniforms.uHazeAmt.value = this.hazeAmount;
+      this.quad.material = this.copyMat;
+      renderer.render(this.quadScene, this.quadCam);
     } else {
       const cssW = rtW / dpr;
       const cssH = rtH / dpr;
@@ -70,10 +180,10 @@ class DualBarScenePass extends Pass {
       renderer.setViewport(0, cssH - vistaCssH, cssW, vistaCssH);
       renderer.setScissor(0, cssH - vistaCssH, cssW, vistaCssH);
       renderer.setScissorTest(true);
+      renderer.render(v.scene, v.camera);
+      vCalls = renderer.info.render.calls;
+      vTris = renderer.info.render.triangles;
     }
-    renderer.render(v.scene, v.camera);
-    const vCalls = renderer.info.render.calls;
-    const vTris = renderer.info.render.triangles;
 
     // 2. Render full-viewport 3D Miami Beach Bar, Back-Bar Props & Puzzle Board over the vista
     if (target) {
@@ -118,21 +228,21 @@ const SunsetGradeShader = {
     uniform vec3 uLowTint;
     varying vec2 vUv;
 
-    // Clean Daylight Soft-Shoulder Tone Mapper (Nintendo Animal Crossing style!):
-    // - ZERO black-toe subtraction (never muddies shadows, wood, or white walls!)
-    // - Preserves clean crisp 3D depth in midtones (0.0..0.68) with zero chroma distortion
-    // - Smooth exponential shoulder rolloff above 0.68 so milk-white porcelain & cream stay luminous, NEVER clipped dead-white!
-    vec3 cleanDaylightToneMap(vec3 color) {
+    // Khronos PBR Neutral tone mapper: albedo colours come through true under ~1.0 light, a small toe keeps
+    // real darks in the shadows, and a shoulder above 0.76 rolls highlights off without clipping.
+    vec3 neutralToneMap(vec3 color) {
+      const float startCompression = 0.8 - 0.04;
+      const float desaturation = 0.15;
+      float x = min(color.r, min(color.g, color.b));
+      float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+      color -= offset;
       float peak = max(color.r, max(color.g, color.b));
-      if (peak <= 0.0001) return vec3(0.0);
-      const float knee = 0.66;
-      if (peak <= knee) return color;
-      float headroom = 1.0 - knee;
-      float compressed = knee + headroom * (1.0 - exp(-(peak - knee) / headroom));
-      vec3 mapped = color * (compressed / peak);
-      // Gentle natural highlight roll-off toward clean sunlit cream-white (prevents neon clipping)
-      float blendW = smoothstep(knee, 2.4, peak) * 0.16;
-      return mix(mapped, vec3(compressed), blendW);
+      if (peak < startCompression) return color;
+      const float d = 1.0 - startCompression;
+      float newPeak = 1.0 - d * d / (peak + d - startCompression);
+      color *= newPeak / peak;
+      float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+      return mix(color, vec3(newPeak), g);
     }
 
     vec3 linearToSrgb(vec3 c) {
@@ -149,22 +259,21 @@ const SunsetGradeShader = {
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col *= mix(uLowTint, uHighTint, smoothstep(0.06, 0.72, lum));
 
-      // Selective Nintendo ACNH Vibrance: lifts cheerful pastels & jewel colors into lively candy clarity
-      // while gently protecting already-vivid colors & neutral whites/wood from garish neon clipping!
+      // Plain saturation only: colour is set in the albedos, not pumped in post (a vibrance boost here
+      // tinted every near-white and pastel toward candy).
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float maxC = max(col.r, max(col.g, col.b));
-      float minC = min(col.r, min(col.g, col.b));
-      float chroma = clamp((maxC - minC) / max(maxC, 0.001), 0.0, 1.0);
-      float vibBoost = 1.0 + 0.18 * (1.0 - chroma) * smoothstep(0.08, 0.35, chroma);
-      col = mix(vec3(l2), col, uSaturation * vibBoost);
+      // Keep chroma in the shade: darks get a little extra saturation so shadows read as deeper colour,
+      // not grey (greyed-out shadows are what made the models look dirty).
+      float shadeSat = 1.0 + 0.22 * (1.0 - smoothstep(0.04, 0.40, l2));
+      col = mix(vec3(l2), col, uSaturation * shadeSat);
 
-      col = cleanDaylightToneMap(max(col, vec3(0.0)));
+      col = neutralToneMap(max(col, vec3(0.0)));
 
-      // Crisp joyful sunlit clarity (gives glossy fruits & shadows crisp Nintendo snap without muddiness!)
+      // Gentle midtone S-curve for a little extra snap between lit and shaded faces.
       vec3 srgb = linearToSrgb(col);
       float y = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
       float yCurve = y + 0.024 * sin(y * 6.2831853 - 3.1415926);
-      float yScale = y > 0.001 ? clamp(yCurve / y, 0.90, 1.10) : 1.0;
+      float yScale = y > 0.001 ? clamp(yCurve / y, 0.86, 1.10) : 1.0;
       srgb = clamp(srgb * yScale, 0.0, 1.0);
 
       vec2 dc = (vUv - vec2(0.5, 0.48)) * vec2(1.12, 1.04);
@@ -227,6 +336,7 @@ export class MiamiPostPipeline {
     u.uSaturation.value = w.saturation;
     (u.uHighTint.value as THREE.Vector3).copy(w.highTint);
     (u.uLowTint.value as THREE.Vector3).copy(w.lowTint);
+    this.scenePass.hazeColor.copy(w.skyLow);
   }
 
   resize(width: number, height: number, dpr: number): void {

@@ -6,6 +6,39 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeCanvas } from '../../platform/index';
 
+/**
+ * Soft-clay diffuse for every Standard/Physical material (after Valve's illustrative shading: wrap the
+ * lit side and warm the terminator). Halftones open up into a broad lit area, the falloff stays pinned at
+ * N·L = 0 so it lines up with the shadow map, and the narrow band next to the terminator goes slightly
+ * warm (the red-orange edge of skin / clay) instead of sliding into grey.
+ */
+let softClayInstalled = false;
+function installSoftClayDiffuse(): void {
+  if (softClayInstalled) return;
+  softClayInstalled = true;
+  const key = 'vec3 irradiance = dotNL * directLight.color;';
+  const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
+  if (!chunk.includes(key)) return;
+  THREE.ShaderChunk.lights_physical_pars_fragment = chunk.replace(
+    key,
+    /* glsl */ `float softNL = mix( dotNL, 1.0 - ( 1.0 - dotNL ) * ( 1.0 - dotNL ), 0.55 );
+	float termBand = smoothstep( 0.0, 0.16, dotNL ) * ( 1.0 - smoothstep( 0.16, 0.5, dotNL ) );
+	vec3 irradiance = softNL * directLight.color * mix( vec3( 1.0 ), vec3( 1.16, 0.99, 0.88 ), termBand );`,
+  );
+}
+
+/** Ambient-occlusion darkening that keeps chroma: scale down, then push saturation back up a little,
+ *  so occluded colour goes deeper instead of greyer ("never mix black into the local colour"). */
+function occludeColor(r: number, g: number, b: number, ao: number, out: [number, number, number]): void {
+  const soft = 1 - (1 - ao) * 0.55;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const satBoost = 1 + (1 - soft) * 1.6;
+  out[0] = Math.max(0, (lum + (r - lum) * satBoost) * soft);
+  out[1] = Math.max(0, (lum + (g - lum) * satBoost) * soft);
+  out[2] = Math.max(0, (lum + (b - lum) * satBoost) * soft);
+}
+const occTmp: [number, number, number] = [0, 0, 0];
+
 export interface BakePart {
   geo: THREE.BufferGeometry;
   /** sRGB hex color baked as linear vertex color (matches MeshStandardMaterial color 1:1). */
@@ -66,9 +99,10 @@ export function bakeAndMerge(parts: BakePart[]): THREE.BufferGeometry {
         const y = posAttr.getY(i);
         const t = Math.max(0, Math.min(1, (y - yMin) / span));
         const ao = botMul + (topMul - botMul) * (t * (2 - t));
-        colors[i * 3] = tmpCol.r * ao;
-        colors[i * 3 + 1] = tmpCol.g * ao;
-        colors[i * 3 + 2] = tmpCol.b * ao;
+        occludeColor(tmpCol.r, tmpCol.g, tmpCol.b, ao, occTmp);
+        colors[i * 3] = occTmp[0];
+        colors[i * 3 + 1] = occTmp[1];
+        colors[i * 3 + 2] = occTmp[2];
       }
     } else {
       for (let i = 0; i < count; i++) {
@@ -134,7 +168,7 @@ export function applyVerticalAo(
   for (let i = 0; i < count; i++) {
     const y = pos.getY(i);
     const t = Math.max(0, Math.min(1, (y - yMin) / span));
-    const ao = bottomMul + (topMul - bottomMul) * (t * (2 - t));
+    const ao = 1 - (1 - (bottomMul + (topMul - bottomMul) * (t * (2 - t)))) * 0.55;
     colors[i * 3] = ao;
     colors[i * 3 + 1] = ao;
     colors[i * 3 + 2] = ao;
@@ -189,18 +223,55 @@ function heightCanvasToNormalTexture(heightCanvas: HTMLCanvasElement, strength =
   return tex;
 }
 
-/** 1024×1024 Animal Crossing Soft Matte Cream & Pastel-Mint Mosaic Ceramic Tile PBR Trio (Zero Greasy Gloss!). */
-export function createMiamiTileTextures(): {
+/** Deterministic LCG so every canvas texture is identical run to run. */
+function seededRandom(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Soft wavy grain streak across a plank (low contrast, broad: stylised timber, not laminate pinstripes). */
+function strokeGrain(
+  ctx: CanvasRenderingContext2D,
+  vertical: boolean,
+  along: number,
+  across: number,
+  amp: number,
+  freq: number,
+  phase: number,
+  width: number,
+  style: string,
+): void {
+  ctx.strokeStyle = style;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let t = 0; t <= along; t += 12) {
+    const off = across + Math.sin((t / along) * Math.PI * 2 * freq + phase) * amp;
+    if (t === 0) {
+      if (vertical) ctx.moveTo(off, t);
+      else ctx.moveTo(t, off);
+    } else if (vertical) ctx.lineTo(off, t);
+    else ctx.lineTo(t, off);
+  }
+  ctx.stroke();
+}
+
+/**
+ * 512×512 warm honey-wood deck planks for the counter top (one texture tile = 2.4 world units, 5 planks).
+ * Mid-value on purpose: the pale maple puzzle board has to read clearly lighter than the counter it sits on.
+ */
+export function createCounterPlankTextures(): {
   map: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
-  const size = 1024;
-  const cols = 8;
-  const rows = 8;
-  const tw = size / cols;
-  const th = size / rows;
-  const grout = 9;
+  const size = 512;
+  const planks = 5;
+  const ph = size / planks;
+  const gap = 5;
 
   const cMap = makeCanvas(size, size);
   const ctxM = cMap.getContext('2d')!;
@@ -209,75 +280,63 @@ export function createMiamiTileTextures(): {
   const cRough = makeCanvas(size, size);
   const ctxR = cRough.getContext('2d')!;
 
-  // Clean warm cream-sand tile grout (airy hygienic coastal patisserie tile, zero dirty gray!)
-  ctxM.fillStyle = '#e0d8cb';
+  ctxM.fillStyle = '#8a5a3c';
   ctxM.fillRect(0, 0, size, size);
-  ctxH.fillStyle = '#202020';
+  ctxH.fillStyle = '#101010';
   ctxH.fillRect(0, 0, size, size);
-  ctxR.fillStyle = '#ececec';
+  ctxR.fillStyle = '#c8c8c8';
   ctxR.fillRect(0, 0, size, size);
 
-  let s = 48271;
-  const rnd = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rnd = seededRandom(48271);
+  for (let p = 0; p < planks; p++) {
+    const y = p * ph + gap * 0.5;
+    const h = ph - gap;
+    // One butt joint per plank, staggered, so the deck reads as boards rather than stripes.
+    const joint = Math.floor((0.18 + ((p * 0.37) % 1) * 0.64) * size);
+    for (const [x0, x1] of [
+      [0, joint - gap * 0.5],
+      [joint + gap * 0.5, size],
+    ] as Array<[number, number]>) {
+      const hue = 25 + (rnd() - 0.5) * 4;
+      const light = 67 + (rnd() - 0.5) * 6;
+      // Environment stays mid-chroma (~40%) so the desserts own the high-chroma budget
+      const sat = 40 + (rnd() - 0.5) * 6;
+      const g = ctxM.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, `hsl(${hue}, ${sat}%, ${light + 3}%)`);
+      g.addColorStop(0.5, `hsl(${hue}, ${sat}%, ${light}%)`);
+      g.addColorStop(1, `hsl(${hue - 1}, ${sat + 2}%, ${light - 4}%)`);
+      ctxM.fillStyle = g;
+      ctxM.fillRect(x0, y, x1 - x0, h);
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = c * tw + grout * 0.5;
-      const y = r * th + grout * 0.5;
-      const w = tw - grout;
-      const h = th - grout;
-
-      // Calm Japanese coastal mosaic: soft dusty sage-mint & warm linen-cream tiles!
-      const isMint = (r + c * 3) % 4 === 0 || (r * 2 + c) % 5 === 0;
-      const lShift = (rnd() - 0.5) * 3.5;
-
-      const grad = ctxM.createRadialGradient(
-        x + w * 0.45,
-        y + h * 0.42,
-        w * 0.08,
-        x + w * 0.5,
-        y + h * 0.5,
-        w * 0.78,
-      );
-      if (isMint) {
-        const mh = 164 + (rnd() - 0.5) * 4;
-        const ml = 80 + lShift * 0.7;
-        grad.addColorStop(0, `hsl(${mh}, 50%, ${ml + 4}%)`);
-        grad.addColorStop(0.72, `hsl(${mh}, 46%, ${ml}%)`);
-        grad.addColorStop(1, `hsl(${mh}, 40%, ${ml - 4}%)`);
-      } else {
-        const ch = 42 + (rnd() - 0.5) * 3;
-        const cl = 95 + lShift * 0.4;
-        grad.addColorStop(0, `hsl(${ch}, 26%, ${Math.min(98, cl + 2)}%)`);
-        grad.addColorStop(0.72, `hsl(${ch}, 24%, ${cl}%)`);
-        grad.addColorStop(1, `hsl(${ch - 1}, 22%, ${cl - 3.5}%)`);
-      }
-
-      ctxM.fillStyle = grad;
-      ctxM.beginPath();
-      ctxM.roundRect(x, y, w, h, 14);
-      ctxM.fill();
-
-      // Gentle soft pillow bevel (tactile clay tile, NOT mirror-shiny plastic!)
-      const hGrad = ctxH.createRadialGradient(x + w * 0.5, y + h * 0.5, w * 0.16, x + w * 0.5, y + h * 0.5, w * 0.72);
-      hGrad.addColorStop(0, '#f4f4f4');
-      hGrad.addColorStop(0.72, '#e2e2e2');
-      hGrad.addColorStop(0.90, '#aaaaaa');
-      hGrad.addColorStop(1, '#444444');
-      ctxH.fillStyle = hGrad;
-      ctxH.beginPath();
-      ctxH.roundRect(x, y, w, h, 14);
-      ctxH.fill();
-
-      const rVal = 148 + Math.floor(rnd() * 34); // silky matte stoneware ceramic!
-      ctxR.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
-      ctxR.beginPath();
-      ctxR.roundRect(x + 3, y + 3, w - 6, h - 6, 12);
-      ctxR.fill();
+      const hg = ctxH.createLinearGradient(0, y, 0, y + h);
+      hg.addColorStop(0, '#9a9a9a');
+      hg.addColorStop(0.12, '#e8e8e8');
+      hg.addColorStop(0.88, '#e8e8e8');
+      hg.addColorStop(1, '#9a9a9a');
+      ctxH.fillStyle = hg;
+      ctxH.fillRect(x0, y, x1 - x0, h);
     }
+    ctxM.save();
+    ctxM.beginPath();
+    ctxM.rect(0, y, size, h);
+    ctxM.clip();
+    for (let k = 0; k < 5; k++) {
+      const dark = k % 2 === 0;
+      strokeGrain(
+        ctxM,
+        false,
+        size,
+        y + h * (0.12 + rnd() * 0.76),
+        2 + rnd() * 5,
+        1 + Math.floor(rnd() * 2),
+        rnd() * Math.PI * 2,
+        3 + rnd() * 7,
+        dark ? `rgba(150, 88, 52, ${0.10 + rnd() * 0.08})` : `rgba(255, 226, 190, ${0.10 + rnd() * 0.08})`,
+      );
+    }
+    ctxM.restore();
+    ctxM.fillStyle = 'rgba(96, 58, 36, 0.55)';
+    ctxM.fillRect(joint - gap * 0.5, y, gap, h);
   }
 
   const map = new THREE.CanvasTexture(cMap);
@@ -286,7 +345,7 @@ export function createMiamiTileTextures(): {
   map.anisotropy = 4;
   map.colorSpace = THREE.SRGBColorSpace;
 
-  const normalMap = heightCanvasToNormalTexture(cHeight, 2.2);
+  const normalMap = heightCanvasToNormalTexture(cHeight, 2.4);
 
   const roughnessMap = new THREE.CanvasTexture(cRough);
   roughnessMap.wrapS = THREE.RepeatWrapping;
@@ -296,39 +355,53 @@ export function createMiamiTileTextures(): {
   return { map, normalMap, roughnessMap };
 }
 
-/** 512×512 Calm Warm Oat-Linen Vertical Beadboard Wood Plank Wall (clean architectural contrast, zero cyan glare!). */
-export function createIndigoWallTileTexture(): THREE.CanvasTexture {
+/** 512×512 vertical beadboard for the counter front: warm caramel wood a step darker than the deck top. */
+export function createBeadboardWallTexture(): THREE.CanvasTexture {
   const size = 512;
   const planks = 6;
   const pw = size / planks;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#faf6ee';
+  ctx.fillStyle = '#b77a52';
   ctx.fillRect(0, 0, size, size);
 
-  let s = 19773;
-  const rnd = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-
+  const rnd = seededRandom(19773);
   for (let i = 0; i < planks; i++) {
     const x = i * pw;
-    const tone = (rnd() - 0.5) * 1.4;
+    const tone = (rnd() - 0.5) * 4;
     const g = ctx.createLinearGradient(x, 0, x + pw, 0);
-    g.addColorStop(0, `hsl(40, 20%, ${92 + tone}%)`);
-    g.addColorStop(0.14, `hsl(40, 22%, ${96.5 + tone}%)`);
-    g.addColorStop(0.84, `hsl(40, 20%, ${95 + tone}%)`);
-    g.addColorStop(1, `hsl(39, 18%, ${90.5 + tone}%)`);
+    g.addColorStop(0, `hsl(24, 42%, ${62 + tone}%)`);
+    g.addColorStop(0.16, `hsl(25, 44%, ${69 + tone}%)`);
+    g.addColorStop(0.84, `hsl(25, 44%, ${67 + tone}%)`);
+    g.addColorStop(1, `hsl(23, 40%, ${61 + tone}%)`);
     ctx.fillStyle = g;
     ctx.fillRect(x, 0, pw, size);
 
-    // Subtle crisp warm seam between clean painted ivory-cream beadboard planks (zero dirty gray grain!)
-    ctx.fillStyle = '#ded4c4';
-    ctx.fillRect(x, 0, 3.0, size);
-    ctx.fillStyle = 'rgba(255, 254, 250, 0.82)';
-    ctx.fillRect(x + 3.0, 0, 2.4, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 4, 0, pw - 8, size);
+    ctx.clip();
+    for (let k = 0; k < 3; k++) {
+      strokeGrain(
+        ctx,
+        true,
+        size,
+        x + pw * (0.2 + rnd() * 0.6),
+        2 + rnd() * 4,
+        1,
+        rnd() * Math.PI * 2,
+        3 + rnd() * 6,
+        k % 2 === 0 ? `rgba(130, 76, 44, ${0.10 + rnd() * 0.06})` : `rgba(255, 220, 180, ${0.08 + rnd() * 0.06})`,
+      );
+    }
+    ctx.restore();
+
+    // Bead seam: dark groove + thin catch-light
+    ctx.fillStyle = 'rgba(92, 54, 32, 0.70)';
+    ctx.fillRect(x, 0, 3.5, size);
+    ctx.fillStyle = 'rgba(255, 228, 196, 0.35)';
+    ctx.fillRect(x + 3.5, 0, 2, size);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -495,11 +568,14 @@ function enhanceSoftFoodPbr(
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float shadowMask = 1.0 - smoothstep(0.05, 0.42, lum);
-        // Clean breezy sky-blue shadow tint (Nintendo Animal Crossing daylight feel!)
-        vec3 airySky = vec3(0.08, 0.15, 0.22) * shadowMask * ${skyShadow.toFixed(3)};
-        // Subtle soft matte clay rim (keeps chibi shapes cute & plump, never greasy!)
-        vec3 velvetRim = vec3(1.0, 0.98, 0.94) * fres * ${rimIntensity.toFixed(3)};
-        gl_FragColor.rgb += airySky + velvetRim;
+        // Cool the shade side by shifting hue (multiply), never by adding light: adding brightness here
+        // is what used to lift every shadow into the same milky value as the lit side.
+        // (Shadow colour now comes from a blue sky / warm ground ambient; multiplying a cool tint here
+        // turned yellows olive and whites grey.) Only a faint cool lift on the very darkest pixels.
+        vec3 coolShade = mix(vec3(1.0), vec3(0.98, 0.99, 1.03), shadowMask * ${(skyShadow * 10).toFixed(3)});
+        // Subtle soft matte clay rim (keeps chibi shapes plump)
+        vec3 velvetRim = vec3(1.0, 0.98, 0.94) * fres * ${rimIntensity.toFixed(3)} * (0.35 + 0.65 * lum);
+        gl_FragColor.rgb = gl_FragColor.rgb * coolShade + velvetRim;
       }
       #include <dithering_fragment>
       `,
@@ -532,7 +608,10 @@ function enhanceCrystalGlass(
   };
 }
 
-/** 512×512 Natural Pale Nordic Birch / Maple Wood Grain Texture Pair (matte Animal Crossing island timber!). */
+/**
+ * 512×512 pale maple grain pair for the puzzle board, shelf and trims. Broad soft streaks at low contrast
+ * (stylised, hand-painted feel) instead of 160 fine pinstripes that read as printed laminate.
+ */
 export function createHoneyWoodTextures(): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -543,55 +622,54 @@ export function createHoneyWoodTextures(): {
   const cBump = makeCanvas(size, size);
   const ctxB = cBump.getContext('2d')!;
 
-  // Clean silky rosy-peach Japanese white-oak / pale maple wood (Hue ~30° peach-blonde, ZERO yellow-mustard!)
-  ctxM.fillStyle = '#f5dec6';
+  ctxM.fillStyle = '#f3dcc0';
   ctxM.fillRect(0, 0, size, size);
   ctxB.fillStyle = '#808080';
   ctxB.fillRect(0, 0, size, size);
 
-  let s = 9187;
-  const rnd = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rnd = seededRandom(9187);
 
-  // Soft broad sunlit wood plank tone variation (silky Japanese pale oak feel!)
-  for (let band = 0; band < 10; band++) {
-    const by = (band / 10) * size;
-    const bh = size / 10;
-    ctxM.fillStyle = band % 2 === 0 ? 'rgba(255, 249, 242, 0.22)' : 'rgba(222, 182, 146, 0.14)';
-    ctxM.fillRect(0, by, size, bh);
+  // Broad tonal bands (one per board width) so the surface has gentle variation, not noise
+  for (let band = 0; band < 4; band++) {
+    const by = (band / 4) * size;
+    const g = ctxM.createLinearGradient(0, by, 0, by + size / 4);
+    const warm = band % 2 === 0;
+    g.addColorStop(0, warm ? 'rgba(226, 184, 140, 0.16)' : 'rgba(255, 246, 232, 0.14)');
+    g.addColorStop(0.5, warm ? 'rgba(226, 184, 140, 0.06)' : 'rgba(255, 246, 232, 0.04)');
+    g.addColorStop(1, warm ? 'rgba(226, 184, 140, 0.16)' : 'rgba(255, 246, 232, 0.14)');
+    ctxM.fillStyle = g;
+    ctxM.fillRect(0, by, size, size / 4);
   }
 
-  for (let i = 0; i < 160; i++) {
-    const y0 = (i / 160) * size;
-    const dark = i % 3 === 0;
-    ctxM.strokeStyle = dark
-      ? `rgba(206, 162, 126, ${0.18 + rnd() * 0.14})`
-      : `rgba(255, 250, 244, ${0.26 + rnd() * 0.16})`;
-    ctxM.lineWidth = 1.6 + rnd() * 3.0;
-    ctxM.beginPath();
-    const amp = 1.2 + rnd() * 3.8;
+  // A handful of soft wavy grain streaks
+  for (let i = 0; i < 22; i++) {
+    const y0 = (i / 22) * size + (rnd() - 0.5) * 10;
+    const dark = i % 2 === 0;
+    const amp = 3 + rnd() * 7;
     const freq = 1 + Math.floor(rnd() * 2);
     const phase = rnd() * Math.PI * 2;
-    for (let x = 0; x <= size; x += 16) {
-      const yy = y0 + Math.sin((x / size) * Math.PI * 2 * freq + phase) * amp;
-      if (x === 0) ctxM.moveTo(x, yy);
-      else ctxM.lineTo(x, yy);
-    }
-    ctxM.stroke();
-
-    ctxB.strokeStyle = dark ? 'rgba(112,112,112,0.18)' : 'rgba(148,148,148,0.16)';
-    ctxB.lineWidth = 1.2;
-    ctxB.stroke();
+    const width = 4 + rnd() * 9;
+    strokeGrain(
+      ctxM,
+      false,
+      size,
+      y0,
+      amp,
+      freq,
+      phase,
+      width,
+      dark ? `rgba(206, 156, 112, ${0.10 + rnd() * 0.08})` : `rgba(255, 248, 236, ${0.10 + rnd() * 0.10})`,
+    );
+    strokeGrain(ctxB, false, size, y0, amp, freq, phase, width * 0.6, dark ? 'rgba(104,104,104,0.14)' : 'rgba(150,150,150,0.10)');
   }
 
+  // Board seams every quarter (matches the plank width of the planar UVs)
   for (let p = 1; p < 4; p++) {
     const py = (p / 4) * size;
-    ctxM.fillStyle = 'rgba(208, 168, 134, 0.14)';
-    ctxM.fillRect(0, py - 0.8, size, 1.6);
-    ctxB.fillStyle = '#707070';
-    ctxB.fillRect(0, py - 0.8, size, 1.6);
+    ctxM.fillStyle = 'rgba(196, 150, 110, 0.20)';
+    ctxM.fillRect(0, py - 1, size, 2);
+    ctxB.fillStyle = '#6a6a6a';
+    ctxB.fillRect(0, py - 1, size, 2);
   }
 
   const map = new THREE.CanvasTexture(cMap);
@@ -889,12 +967,13 @@ export interface SalonMaterialBank {
 }
 
 export function createSalonMaterials(): SalonMaterialBank {
+  installSoftClayDiffuse();
   const marbleTex = createMarbleTexture();
   const shadowTex = createSoftShadowTexture();
   const grainTex = createMicroGrainTexture();
   const glowTex = createGlowTexture();
-  const tileSet = createMiamiTileTextures();
-  const wallTileMap = createIndigoWallTileTexture();
+  const tileSet = createCounterPlankTextures();
+  const wallTileMap = createBeadboardWallTexture();
   const vinylTex = createVinylDiscTexture();
   const woodSet = createHoneyWoodTextures();
   const pocketTex = createCoasterPocketTexture(woodSet.map.image as HTMLCanvasElement);
@@ -981,7 +1060,8 @@ export function createSalonMaterials(): SalonMaterialBank {
     clearcoat: 0.0,
     envMapIntensity: 0.32,
   });
-  enhanceSoftFoodPbr(tileWallMat, 0.04, 0.08);
+  // Front-facing wall sits mostly in shade: keep the cool-shade shift minimal or the caramel goes olive
+  enhanceSoftFoodPbr(tileWallMat, 0.04, 0.015);
 
   const honeyWoodMat = new THREE.MeshStandardMaterial({
     map: woodSet.map,
