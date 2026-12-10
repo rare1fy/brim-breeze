@@ -200,7 +200,6 @@ export class SalonBoardView {
   private titleBlend = 0; // 0 = gameplay camera, 1 = relaxed sunlit live-3D title screen showcase
   private baseCamPos = new THREE.Vector3(0, 9, 7);
   private camTarget = new THREE.Vector3(0, 0, 0.5);
-  private closeupPose: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   private nearCompleteKeys = new Set<string>();
   private goalTargetResolver: ((sku: SkuId) => [number, number] | null) | null = null;
 
@@ -244,18 +243,6 @@ export class SalonBoardView {
   setTitleMode(active: boolean, instant = false): void {
     this.titleMode = active;
     if (instant) this.titleBlend = active ? 1 : 0;
-  }
-
-  /** Optional close-up studio camera override for inspecting liquid translucency & glass details up close! */
-  setCloseup(pos: [number, number, number] | null, target?: [number, number, number]): void {
-    if (!pos) {
-      this.closeupPose = null;
-    } else {
-      this.closeupPose = {
-        pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
-        target: new THREE.Vector3(...(target ?? [0, 0.28, -0.35])),
-      };
-    }
   }
 
   setMusicPlaying(playing: boolean): void {
@@ -386,8 +373,8 @@ export class SalonBoardView {
     iconScene.add(rim);
 
     const iconCam = new THREE.PerspectiveCamera(27, 1, 0.1, 10);
-    iconCam.position.set(0.0, 0.54, 1.24);
-    iconCam.lookAt(0, 0.22, 0);
+    iconCam.position.set(0.0, 0.56, 1.18);
+    iconCam.lookAt(0, 0.20, 0);
 
     const prevTarget = renderer.getRenderTarget();
     const prevClearColor = new THREE.Color();
@@ -434,9 +421,7 @@ export class SalonBoardView {
       if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.24);
       else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
       else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
-      else if (meta.id === 'sakura_champagne' || meta.id === 'emerald_mojito' || meta.id === 'mango_colada') {
-        inst.root.scale.setScalar(0.92);
-      } else inst.root.scale.setScalar(0.97);
+      else inst.root.scale.setScalar(0.98);
       iconScene.add(inst.root);
 
       renderer.setRenderTarget(rt);
@@ -462,13 +447,13 @@ export class SalonBoardView {
             dst[di + 2] = 0;
             dst[di + 3] = 0;
           } else if (isCocktail) {
-            const outA = a > 36 ? Math.min(255, Math.round(a * 1.72)) : Math.min(255, Math.round(a * 1.35));
-            const invA = Math.min(1.85, 255 / Math.max(a, 1));
+            const outA = a > 75 ? Math.min(255, Math.round(a * 1.55)) : a;
+            const invA = Math.min(1.22, 255 / a);
             const [rr, gg, bb] = toneMapRgb(
               (pixels[si] / 255) * invA,
               (pixels[si + 1] / 255) * invA,
               (pixels[si + 2] / 255) * invA,
-              0.95,
+              0.92,
             );
             dst[di] = rr;
             dst[di + 1] = gg;
@@ -1250,13 +1235,8 @@ export class SalonBoardView {
       camX += Math.sin(this.clock * 48) * amp;
       camY += Math.cos(this.clock * 54) * amp * 0.6;
     }
-    if (this.closeupPose) {
-      this.camera.position.copy(this.closeupPose.pos);
-      this.camera.lookAt(this.closeupPose.target);
-    } else {
-      this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(tgtX, tgtY, tgtZ);
-    }
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(tgtX, tgtY, tgtZ);
 
     // Update hand trays (entry slide, drag follow, liquid slosh, snap-back spring)
     for (const hv of this.handVisuals) {
