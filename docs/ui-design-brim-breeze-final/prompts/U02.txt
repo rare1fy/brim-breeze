@@ -1,0 +1,39 @@
+Create an UNFORGETTABLE, cinematic, Apple-Design-Award-worthy full-bleed 9:16 vertical mobile MAIN LOBBY SCREEN for 《满杯海风》 (Brim & Breeze) and save it as `U02_main_lobby_beach_beer.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+HERO SCENE COMPOSITION (LOW-ANGLE SHALLOW-DOF BEACH MACRO PHOTOGRAPHY IN WARM STYLIZED NINTENDO ACNH 3D LOOK — ZERO BAR COUNTER, ZERO AWNING!):
+- **Camera**: Low-angle macro camera just inches above warm, finely textured sunlit golden-white beach sand, looking slightly across the beach toward the sparkling turquoise sea, with gentle dreamy tilt-shift depth-of-field softening the distant palm fronds and horizon.
+- **Foreground Hero (slightly left of center, `x = 24%–52%, y = 34%–75%`)**: A **chilled clear-glass amber tropical island beer bottle** (classic iconic clear long-neck Corona bottle vibe — NO real-world trademark! Give it a charming minimal hand-painted matte cream paper label with a simple little turquoise wave & golden sun emblem), **casually stuck at a natural slight tilt deep into a soft mound of glistening wet sand**! A **fresh vibrant green lime wedge** is tucked snugly into the bottle neck; crisp sparkling condensation water droplets bead across the cold glass; warm afternoon sunlight glows right through the golden-amber beer, casting a soft warm amber-tinted shadow across the sand!
+- **Living Beach Micro-Story (right foreground on wet sand, `x = 56%–82%, y = 55%–72%`)**: An **adorable, chubby stylized Nintendo-style coral-red sand crab** with cute round eyes slowly crawling sideways across the glistening wet beach sand, leaving a tiny curved trail of delicate little claw footprints behind it! Nearby, a tiny pink-cream scallop shell and a little sand-dusted starfish rest half-buried in the sand.
+- **Midground & Horizon**: Translucent turquoise waves roll gently onto the wet mirror-like sand with frothy lacy white foam; a few lush green palm fronds lean gracefully into the upper corners casting soft dappled shadows; a distant tiny sailboat drifts on a luminous sunny afternoon sky!
+
+AUTHENTIC WECHAT IAA MINI-GAME MAIN LOBBY UI (GIVE 60% OF THE CENTER STAGE COMPLETELY UNOBSTRUCTED TO THE BEER BOTTLE, WAVES & CRAB! DO NOT PUT 4 EQUAL BUTTONS AT THE BOTTOM!):
+1. **Top-Left Safe Area ONLY (`y = 6%–10.5%, x = 3%–56%`)** — top-right `68%–98%` MUST STAY 100% OPEN SKY/PALMS for the WeChat capsule!:
+   - Cozy matte cream player badge with cute little animal avatar + `"⭐ 42"` & `"12,480分"`, plus one small squished cream Settings gear pebble `"⚙"`.
+2. **Upper Airy Sky (`y = 13%–26%`)**:
+   - Playful warm driftwood & cream logo **`满杯海风`** with crisp white **`Brim & Breeze`** subtitle and tiny tilted leaf tag, leaving generous blue sky breathing room!
+3. **Slim Left & Right Floating Wing Micro-Badges (classic high-converting WeChat IAA lobby layout, hugging outer screen edges so the center beer bottle & crab are 100% untouched!)**:
+   - **Left Wing (`x = 3%–17%, y = 30%–48%`, 2 tiny chubby hand-squished cream badges stacked vertically)**:
+     - Top badge: trophy icon + `"排行榜"` with a tiny tilted butter-yellow micro-tag `"第6"`
+     - Bottom badge: scrapbook icon + `"图鉴"`
+   - **Right Wing (`x = 83%–97%, y = 30%–48%`, cleanly BELOW the empty WeChat capsule zone, 2 tiny chubby hand-squished cream badges stacked vertically)**:
+     - Top badge: gift-bag icon + `"补给"` with tiny coral red dot `"领"`
+     - Bottom badge: spinning mini vinyl icon + `"点唱机"`
+4. **Bottom Focused IAA Action Anchor (`y = 75%–95.5%`, sitting lightly over foreground sand — NO 4-button dock!)**:
+   - **Hero Primary CTA** (centered `x = 13%–87%`, plump upward-arched mint-teal diagonal candy-stripe organic button with soft shadow): big crisp white **`开始营业`** + clean subtitle **`第 5 关 · 海风序曲`**, with a playful tilted coral-red streak sticker **`🔥 3连胜`** perched on its upper-right shoulder!
+   - **Slim Dual Auxiliary Pills directly below (`x = 16%–84%`, compact & light so warm sand peeks out on both sides)**:
+     - Left cream pebble pill: **`海岛百关 4/100`**
+     - Right warm butter-yellow pebble pill: **`每日特调 ×2`**
+
+Save ONLY the final clean 9:16 PNG as `U02_main_lobby_beach_beer.png`.

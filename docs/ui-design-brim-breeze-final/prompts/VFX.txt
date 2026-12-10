@@ -1,0 +1,32 @@
+Create a clean, ultra-crisp 9:16 vertical **2D GAME VFX STICKER & MOTION DECOMPOSITION ASSET SHEET** for 《满杯海风》 (Brim & Breeze) in authentic Nintendo *Animal Crossing: New Horizons* flat-matte vector-like style, and save it as `VFX_stickers_elements_sheet.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+PURPOSE: This is a **neatly spaced flat-matte UI & VFX component sheet on a single clean solid pale-beige background (`#EFE8D5`)** with generous empty spacing around EVERY element so an AI layer-splitting API (Art Center) can cleanly cut every single sticker, stamp, and particle icon into separate transparent PNGs! NO 3D background, NO shadows overlapping neighbors, NO glow bloom!
+
+ARRANGE CLEANLY IN 4 NEAT HORIZONTAL ROWS WITH GENEROUS MARGINS:
+- **Row 1 — 4-Tier Combo Floating Stickers** (each flat-matte with crisp thick cream-white outer outline & gentle two-tone diagonal candy stripes):
+  1. Compact mint-teal pill: **`+100`**
+  2. Playfully tilted mustard-yellow candy-stripe sticker with 2 tiny lime stars: **`双杯齐发！`** (`COMBO ×2`)
+- **Row 2 — High-Combo & Clear Ribbons**:
+  3. Playfully tilted coral-orange candy-stripe sticker with 2 cute mint leaves: **`海风三连！`** (`COMBO ×3`)
+  4. Festive royal-blue folded swallowtail candy-stripe banner with 2 plump gold stars: **`满杯狂欢！`** (`PERFECT CLEAR`)
+- **Row 3 — Order Stamps & Tool Action Stickers**:
+  5. Tilted round mint-teal stamp seal: **`已上酒 ✓`**
+  6. Warm sand-gold pebble sticker with ice cube icon: **`开冰箱 +1`**
+  7. Coral-red comic sticker with cute wooden mallet: **`砰！腾出空位`**
+  8. Blue-mint sticker with yellow ACNH star wand: **`整列清空！`**
+- **Row 4 — 8 Clean Modular Particle & Icon Sprites (arranged in 2 neat mini-rows of 4, crisp silhouettes)**:
+  - Mint circular wind shockwave ring, chubby golden 4-point sparkle star, flat green ACNH mint leaf, bright turquoise water splash droplet, rounded pastel ice cube, snapped natural hemp rope knot, translucent pastel rainbow soap bubble, and a cluster of 4 flat geometric matte confetti pieces!
+
+Every Chinese character must be 100% sharp, bold, legible, and accurately spelled. Save ONLY the clean PNG as `VFX_stickers_elements_sheet.png`.

@@ -993,6 +993,8 @@ export class MiamiSeasideVista {
     slopeGeo.dispose();
     tabGeo.dispose();
     this.awningGroup.add(new THREE.Mesh(bakeAndMerge(parts), this.awningMat));
+    // Hide duplicate 3D awning so the pixel-perfect NB3 scalloped beach awning in HUD owns the top safe-area cleanly!
+    this.awningGroup.visible = false;
 
     // Cozy cafe fairy string lights draped gracefully beneath the awning scallops (glow warmly at sunset & starry night!)
     const bulbCount = Math.max(7, Math.min(13, count));

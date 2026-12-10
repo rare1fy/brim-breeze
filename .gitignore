@@ -4,6 +4,22 @@ dist/
 dist-wx/
 .vite/
 art-ref/
+art-src/
 *.log
 .DS_Store
 Thumbs.db
+
+# Raw unsubsetted fonts & raw 2K intermediate NB3 PNGs (production uses subsetted .woff2 + .webp + inline bundle)
+public/fonts/*.ttf
+public/assets/ui-brim-breeze/**/*.png
+docs/ui-design-acnh/
+docs/ui-design-acnh-v3/
+docs/ui-design-acnh-v4-pilot/
+docs/ui-design-roco/
+docs/ui-design-brim-breeze-final/nb3_layers/
+docs/ui-design-brim-breeze-final/reusable_kit/**/*.png
+docs/ui-design-brim-breeze-final/reusable_kit/**/*.webp
+docs/ui-design-brim-breeze-final/screens/
+docs/ui-design-brim-breeze-final/sliced_assets/
+docs/ui-design-brim-breeze-final/*.png
+docs/ui-design-brim-breeze-final/prompts/*.png

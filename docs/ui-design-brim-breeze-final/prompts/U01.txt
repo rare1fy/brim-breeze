@@ -1,0 +1,25 @@
+Create a breathtaking, serene full-bleed 9:16 vertical mobile SPLASH / LOADING SCREEN for 《满杯海风》 (Brim & Breeze) and save it as `U01_splash_loading.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+ART DIRECTION (COMPLETELY INDEPENDENT FROM MAIN LOBBY & GAMEPLAY — NO BAR COUNTER, NO AWNING, NO BEER BOTTLE!):
+- Full-bleed luminous tropical island horizon rendered in warm Nintendo *Animal Crossing: New Horizons* 3D stylized aesthetic: crystalline turquoise-to-sky-blue sunlit ocean, gentle lacy white surf rolling onto a strip of soft golden-cream beach sand at the bottom, fluffy sunlit cotton clouds, warm sunbeams on the water, tiny distant white sailboat on the horizon.
+- Generous airy sky in upper-middle (`y = 22%–48%`) holds the hero hand-carved driftwood & warm cream emblem logo:
+  - Small tilted cream ribbon with a mint leaf perched on top-right: `"热带海风度假物语"`
+  - Warm carved driftwood sign reading bold playful rounded golden-cream Chinese `"满杯海风"`
+  - Crisp clean white rounded English subtitle floating beneath: `"Brim & Breeze"`
+- Near the bottom over the soft sand (`y = 77%–90%`), a cozy matte cream organic cloud pill holds a rounded turquoise-mint diagonal candy-stripe loading progress bar (`68%`) with an adorable miniature **coral-red stylized sand crab** walking right along the progress tip on the sand! Subtle sepia caption `"小螃蟹正在铺平沙滩...  68%"`.
+- At `y = 92%–95%`, tiny quiet sepia compliance line `"抵制不良游戏 · 适度游戏益脑 · 合理安排时间"`.
+- Top `0%–11%` completely pure open sunlit sky & clouds (zero buttons, 100% clear for Dynamic Island & WeChat capsule).
+
+Save ONLY the clean 9:16 PNG as `U01_splash_loading.png`.

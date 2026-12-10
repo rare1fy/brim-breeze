@@ -1,0 +1,27 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U15 满盘濒危挽救弹窗（星空夜 · 动森有机云朵气泡）** and save it as `U15_board_full_rescue.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink/red ribbon bows ANYWHERE in UI or on the 3D board, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — lively hand-squished organic shapes, playful micro-tilts, gentle two-tone diagonal candy stripes on active buttons.
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), warm sepia-brown rounded ink (`#654C39`).
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` and Top-right `x = 68%–98%, y = 0%–11.5%`: 100% FREE OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: clean opaque flat-matte silhouettes for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons.
+
+BACKGROUND (CRITICAL BOARD CLEANUP!):
+- Softly dimmed deep blue Starry Night 3D beach bar (matching the moonlit night ocean, crescent moon, warm glowing string lights under the deep scalloped beach-bar awning, palm trees, turquoise vinyl turntable, and wooden counter from `after_6_L100_starry.png`, with ALL top and bottom gameplay HUD removed!).
+- **CRITICAL OBSTACLE REPLACEMENT ON THE 3D WOODEN BOARD**: Do **NOT** draw the red-and-green ribbon gift box from `after_6_L100_starry.png`! Instead, replace that wrapped gift box completely with a cozy **turquoise-and-wood beach ice cooler tied with natural beige hemp rope** (matching the exact beach ice cooler prop style shown in `U04_gameplay_mode_A.png`), alongside the numbered frosted glass cloches (`4`, `7`) and colorful tropical drinks/desserts on trays! **ZERO gift boxes and ZERO red/pink ribbons or bows anywhere in the entire image!**
+
+AUTHENTIC ORGANIC ACNH CLOUD SPEECH BUBBLE RESCUE MODAL (centered `y = 35%–76%`):
+1. **Organic Cloud Silhouette**: Classic hand-curved puffy ACNH cloud-bubble shape (`#FAF5E4`, gently undulating soft organic sides like `06_inventory_pockets_ui.png` — NOT a stiff straight rectangle!).
+2. **Top-Left Tilted Tag**: Warm amber-mustard tilted oval pebble (`#F4A926`) overlapping upper-left reading crisp white **`提示`**.
+3. **Content**:
+   - Bold sepia heading **`吧台空位已满`** + subtle dashed divider `- - - -`
+   - Soft warm-sand rounded inner box (`#F1E9D2`) reading crisp sepia **`可以撤回上一步调整落点，或用碎盘锤腾出空位继续冲高分～`**
+4. **Tiered Gentle Rescue Buttons**:
+   - Twin side-by-side organic pills: Left mint-teal diagonal candy-stripe **`↩ 撤回一步`** (white text), Right warm butter-yellow diagonal candy-stripe **`🔨 敲开空位`** (sepia text)
+   - Quiet clean text action centered underneath inside the cloud: **`直接重开本关`**
+
+Overwrite and save ONLY the final clean 9:16 PNG as `U15_board_full_rescue.png`.

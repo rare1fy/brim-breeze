@@ -1,0 +1,6 @@
+Recreate the EXACT serene sunlit 9:16 vertical tropical ocean & sandy beach scene from `U01_splash_loading.png` as a **100% CLEAN UI-FREE FULL-BLEED BACKGROUND PLATE**, and save it as `BG01_splash_sea_clean.png`.
+
+CRITICAL REMOVAL INSTRUCTIONS:
+- Keep the EXACT turquoise sunlit ocean, sparkling water ripples, distant tiny sailboat, fluffy cotton clouds, bright sky gradient, lacy white rolling surf, golden beach sand, pink scallop shell, starfish, and tropical leaves framing the corners from `U01_splash_loading.png`.
+- **COMPLETELY REMOVE 100% OF ALL UI, TEXT, LOGO, LOADING BAR, AND CRAB**: remove the driftwood `满杯海风 / Brim & Breeze` logo, remove `热带海风度假物语`, remove the cream loading card, remove the crab slider, remove the bottom compliance text — paint seamless natural sunlit sky, clouds, turquoise sea, and clean sandy beach in their place!
+- Zero text, zero UI, zero borders, pure full-bleed 9:16 background artwork. Save ONLY `BG01_splash_sea_clean.png`.

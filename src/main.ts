@@ -1,5 +1,5 @@
-// 《微醺甜品室》（Patisserie Pack）— Main Bootstrap, 100-Level Progression, Live Difficulty Tuning,
-// Interactive Onboarding Tutorial, Continuous Day-Night Lighting, Input Routing & QA Bus.
+// 《满杯海风》 (Brim & Breeze) — Main Bootstrap, 15-Screen Meta & Gameplay State Machine,
+// Live 3D Beach Diorama + 3D Beach-Bar Board, Interactive FTUE, Live Audio/Haptics & QA Bus.
 
 import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
@@ -8,70 +8,120 @@ import { buildRandomChallengeLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } fr
 import type { SkuId } from './core/skus';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
-import { G, HAS_DOM, initPlatform } from './platform/index';
+import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
 import { SalonBoardView } from './present/boardView';
 import { MiamiPostPipeline } from './present/look/postfx';
 import {
   DAY_CYCLE_ORDER,
   defaultWeatherForLevel,
   sampleBackdropCss,
-  WEATHER_PRESETS,
   type WeatherId,
 } from './present/look/weather';
-import { SalonHud, type IdleHintState, type TutorialOverlayState } from './present/ui/hud';
+import {
+  SalonHud,
+  type IdleHintState,
+  type TutorialOverlayState,
+  type UiScreenId,
+} from './present/ui/hud';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
-const SAVE_KEY = 'patisserie_pack_v2';
+const SAVE_KEY = 'brim_breeze_v1';
 
 interface SaveData {
   levelIdx: number;
   completed: number[];
   levelStars: Record<number, number>;
+  totalScore: number;
+  streak: number;
+  skuServedCounts: Record<SkuId, number>;
+  dailyCheckedDays: number[];
+  dailyLastDate: string;
+  supplyLastDate: string;
+  bgmVolume: number;
+  sfxVolume: number;
   muted: boolean;
+  hapticsOn: boolean;
+  autoWeather: boolean;
+  weather: WeatherId;
+  trackIdx: number;
   tutorialDone: boolean;
-  seenBoxTip: boolean;
-  seenClocheTip: boolean;
-  seenBossTip: boolean;
   tuning: DifficultyTuning;
 }
 
-function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
-  try {
-    const raw = plat.readStore(SAVE_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      const completed: number[] = Array.isArray(p.completed) ? p.completed : [];
-      const levelStars: Record<number, number> =
-        p.levelStars && typeof p.levelStars === 'object' ? { ...p.levelStars } : {};
-      for (const cid of completed) {
-        if (!levelStars[cid]) levelStars[cid] = 3;
-      }
-      return {
-        levelIdx: typeof p.levelIdx === 'number' ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
-        completed,
-        levelStars,
-        muted: Boolean(p.muted),
-        tutorialDone: Boolean(p.tutorialDone),
-        seenBoxTip: Boolean(p.seenBoxTip),
-        seenClocheTip: Boolean(p.seenClocheTip),
-        seenBossTip: Boolean(p.seenBossTip),
-        tuning: p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
-      };
-    }
-  } catch {
-    /* ignore */
-  }
+function defaultSkuCounts(): Record<SkuId, number> {
   return {
+    rose_martini: 12,
+    blue_mojito: 9,
+    berry_cake: 10,
+    caramel_pudding: 7,
+    peach_bellini: 5,
+    matcha_mousse: 4,
+    violet_fizz: 0,
+    choco_cupcake: 0,
+  };
+}
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
+  const defaults: SaveData = {
     levelIdx: 0,
     completed: [],
     levelStars: {},
+    totalScore: 12480,
+    streak: 3,
+    skuServedCounts: defaultSkuCounts(),
+    dailyCheckedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    dailyLastDate: '',
+    supplyLastDate: '',
+    bgmVolume: 0.8,
+    sfxVolume: 1.0,
     muted: false,
+    hapticsOn: true,
+    autoWeather: true,
+    weather: 'sunny',
+    trackIdx: 0,
     tutorialDone: false,
-    seenBoxTip: false,
-    seenClocheTip: false,
-    seenBossTip: false,
     tuning: { ...DEFAULT_TUNING },
   };
+  try {
+    const raw = plat.readStore(SAVE_KEY);
+    if (!raw) return defaults;
+    const p = JSON.parse(raw);
+    const completed: number[] = Array.isArray(p.completed) ? p.completed : defaults.completed;
+    const levelStars: Record<number, number> =
+      p.levelStars && typeof p.levelStars === 'object' ? { ...p.levelStars } : {};
+    for (const cid of completed) {
+      if (!levelStars[cid]) levelStars[cid] = 3;
+    }
+    return {
+      levelIdx: typeof p.levelIdx === 'number' ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
+      completed,
+      levelStars,
+      totalScore: typeof p.totalScore === 'number' ? p.totalScore : defaults.totalScore,
+      streak: typeof p.streak === 'number' ? p.streak : defaults.streak,
+      skuServedCounts: { ...defaultSkuCounts(), ...(p.skuServedCounts || {}) },
+      dailyCheckedDays: Array.isArray(p.dailyCheckedDays) ? p.dailyCheckedDays : defaults.dailyCheckedDays,
+      dailyLastDate: typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '',
+      supplyLastDate: typeof p.supplyLastDate === 'string' ? p.supplyLastDate : '',
+      bgmVolume: typeof p.bgmVolume === 'number' ? Math.max(0, Math.min(1, p.bgmVolume)) : 0.8,
+      sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : 1.0,
+      muted: Boolean(p.muted),
+      hapticsOn: p.hapticsOn !== false,
+      autoWeather: p.autoWeather !== false,
+      weather: (['sunny', 'sakura_sunset', 'starry_breeze', 'rainy_mint'].includes(p.weather)
+        ? p.weather
+        : 'sunny') as WeatherId,
+      trackIdx: typeof p.trackIdx === 'number' ? ((p.trackIdx % 3) + 3) % 3 : 0,
+      tutorialDone: Boolean(p.tutorialDone),
+      tuning: p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 function persistSave(plat: ReturnType<typeof initPlatform>, data: SaveData): void {
@@ -82,47 +132,60 @@ function persistSave(plat: ReturnType<typeof initPlatform>, data: SaveData): voi
   }
 }
 
+function countLayoutBoxes(lv: LevelDef): number {
+  let n = 0;
+  for (const row of lv.layout) {
+    for (const v of row) if (v <= -2 && v >= -4) n++;
+  }
+  return n;
+}
+
 function bootstrap(): void {
   const plat = initPlatform();
   const save = loadSave(plat);
+  VIBE.on = save.hapticsOn;
+
   const completedIds = new Set<number>(save.completed);
   const levelStars: Record<number, number> = { ...save.levelStars };
   let curTuning: DifficultyTuning = { ...save.tuning };
+
   const computeTotalStars = (): number => {
     let sum = 0;
-    for (let id = 1; id <= TOTAL_LEVELS; id++) {
-      sum += levelStars[id] ?? 0;
-    }
+    for (let id = 1; id <= TOTAL_LEVELS; id++) sum += levelStars[id] ?? 0;
     return sum;
   };
 
-  // URL parameter override for instant level / seed / tutorial preview (?level=5, ?random=1234, ?tutorial=1, ?play=1)
+  // URL parameter overrides (?level=5, ?play=1, ?tutorial=1, ?gm=1)
   let startLevelIdx = save.levelIdx;
   let customBaseLevel: LevelDef | null = null;
-  let showTitle = true;
+  let initialScreen: UiScreenId = 'splash';
+  let enableGmPanel = false;
+
   if (HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
+    enableGmPanel = qs.get('gm') === '1';
     const lvParam = qs.get('level');
     const rndParam = qs.get('random');
-    if (qs.get('play') === '1') showTitle = false;
+    if (qs.get('play') === '1') initialScreen = 'gameplay';
+    if (qs.get('lobby') === '1') initialScreen = 'lobby';
     if (qs.get('tutorial') === '1') {
       save.tutorialDone = false;
       startLevelIdx = 0;
-      showTitle = false;
+      initialScreen = 'gameplay';
     }
     if (rndParam !== null) {
-      customBaseLevel = buildRandomChallengeLevel(parseInt(rndParam, 10) || 20261209);
-      showTitle = false;
+      customBaseLevel = buildRandomChallengeLevel(parseInt(rndParam, 10) || 20261210);
+      initialScreen = 'gameplay';
     } else if (lvParam !== null) {
       const n = parseInt(lvParam, 10);
       if (n >= 1 && n <= LEVELS.length) {
         startLevelIdx = n - 1;
-        showTitle = false;
+        initialScreen = 'gameplay';
       }
     }
   }
 
-  // WebGLRenderer with Linear HalfFloat HDR Pipeline + Clean Daylight Soft-Shoulder Tone Mapping
+  // WebGLRenderer with HDR Post Pipeline + Live 3D Beach Diorama
   const renderer = new THREE.WebGLRenderer({
     canvas: plat.canvas,
     antialias: true,
@@ -141,12 +204,31 @@ function bootstrap(): void {
   const shadowSize = plat.name !== 'browser' ? 1024 : 2048;
 
   const audio = new SalonAudio();
+  audio.setBgmVolume(save.bgmVolume);
+  audio.setSfxVolume(save.sfxVolume);
+  audio.setTrack(save.trackIdx);
   audio.muted = save.muted;
 
   const boardView = new SalonBoardView(renderer, shadowSize);
-  boardView.setMusicPlaying(!audio.muted);
+  boardView.setMusicPlaying(!audio.muted && save.bgmVolume > 0.01);
+
   const hud = new SalonHud();
   hud.setSkuIcons(boardView.renderSkuIcons(renderer));
+
+  // Preload & wake real rounded Chinese webfont immediately for crisp Canvas2D rendering
+  let fontReady = !HAS_DOM || typeof document === 'undefined' || !document.fonts;
+  if (HAS_DOM && typeof document !== 'undefined' && document.fonts) {
+    Promise.allSettled([
+      document.fonts.load('500 16px BrimBreezeRounded'),
+      document.fonts.load('700 18px BrimBreezeRounded'),
+      document.fonts.load('800 22px BrimBreezeRounded'),
+      document.fonts.load('900 28px BrimBreezeRounded'),
+      document.fonts.ready,
+    ]).then(() => {
+      fontReady = true;
+      hud.markDirty();
+    });
+  }
 
   const initW = plat.width();
   const initH = plat.height();
@@ -166,9 +248,7 @@ function bootstrap(): void {
   );
 
   const goalPopTimers: Partial<Record<SkuId, number>> = {};
-
   boardView.setGoalTargetResolver((sku) => hud.getGoalChipScreenPos(sku));
-  boardView.setTitleMode(showTitle, true);
   boardView.setAudioHooks({
     onPick: () => {
       audio.playPick();
@@ -200,575 +280,850 @@ function bootstrap(): void {
   let curLevelIdx = startLevelIdx;
   let curBaseLevel: LevelDef = customBaseLevel ?? LEVELS[curLevelIdx];
   const engine = new PuzzleEngine(applyDifficultyTuning(curBaseLevel, curTuning));
+  let initialBoxes = countLayoutBoxes(engine.getLevel());
+
+  let screen: UiScreenId = initialScreen;
+  let returnScreen: 'lobby' | 'gameplay' = initialScreen === 'gameplay' ? 'gameplay' : 'lobby';
+  let splashProgress = initialScreen === 'splash' ? 0.08 : 1.0;
+  let goalDisplayOverride: 'auto' | 'modeA' | 'modeB' = 'auto';
 
   let activeTool: ToolId | null = null;
-  let drawerOpen = false;
-  let drawerPage = Math.floor(curLevelIdx / 20);
-  let comboToast: { text: string; alpha: number; yOff: number; t: number } | null = null;
-  let weatherLockedByUser = false;
-  let tutorialClock = 0;
+  let activeSlider: 'bgm' | 'sfx' | null = null;
+  let activeSliderGeom: { left: number; width: number } | null = null;
+  let hoveredToolCell: { row: number; col: number } | null = null;
+
+  let levelPage = Math.floor(curLevelIdx / 20);
+  let bookTab: 'skus' | 'mechanics' = 'skus';
+  let bookSelectedSku: SkuId = 'rose_martini';
+  let leaderboardTab: 'friends' | 'global' = 'friends';
+
+  let clock = 0;
   let idleClock = 0;
   let cachedIdleMove: { trayIndex: number; row: number; col: number } | null = null;
   let winAnimT = 0;
   let winStarChimesPlayed = 0;
   let lastEarnedStars = 3;
+  let lastLevelScore = 2680;
   let maxComboThisLevel = 1;
-  let winDemoActive = false;
-  let mechanicTip: string | null = null;
+  let levelScoreAccum = 0;
+  let isDailyRun = false;
+  let bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
+  let bannerToast: { text: string; alpha: number; t: number } | null = null;
 
-  const computeMechanicTip = (lv: LevelDef): string | null => {
-    if (lv.id === 1 && !save.tutorialDone) return null;
-    const hasBox = lv.layout.some((r) => r.some((v) => v <= -2 && v >= -4));
-    const hasCloche = lv.layout.some((r) => r.some((v) => v > 0));
-    if (hasBox && !save.seenBoxTip) {
-      return '🎀 新机制：在蝴蝶结礼盒上下左右相邻格满 6 打包，即可拆开一层丝带！';
-    }
-    if (hasCloche && !save.seenClocheTip) {
-      return '🔔 新机制：每完成 1 次满 6 打包，玻璃罩数字减 1，归零解锁新空位！';
-    }
-    if (lv.difficulty === 'super_hard' && !save.seenBossTip) {
-      return '👑 每 5 关迎来极难 Boss！善用撤回与底部三件道具，触发连消通关～';
-    }
-    return null;
+  const showToast = (text: string) => {
+    bannerToast = { text, alpha: 1, t: 0 };
+    hud.markDirty();
   };
-  mechanicTip = computeMechanicTip(engine.getLevel());
 
-  const syncPageBackdrop = () => {
+  const syncSave = () => {
+    save.levelIdx = curLevelIdx;
+    save.completed = Array.from(completedIds).sort((a, b) => a - b);
+    save.levelStars = { ...levelStars };
+    save.muted = audio.muted;
+    save.bgmVolume = audio.bgmVolume;
+    save.sfxVolume = audio.sfxVolume;
+    save.trackIdx = audio.trackIdx;
+    save.tuning = { ...curTuning };
+    persistSave(plat, save);
+  };
+
+  const syncBackdropStage = () => {
+    if (screen === 'splash') {
+      boardView.setBackdropStage('splash');
+    } else if (
+      screen === 'lobby' ||
+      screen === 'levels' ||
+      screen === 'book' ||
+      screen === 'daily' ||
+      screen === 'leaderboard' ||
+      screen === 'jukebox'
+    ) {
+      boardView.setBackdropStage('lobby');
+    } else if (screen === 'pause' && returnScreen === 'lobby') {
+      boardView.setBackdropStage('lobby');
+    } else {
+      boardView.setBackdropStage('gameplay');
+      boardView.setTitleMode(false, true);
+    }
+    hud.markDirty();
+  };
+
+  const applyWeatherMood = (id: WeatherId, instant = false) => {
+    save.weather = id;
+    boardView.setWeather(id, instant);
     if (HAS_DOM && typeof document !== 'undefined' && document.body) {
       document.body.style.background = sampleBackdropCss(boardView.weatherState);
     }
-  };
-
-  const applyWeatherMood = (id: WeatherId, instant = false, showToast = false) => {
-    boardView.setWeather(id, instant);
-    postfx.applyWeather(boardView.weatherState);
-    syncPageBackdrop();
-    if (showToast) {
-      comboToast = { text: WEATHER_PRESETS[id].toast, alpha: 1, yOff: 0, t: 0 };
-    }
     hud.markDirty();
   };
 
-  let curW = plat.width();
-  let curH = plat.height();
-  const applyResize = (w: number, h: number, dpr: number) => {
-    curW = w;
-    curH = h;
-    const safeDpr = Math.min(2, Math.max(1, dpr));
-    renderer.setPixelRatio(safeDpr);
-    renderer.setSize(w, h, false);
-    boardView.resize(w, h);
-    postfx.resize(w, h, safeDpr);
-    hud.resize(w, h, safeDpr, plat.safeArea());
-  };
+  // Optional GM Tuning Panel — STRICTLY hidden unless ?gm=1 URL param is explicitly present!
+  const tuningPanel = enableGmPanel
+    ? new DifficultyTuningPanel({
+        getTuning: () => curTuning,
+        getBaseLevel: () => curBaseLevel,
+        getEffectiveLevel: () => engine.getLevel(),
+        getTimeCycleSpeed: () => boardView.getTimeCycleSpeed(),
+        onApplyTuning: (next) => {
+          curTuning = { ...next };
+          openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined);
+          syncSave();
+        },
+        onTimeCycleSpeed: (spd) => {
+          boardView.setTimeCycleSpeed(spd);
+        },
+        onJumpLevel: (lvId) => {
+          openLevel(Math.max(0, Math.min(LEVELS.length - 1, lvId - 1)));
+        },
+        onReplayTutorial: () => {
+          save.tutorialDone = false;
+          openLevel(0);
+          syncSave();
+        },
+      })
+    : null;
 
-  applyResize(plat.width(), plat.height(), plat.dpr());
-  applyWeatherMood(defaultWeatherForLevel(engine.getLevel().id), true, false);
-  boardView.syncSnapshot(engine.getState(), false);
-  plat.onResize(applyResize);
-
-  let tuningPanel: DifficultyTuningPanel | null = null;
-
-  const resetIdle = () => {
+  const openLevel = (idx: number, customLevel?: LevelDef, dailyMode = false) => {
+    curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
+    curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
+    isDailyRun = dailyMode;
+    const effective = applyDifficultyTuning(curBaseLevel, curTuning);
+    // Apply any claimed daily supply bonus tools on first run
+    if (bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
+      effective.tools = {
+        smash: effective.tools.smash + bonusToolsCarry.smash,
+        reroll: effective.tools.reroll + bonusToolsCarry.reroll,
+        clearCol: effective.tools.clearCol + bonusToolsCarry.clearCol,
+      };
+      bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
+    }
+    engine.loadLevel(effective);
+    initialBoxes = countLayoutBoxes(effective);
+    goalDisplayOverride = 'auto';
+    activeTool = null;
+    hoveredToolCell = null;
     idleClock = 0;
     cachedIdleMove = null;
-  };
-
-  const openLevel = (idx: number, overrideBase?: LevelDef) => {
-    activeTool = null;
-    boardView.setToolMode('none');
-    drawerOpen = false;
-    showTitle = false;
-    boardView.setTitleMode(false);
-    winDemoActive = false;
     winAnimT = 0;
     winStarChimesPlayed = 0;
     maxComboThisLevel = 1;
-    resetIdle();
-    comboToast = null;
-    if (overrideBase) {
-      curBaseLevel = overrideBase;
-    } else {
-      curLevelIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
-      curBaseLevel = LEVELS[curLevelIdx];
-      drawerPage = Math.floor(curLevelIdx / 20);
-      save.levelIdx = curLevelIdx;
-      persistSave(plat, save);
-    }
-    const effective = applyDifficultyTuning(curBaseLevel, curTuning);
-    engine.loadLevel(effective);
-    mechanicTip = computeMechanicTip(effective);
-    if (!weatherLockedByUser) {
-      applyWeatherMood(defaultWeatherForLevel(effective.id), false, false);
-    }
+    levelScoreAccum = 0;
+    hud.vfx.clear();
+
+    boardView.setToolMode('none');
     boardView.syncSnapshot(engine.getState(), true);
-    hud.markDirty();
-    tuningPanel?.setFabVisible(!showTitle);
+
+    if (save.autoWeather) {
+      applyWeatherMood(dailyMode ? 'sakura_sunset' : defaultWeatherForLevel(effective.id), false);
+    } else {
+      applyWeatherMood(save.weather, false);
+    }
+
+    screen = 'gameplay';
+    returnScreen = 'gameplay';
+    levelPage = Math.floor(curLevelIdx / 20);
+    syncBackdropStage();
     tuningPanel?.sync();
+    syncSave();
   };
 
-  tuningPanel = new DifficultyTuningPanel({
-    getTuning: () => ({ ...curTuning }),
-    getBaseLevel: () => curBaseLevel,
-    getEffectiveLevel: () => engine.getLevel(),
-    getTimeCycleSpeed: () => boardView.getTimeCycleSpeed(),
-    onApplyTuning: (next) => {
-      curTuning = { ...next };
-      save.tuning = { ...curTuning };
-      persistSave(plat, save);
-      openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined);
-      comboToast = { text: '难度参数已应用', alpha: 1, yOff: 0, t: 0 };
-      hud.markDirty();
-    },
-    onTimeCycleSpeed: (spd) => {
-      boardView.setTimeCycleSpeed(spd);
-      comboToast = {
-        text: spd === 0 ? '时间光影已静止' : `光影流速 ${spd}×`,
-        alpha: 1,
-        yOff: 0,
-        t: 0,
-      };
-      hud.markDirty();
-    },
-    onJumpLevel: (levelId) => {
-      const clamped = Math.max(1, Math.min(TOTAL_LEVELS, levelId));
-      openLevel(clamped - 1);
-    },
-    onReplayTutorial: () => {
-      save.tutorialDone = false;
-      persistSave(plat, save);
-      openLevel(0);
-    },
-  });
-  tuningPanel.setFabVisible(!showTitle);
+  // Initialize board snapshot & weather cleanly behind splash/lobby
+  boardView.syncSnapshot(engine.getState(), false);
+  applyWeatherMood(save.autoWeather ? defaultWeatherForLevel(engine.getLevel().id) : save.weather, true);
+  syncBackdropStage();
 
-  const buildTutorialState = (): TutorialOverlayState | null => {
-    if (save.tutorialDone) return null;
-    const lv = engine.getLevel();
+  let curW = initW;
+  let curH = initH;
+  const applySize = (w: number, h: number, dpr: number) => {
+    curW = w;
+    curH = h;
+    const clampedDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, dpr));
+    renderer.setPixelRatio(clampedDpr);
+    renderer.setSize(w, h, false);
+    boardView.resize(w, h);
+    postfx.resize(w, h, clampedDpr);
+    hud.resize(w, h, clampedDpr, plat.safeArea());
+  };
+  applySize(plat.width(), plat.height(), plat.dpr());
+  plat.onResize((w, h, dpr) => applySize(w, h, dpr));
+
+  const findDefaultToolTarget = (tool: ToolId): { row: number; col: number } | null => {
     const snap = engine.getState();
-    if (lv.id !== 1 || snap.status !== 'playing' || boardView.isAnimating()) return null;
-    if (boardView.getDraggingIndex() >= 0) return null;
-
-    // Step 1: Guide Hand #0 (2× rose_martini) -> Cell (1, 1) next to 4× rose_martini at (1, 0)!
-    if (snap.moves === 0 && snap.hand[0] && !snap.hand[0].used && snap.grid[1]?.[1]?.kind === 'empty') {
-      return {
-        active: true,
-        text: '把左下「玫瑰马天尼」拖到发光空格',
-        subText: '相邻同款会自动聚拢，凑满 6 个打包并蹦出 3D 星星！',
-        fromPt: boardView.getHandTrayScreenPos(0),
-        toPt: boardView.getCellScreenPos(1, 1),
-        clock: tutorialClock,
-        canSkip: true,
-      };
+    // Prefer beach ice coolers first, then any placed tray!
+    for (let r = 0; r < snap.rows; r++) {
+      for (let c = 0; c < snap.cols; c++) {
+        if (snap.grid[r][c].kind === 'giftbox') return { row: r, col: c };
+      }
     }
-
-    // Step 2: Guide Hand #1 (3× berry_cake) -> Cell (1, 1) next to 3× berry_cake at (1, 2)!
-    if (snap.moves === 1 && snap.hand[1] && !snap.hand[1].used && snap.grid[1]?.[1]?.kind === 'empty') {
-      return {
-        active: true,
-        text: '太棒了！再把「草莓蛋糕」拖到发光格',
-        subText: '也可以先点选托盘、再点空格放置，轻松零误触～',
-        fromPt: boardView.getHandTrayScreenPos(1),
-        toPt: boardView.getCellScreenPos(1, 1),
-        clock: tutorialClock,
-        canSkip: true,
-      };
+    for (let r = 0; r < snap.rows; r++) {
+      for (let c = 0; c < snap.cols; c++) {
+        if (snap.grid[r][c].kind === 'placed') return { row: r, col: c };
+      }
     }
-
-    return null;
+    return tool === 'clearCol' ? { row: 0, col: Math.floor(snap.cols / 2) } : null;
   };
 
   const handleMoveResult = (res: MoveResult | null) => {
     if (!res) return;
-    resetIdle();
     const snap = engine.getState();
-    const lv = engine.getLevel();
-    if (res.comboLevel > maxComboThisLevel) maxComboThisLevel = res.comboLevel;
     boardView.playMoveResult(res, snap);
+    idleClock = 0;
+    cachedIdleMove = null;
 
-    // Clear 1-shot contextual mechanic tip after player makes first move
-    if (mechanicTip && snap.moves >= 1) {
-      if (mechanicTip.includes('蝴蝶结礼盒')) save.seenBoxTip = true;
-      else if (mechanicTip.includes('玻璃罩')) save.seenClocheTip = true;
-      else if (mechanicTip.includes('极难 Boss')) save.seenBossTip = true;
-      mechanicTip = null;
-      persistSave(plat, save);
+    if (res.comboLevel > maxComboThisLevel) maxComboThisLevel = res.comboLevel;
+
+    // Tally served counts & live score + trigger ACNH 2D Floating VFX Stickers & Particles!
+    const mult = isDailyRun ? 2 : 1;
+    if (res.packedPlates.length > 0) {
+      for (const pk of res.packedPlates) {
+        save.skuServedCounts[pk.sku] = (save.skuServedCounts[pk.sku] ?? 0) + 1;
+      }
+      const pts = (res.comboLevel >= 3 ? 500 : res.comboLevel === 2 ? 250 : 100 * res.packedPlates.length) * mult;
+      levelScoreAccum += pts;
+
+      const first = res.packedPlates[0];
+      const cellPt = boardView.getCellScreenPos(first.row, first.col) ?? [curW * 0.5, curH * 0.42];
+      let remainingPlaced = 0;
+      for (const row of snap.grid) for (const c of row) if (c.kind === 'placed') remainingPlaced++;
+
+      if (remainingPlaced === 0 && snap.totalPacks >= 2) {
+        hud.spawnVfx('perfect_clear', curW * 0.5, curH * 0.30);
+      } else if (res.comboLevel >= 3) {
+        hud.spawnVfx('combo3', curW * 0.5, curH * 0.30, `COMBO ×${res.comboLevel} · +${pts}`);
+      } else if (res.comboLevel === 2) {
+        hud.spawnVfx('combo2', curW * 0.5, curH * 0.30, `COMBO ×2 · +${pts}`);
+      } else {
+        hud.spawnVfx('pack_single', cellPt[0], cellPt[1] - 12, `+${pts}`);
+      }
+
+      if (first.matchedQuota) {
+        const q = engine.getLevel().quotas.find((x) => x.sku === first.sku);
+        if (q && (snap.quotaDone[q.sku] ?? 0) === q.need) {
+          hud.spawnVfx('served_ok', curW * 0.5, curH * 0.22);
+        }
+      }
     }
 
-    // Complete Lv.1 interactive tutorial naturally after step 2!
-    if (!save.tutorialDone && lv.id === 1 && snap.moves >= 2) {
-      save.tutorialDone = true;
-      persistSave(plat, save);
-      comboToast = { text: '上手成功 · 自由凑齐订单吧 ✨', alpha: 1, yOff: 0, t: 0 };
-    } else if (res.comboLevel >= 2 || res.packedPlates.length >= 2) {
-      const text =
-        res.packedPlates.length >= 3
-          ? '一子三响 · 华丽满箱'
-          : res.packedPlates.length === 2
-            ? '双箱齐发 · 绝妙连锁'
-            : `连击 ×${res.comboLevel}`;
-      comboToast = { text, alpha: 1, yOff: 0, t: 0 };
+    if (res.unwrappedBoxes.length > 0) {
+      for (const b of res.unwrappedBoxes) {
+        if (b.opened) {
+          const bp = boardView.getCellScreenPos(b.row, b.col) ?? [curW * 0.5, curH * 0.44];
+          hud.spawnVfx('cooler_open', bp[0], bp[1] - 14);
+          levelScoreAccum += 80 * mult;
+        }
+      }
+    }
+
+    if (res.action === 'smash' && (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0)) {
+      const t = res.emptiedPlates[0] ?? res.unwrappedBoxes[0];
+      const pt = boardView.getCellScreenPos(t.row, t.col) ?? [curW * 0.5, curH * 0.44];
+      hud.spawnVfx('hammer_boom', pt[0], pt[1]);
+    } else if (res.action === 'clearCol') {
+      hud.spawnVfx('wand_clear', curW * 0.5, curH * 0.40);
     }
 
     if (res.status === 'won') {
+      const lv = engine.getLevel();
       const earned = computeLevelStars(lv, snap.moves);
       lastEarnedStars = earned;
-      winAnimT = 0;
-      winStarChimesPlayed = 0;
+      const moveBonus = Math.max(120, 680 - snap.moves * 15) * mult;
+      const starBonus = earned * 400 * mult;
+      lastLevelScore = Math.max(800, levelScoreAccum + moveBonus + starBonus);
+      save.totalScore += lastLevelScore;
+      save.streak += 1;
+
       if (lv.id <= TOTAL_LEVELS) {
         completedIds.add(lv.id);
         levelStars[lv.id] = Math.max(levelStars[lv.id] ?? 0, earned);
-        save.completed = [...completedIds];
-        save.levelStars = { ...levelStars };
-        persistSave(plat, save);
       }
-      boardView.celebrateWin();
+      if (lv.id === 1) save.tutorialDone = true;
+      if (isDailyRun) {
+        const dNum = Math.max(1, Math.min(21, new Date().getDate()));
+        if (!save.dailyCheckedDays.includes(dNum)) save.dailyCheckedDays.push(dNum);
+        save.dailyLastDate = todayKey();
+      }
+      winAnimT = 0;
+      winStarChimesPlayed = 0;
       audio.playWin();
       plat.vibrate('heavy');
+      boardView.celebrateWin();
+      screen = 'victory';
+      syncSave();
+    } else if (res.status === 'lost') {
+      audio.playUndo();
+      plat.vibrate('medium');
+      screen = 'rescue';
     }
     hud.markDirty();
   };
 
-  const handleHudAction = (id: string, payload?: any): boolean => {
-    if (id === 'noop') return true;
-    audio.unlock();
-    resetIdle();
+  const setSliderFromX = (which: 'bgm' | 'sfx', x: number, geom: { left: number; width: number }) => {
+    const val = Math.max(0, Math.min(1, (x - geom.left) / Math.max(1, geom.width)));
+    if (which === 'bgm') {
+      audio.setBgmVolume(val);
+      boardView.setMusicPlaying(!audio.muted && val > 0.01);
+    } else {
+      audio.setSfxVolume(val);
+    }
+    syncSave();
+    hud.markDirty();
+  };
 
-    if (id === 'start_game') {
-      showTitle = false;
-      drawerOpen = false;
-      boardView.setTitleMode(false);
-      tuningPanel?.setFabVisible(true);
-      audio.playPick();
-      plat.vibrate('light');
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'open_title') {
-      drawerOpen = false;
-      activeTool = null;
-      boardView.setToolMode('none');
-      showTitle = true;
-      boardView.setTitleMode(true);
-      tuningPanel?.setFabVisible(false);
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'skip_tutorial') {
-      save.tutorialDone = true;
-      persistSave(plat, save);
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'open_levels') {
-      drawerOpen = !drawerOpen;
-      if (drawerOpen) drawerPage = Math.floor(curLevelIdx / 20);
-      activeTool = null;
-      boardView.setToolMode('none');
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'close_levels') {
-      drawerOpen = false;
-      audio.playUndo();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'drawer_page' && typeof payload === 'number') {
-      drawerPage = Math.max(0, Math.min(Math.ceil(LEVELS.length / 20) - 1, payload));
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'toggle_weather') {
-      weatherLockedByUser = true;
-      const curIdx = DAY_CYCLE_ORDER.indexOf(boardView.getWeather());
-      const nextId = DAY_CYCLE_ORDER[(curIdx + 1) % DAY_CYCLE_ORDER.length];
-      applyWeatherMood(nextId, false, true);
-      audio.playPick();
-      plat.vibrate('light');
-      return true;
-    }
-    if (id === 'toggle_mute') {
-      audio.muted = !audio.muted;
-      boardView.setMusicPlaying(!audio.muted);
-      save.muted = audio.muted;
-      persistSave(plat, save);
-      if (!audio.muted) audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'restart') {
-      activeTool = null;
-      winDemoActive = false;
-      winAnimT = 0;
-      winStarChimesPlayed = 0;
-      maxComboThisLevel = 1;
-      boardView.setToolMode('none');
-      engine.restart();
-      audio.playUndo();
-      boardView.syncSnapshot(engine.getState(), true);
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'next_level') {
-      audio.playPick();
-      if (engine.getLevel().id === 999) {
-        openLevel(curLevelIdx, buildRandomChallengeLevel((Date.now() & 0xffffff) + 17));
-      } else if (curLevelIdx + 1 < LEVELS.length) {
-        openLevel(curLevelIdx + 1);
-      } else {
-        openLevel(curLevelIdx, buildRandomChallengeLevel(20261209));
+  const handleHudTap = (hit: { id: string; payload?: any }, tapX: number): boolean => {
+    audio.unlock();
+
+    switch (hit.id) {
+      case 'splash_continue':
+        if (splashProgress >= 0.35) {
+          screen = 'lobby';
+          syncBackdropStage();
+        }
+        return true;
+
+      case 'start_play': {
+        let highest = 1;
+        for (const id of completedIds) if (id >= highest && id < TOTAL_LEVELS) highest = id + 1;
+        openLevel(highest - 1);
+        return true;
       }
-      return true;
-    }
-    if (id === 'pick_level' && typeof payload === 'number') {
-      audio.playPick();
-      openLevel(payload);
-      return true;
-    }
-    if (id === 'pick_random') {
-      audio.playPick();
-      openLevel(curLevelIdx, buildRandomChallengeLevel(20261209 + Math.floor(Math.random() * 900)));
-      return true;
-    }
-    if (id === 'tool_undo') {
-      if (engine.undo()) {
+
+      case 'open_levels':
+        screen = 'levels';
+        returnScreen = 'lobby';
+        levelPage = Math.floor(curLevelIdx / 20);
+        syncBackdropStage();
+        return true;
+
+      case 'open_book':
+        screen = 'book';
+        returnScreen = 'lobby';
+        syncBackdropStage();
+        return true;
+
+      case 'open_daily':
+        screen = 'daily';
+        returnScreen = 'lobby';
+        syncBackdropStage();
+        return true;
+
+      case 'open_leaderboard':
+        screen = 'leaderboard';
+        returnScreen = 'lobby';
+        syncBackdropStage();
+        return true;
+
+      case 'open_jukebox':
+        screen = 'jukebox';
+        returnScreen = 'lobby';
+        syncBackdropStage();
+        return true;
+
+      case 'open_pause':
+        returnScreen = screen === 'gameplay' ? 'gameplay' : 'lobby';
+        screen = 'pause';
         activeTool = null;
-        winDemoActive = false;
         boardView.setToolMode('none');
-        audio.playUndo();
-        boardView.syncSnapshot(engine.getState(), false);
-        hud.markDirty();
+        syncBackdropStage();
+        return true;
+
+      case 'claim_supply': {
+        const tk = todayKey();
+        if (save.supplyLastDate === tk) {
+          showToast('今日海滩补给已领取，明天再来领吧～');
+        } else {
+          save.supplyLastDate = tk;
+          bonusToolsCarry.smash += 1;
+          bonusToolsCarry.reroll += 1;
+          bonusToolsCarry.clearCol += 1;
+          audio.playWin();
+          showToast('🎁 已领取补给：下局全道具 +1！');
+          syncSave();
+        }
+        return true;
       }
-      return true;
+
+      case 'close_modal':
+        screen = returnScreen;
+        syncBackdropStage();
+        return true;
+
+      case 'go_lobby':
+        screen = 'lobby';
+        returnScreen = 'lobby';
+        activeTool = null;
+        boardView.setToolMode('none');
+        syncBackdropStage();
+        return true;
+
+      case 'levels_page':
+        levelPage = Math.max(0, Math.min(4, Number(hit.payload) || 0));
+        hud.markDirty();
+        return true;
+
+      case 'select_level': {
+        const lvId = Number(hit.payload) || 1;
+        openLevel(lvId - 1);
+        return true;
+      }
+
+      case 'book_tab':
+        bookTab = hit.payload === 'mechanics' ? 'mechanics' : 'skus';
+        hud.markDirty();
+        return true;
+
+      case 'book_select_sku':
+        bookSelectedSku = hit.payload as SkuId;
+        audio.playPick();
+        hud.markDirty();
+        return true;
+
+      case 'leaderboard_tab':
+        leaderboardTab = hit.payload === 'global' ? 'global' : 'friends';
+        hud.markDirty();
+        return true;
+
+      case 'start_daily': {
+        const seed = parseInt(todayKey().replace(/-/g, ''), 10) || 20261210;
+        openLevel(curLevelIdx, buildRandomChallengeLevel(seed), true);
+        return true;
+      }
+
+      case 'set_weather': {
+        const wid = hit.payload as WeatherId;
+        save.autoWeather = false;
+        boardView.setTimeCycleSpeed(0);
+        applyWeatherMood(wid, false);
+        audio.playPick();
+        syncSave();
+        return true;
+      }
+
+      case 'cycle_weather_mode': {
+        if (save.autoWeather) {
+          save.autoWeather = false;
+          boardView.setTimeCycleSpeed(0);
+          applyWeatherMood('sunny', false);
+        } else {
+          const curIdx = DAY_CYCLE_ORDER.indexOf(boardView.getWeather());
+          if (curIdx >= DAY_CYCLE_ORDER.length - 1) {
+            save.autoWeather = true;
+            boardView.setTimeCycleSpeed(1.0);
+          } else {
+            applyWeatherMood(DAY_CYCLE_ORDER[curIdx + 1], false);
+          }
+        }
+        audio.playPick();
+        syncSave();
+        return true;
+      }
+
+      case 'toggle_auto_weather':
+        save.autoWeather = !save.autoWeather;
+        boardView.setTimeCycleSpeed(save.autoWeather ? 1.0 : 0);
+        audio.playPick();
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'track_prev':
+        audio.setTrack(audio.trackIdx - 1);
+        audio.playPick();
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'track_next':
+        audio.setTrack(audio.trackIdx + 1);
+        audio.playPick();
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'toggle_mute':
+        audio.muted = !audio.muted;
+        boardView.setMusicPlaying(!audio.muted && audio.bgmVolume > 0.01);
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'toggle_haptics':
+        save.hapticsOn = !save.hapticsOn;
+        VIBE.on = save.hapticsOn;
+        if (VIBE.on) plat.vibrate('light');
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'slider_bgm':
+        activeSlider = 'bgm';
+        activeSliderGeom = hit.payload;
+        setSliderFromX('bgm', tapX, hit.payload);
+        return true;
+
+      case 'slider_sfx':
+        activeSlider = 'sfx';
+        activeSliderGeom = hit.payload;
+        setSliderFromX('sfx', tapX, hit.payload);
+        audio.playPick();
+        return true;
+
+      case 'restart_level':
+        openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined, isDailyRun);
+        return true;
+
+      case 'next_level':
+        if (curBaseLevel.id === 999) {
+          screen = 'daily';
+          returnScreen = 'lobby';
+          syncBackdropStage();
+        } else if (curLevelIdx + 1 < LEVELS.length) {
+          openLevel(curLevelIdx + 1);
+        } else {
+          screen = 'levels';
+          returnScreen = 'lobby';
+          syncBackdropStage();
+        }
+        return true;
+
+      case 'replay_ftue':
+        save.tutorialDone = false;
+        openLevel(0);
+        syncSave();
+        return true;
+
+      case 'skip_tutorial':
+        save.tutorialDone = true;
+        audio.playPick();
+        syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'rescue_undo':
+        if (engine.undo()) {
+          audio.playUndo();
+          screen = 'gameplay';
+          boardView.syncSnapshot(engine.getState(), false);
+          syncBackdropStage();
+        } else {
+          openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined, isDailyRun);
+        }
+        return true;
+
+      case 'rescue_smash': {
+        // Grant 1 free rescue smash if empty so rescue CTA always rescues!
+        const stNow = engine.getState();
+        if (stNow.tools.smash <= 0) {
+          (stNow.tools as Record<ToolId, number>).smash = 1;
+        }
+        // Revert lost flag gently by undoing 1 step if available OR activating smash directly
+        screen = 'gameplay';
+        activeTool = 'smash';
+        hoveredToolCell = findDefaultToolTarget('smash');
+        boardView.setToolMode('smash');
+        syncBackdropStage();
+        showToast('点选任意冰桶或托盘即可敲开腾出空位！');
+        return true;
+      }
+
+      case 'undo':
+        if (engine.canUndo()) {
+          engine.undo();
+          activeTool = null;
+          boardView.setToolMode('none');
+          boardView.syncSnapshot(engine.getState(), false);
+          audio.playUndo();
+          hud.markDirty();
+        }
+        return true;
+
+      case 'tool_smash':
+        if (activeTool === 'smash') {
+          activeTool = null;
+          hoveredToolCell = null;
+          boardView.setToolMode('none');
+        } else if (engine.getState().tools.smash > 0) {
+          activeTool = 'smash';
+          hoveredToolCell = findDefaultToolTarget('smash');
+          boardView.selectHandTray(-1);
+          boardView.setToolMode('smash');
+          audio.playPick();
+        } else {
+          showToast('碎盘锤次数已用完，大厅「补给」可领免费道具！');
+        }
+        hud.markDirty();
+        return true;
+
+      case 'tool_reroll':
+        if (engine.getState().tools.reroll > 0) {
+          const res = engine.useToolReroll();
+          if (res) {
+            activeTool = null;
+            boardView.setToolMode('none');
+            boardView.syncSnapshot(engine.getState(), true);
+            audio.playPick();
+            hud.markDirty();
+          }
+        } else {
+          showToast('换一批次数已用完，大厅「补给」可领免费道具！');
+        }
+        return true;
+
+      case 'tool_clearCol':
+        if (activeTool === 'clearCol') {
+          activeTool = null;
+          hoveredToolCell = null;
+          boardView.setToolMode('none');
+        } else if (engine.getState().tools.clearCol > 0) {
+          activeTool = 'clearCol';
+          hoveredToolCell = findDefaultToolTarget('clearCol');
+          boardView.selectHandTray(-1);
+          boardView.setToolMode('clearCol');
+          audio.playPick();
+        } else {
+          showToast('清整列次数已用完，大厅「补给」可领免费道具！');
+        }
+        hud.markDirty();
+        return true;
     }
-    if (id === 'tool_reroll') {
-      activeTool = null;
-      boardView.setToolMode('none');
-      handleMoveResult(engine.useToolReroll());
-      return true;
-    }
-    if (id === 'tool_smash') {
-      activeTool = activeTool === 'smash' ? null : 'smash';
-      boardView.setToolMode(activeTool === 'smash' ? 'smash' : 'none');
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
-    if (id === 'tool_clearCol') {
-      activeTool = activeTool === 'clearCol' ? null : 'clearCol';
-      boardView.setToolMode(activeTool === 'clearCol' ? 'clearCol' : 'none');
-      audio.playPick();
-      hud.markDirty();
-      return true;
-    }
+
     return false;
   };
 
-  // Dual-Mode Anti-Misdrop Pointer Interaction (Drag-and-Drop + Tap-to-Select -> Tap-Cell-to-Place)
-  let activePointerId: number | null = null;
+  // Pointer input state
   let downX = 0;
   let downY = 0;
-  let pendingTrayIdx = -1;
-  let dragMoved = false;
-  const liftBiasZ = isMobile ? -0.24 : 0;
+  let pointerIsDown = false;
+  let draggingHand = false;
+  let downHandIndex = -1;
+  let movedFar = false;
 
   plat.onPointer((type, pt) => {
-    audio.unlock();
-    if (type === 'down') resetIdle();
+    const x = pt.x;
+    const y = pt.y;
 
     if (type === 'down') {
-      const hit = hud.hitTest(pt.x, pt.y);
-      if (hit) {
-        boardView.selectHandTray(-1);
-        handleHudAction(hit.id, hit.payload);
-        return;
-      }
-      // Clicking the spinning 3D vinyl turntable on the bar counter toggles music (even on Title Screen!)
-      if (!drawerOpen && boardView.hitTestTurntable(pt.x, pt.y)) {
-        handleHudAction('toggle_mute');
-        return;
-      }
-      if (showTitle || drawerOpen || engine.getState().status !== 'playing' || boardView.isAnimating()) return;
+      pointerIsDown = true;
+      downX = x;
+      downY = y;
+      movedFar = false;
+      draggingHand = false;
+      downHandIndex = -1;
+      activeSlider = null;
+      audio.unlock();
 
-      // Active tool targeting mode (smash or clearCol)
+      // 1. HUD Hit Regions Always Take Priority
+      const hit = hud.hitTest(x, y);
+      if (hit && handleHudTap(hit, x)) return;
+
+      // Ignore board interaction on non-gameplay screens
+      if (screen !== 'gameplay') return;
+      if (boardView.isAnimating()) return;
+
+      // 2. Tap spinning turquoise vinyl turntable -> opens U11 Ambience & Vinyl Jukebox!
+      if (activeTool === null && boardView.hitTestTurntable(x, y)) {
+        screen = 'jukebox';
+        returnScreen = 'gameplay';
+        audio.playPick();
+        hud.markDirty();
+        return;
+      }
+
+      const snap = engine.getState();
+
+      // 3. Active Tool Target Application
       if (activeTool === 'smash') {
-        boardView.selectHandTray(-1);
-        const cell = boardView.hitTestBoardCell(pt.x, pt.y);
+        const cell = boardView.hitTestBoardCell(x, y, false, snap);
         if (cell) {
           const res = engine.useToolSmash(cell.row, cell.col);
           if (res) {
             activeTool = null;
+            hoveredToolCell = null;
             boardView.setToolMode('none');
             handleMoveResult(res);
           }
-        } else {
-          activeTool = null;
-          boardView.setToolMode('none');
-          hud.markDirty();
         }
         return;
       }
       if (activeTool === 'clearCol') {
-        boardView.selectHandTray(-1);
-        const cell = boardView.hitTestBoardCell(pt.x, pt.y);
+        const cell = boardView.hitTestBoardCell(x, y, false, snap);
         if (cell) {
           const res = engine.useToolClearCol(cell.col);
           if (res) {
             activeTool = null;
+            hoveredToolCell = null;
             boardView.setToolMode('none');
             handleMoveResult(res);
           }
-        } else {
-          activeTool = null;
-          boardView.setToolMode('none');
-          hud.markDirty();
         }
         return;
       }
 
-      // Clicking/grabbing one of the 3 bottom hand trays: trigger instant tap-wiggle feedback immediately!
-      const trayIdx = boardView.hitTestHandTray(pt.x, pt.y);
-      if (trayIdx >= 0) {
-        activePointerId = pt.id;
-        downX = pt.x;
-        downY = pt.y;
-        pendingTrayIdx = trayIdx;
-        dragMoved = false;
-        boardView.touchHandTray(trayIdx);
+      // 4. Hand tray drag pickup OR tap-to-place
+      const handIdx = boardView.hitTestHandTray(x, y);
+      if (handIdx >= 0) {
+        downHandIndex = handIdx;
+        draggingHand = true;
+        const liftOff = isMobile ? 54 : 18;
+        boardView.beginDrag(handIdx, x, y, liftOff);
+        boardView.touchHandTray(handIdx);
+        hud.markDirty();
         return;
       }
 
-      // If a tray is already selected in Tap-to-Place mode, tapping any empty cell drops it immediately
+      // Tap-to-place onto open board cell when a hand tray is selected
       const selIdx = boardView.getSelectedHandIndex();
       if (selIdx >= 0) {
-        const snap = engine.getState();
-        const cell = boardView.hitTestBoardCell(pt.x, pt.y, true, snap);
+        const cell = boardView.hitTestBoardCell(x, y, true, snap);
         if (cell) {
+          boardView.selectHandTray(-1);
           const res = engine.placeTray(selIdx, cell.row, cell.col);
-          if (res) {
-            handleMoveResult(res);
-            return;
-          }
+          if (res) handleMoveResult(res);
+          return;
         }
         boardView.selectHandTray(-1);
         hud.markDirty();
       }
     } else if (type === 'move') {
-      if (activeTool !== null) {
-        boardView.updateToolHover(pt.x, pt.y);
+      if (pointerIsDown && activeSlider && activeSliderGeom) {
+        setSliderFromX(activeSlider, x, activeSliderGeom);
         return;
       }
-      if (activePointerId !== null && pt.id === activePointerId) {
-        if (!dragMoved && pendingTrayIdx >= 0) {
-          if (Math.hypot(pt.x - downX, pt.y - downY) >= 8) {
-            dragMoved = true;
-            boardView.beginDrag(pendingTrayIdx, pt.x, pt.y, liftBiasZ);
-            hud.markDirty();
-          }
-        }
-        if (dragMoved && boardView.getDraggingIndex() >= 0) {
-          boardView.updateDrag(
-            pt.x,
-            pt.y,
-            engine.getState(),
-            (ti, r, c) => engine.previewPlace(ti, r, c),
-            liftBiasZ,
-          );
-        }
-      } else if (boardView.getSelectedHandIndex() >= 0 && !boardView.isAnimating()) {
-        boardView.updateSelectHover(
-          pt.x,
-          pt.y,
+      if (screen !== 'gameplay') return;
+
+      if (draggingHand && pointerIsDown) {
+        if (Math.hypot(x - downX, y - downY) > 10) movedFar = true;
+        const liftOff = isMobile ? 54 : 18;
+        boardView.updateDrag(
+          x,
+          y,
           engine.getState(),
           (ti, r, c) => engine.previewPlace(ti, r, c),
+          liftOff,
         );
-      }
-    } else if (type === 'up' || type === 'cancel') {
-      if (activePointerId !== null && pt.id === activePointerId) {
-        if (dragMoved) {
-          const trayIdx = boardView.getDraggingIndex();
-          const dropCell =
-            type === 'up' && trayIdx >= 0
-              ? boardView.updateDrag(
-                  pt.x,
-                  pt.y,
-                  engine.getState(),
-                  (ti, r, c) => engine.previewPlace(ti, r, c),
-                  liftBiasZ,
-                )
-              : null;
-          if (trayIdx >= 0 && dropCell) {
-            const res = engine.placeTray(trayIdx, dropCell.row, dropCell.col);
-            if (res) {
-              handleMoveResult(res);
-            } else {
-              boardView.cancelDrag();
-            }
-          } else {
-            boardView.cancelDrag();
-          }
-        } else if (type === 'up' && pendingTrayIdx >= 0) {
-          const curSel = boardView.getSelectedHandIndex();
-          boardView.selectHandTray(curSel === pendingTrayIdx ? -1 : pendingTrayIdx);
+      } else if (activeTool === 'smash' || activeTool === 'clearCol') {
+        boardView.updateToolHover(x, y);
+        const hCell = boardView.hitTestBoardCell(x, y, false, engine.getState());
+        if (hCell) {
+          hoveredToolCell = hCell;
           hud.markDirty();
         }
-        activePointerId = null;
-        pendingTrayIdx = -1;
-        dragMoved = false;
+      } else if (boardView.getSelectedHandIndex() >= 0) {
+        boardView.updateSelectHover(x, y, engine.getState(), (ti, r, c) => engine.previewPlace(ti, r, c));
       }
-    }
-  });
-
-  // Keyboard shortcuts on desktop (Z = Undo, R = Restart, L = Levels, T = Tuning Panel)
-  plat.onKey?.((type, code) => {
-    if (type !== 'down') return;
-    if (code === 'KeyZ') handleHudAction('tool_undo');
-    else if (code === 'KeyR') handleHudAction('restart');
-    else if (code === 'KeyL') handleHudAction('open_levels');
-    else if (code === 'KeyT') tuningPanel?.toggle();
-  });
-
-  let lastBoardCalls = 0;
-  let lastBoardTris = 0;
-  let lastDomWeather: WeatherId = boardView.getWeather();
-  let backdropSyncAccum = 0;
-
-  // Frame loop
-  let lastNow = plat.now();
-  const frame = (now: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
-    lastNow = now;
-    tutorialClock += dt;
-
-    boardView.update(dt);
-    postfx.applyWeather(boardView.weatherState);
-
-    // Smoothly keep outer desktop sky aura & top-right weather emblem synced to the live day-night cycle!
-    backdropSyncAccum += dt;
-    if (backdropSyncAccum >= 0.25) {
-      backdropSyncAccum = 0;
-      syncPageBackdrop();
-      const curW = boardView.getWeather();
-      if (curW !== lastDomWeather) {
-        lastDomWeather = curW;
+    } else if (type === 'up' || type === 'cancel') {
+      activeSlider = null;
+      activeSliderGeom = null;
+      if (draggingHand && pointerIsDown) {
+        const snap = engine.getState();
+        const liftOff = isMobile ? 54 : 18;
+        const dropCell = movedFar
+          ? boardView.updateDrag(x, y, snap, (ti, r, c) => engine.previewPlace(ti, r, c), liftOff)
+          : null;
+        const idx = downHandIndex;
+        boardView.cancelDrag();
+        if (movedFar && dropCell && idx >= 0) {
+          boardView.selectHandTray(-1);
+          const res = engine.placeTray(idx, dropCell.row, dropCell.col);
+          if (res) handleMoveResult(res);
+        } else if (!movedFar && idx >= 0) {
+          const curSel = boardView.getSelectedHandIndex();
+          boardView.selectHandTray(curSel === idx ? -1 : idx);
+        }
         hud.markDirty();
       }
+      pointerIsDown = false;
+      draggingHand = false;
+      downHandIndex = -1;
+    }
+  });
+
+  // Keyboard shortcuts (Escape toggles Pause, Z undo, R restart)
+  plat.onKey((type, code) => {
+    if (type !== 'down') return;
+    if (code === 'Escape') {
+      if (screen === 'gameplay') {
+        returnScreen = 'gameplay';
+        screen = 'pause';
+        syncBackdropStage();
+      } else if (screen === 'pause' || screen === 'levels' || screen === 'book' || screen === 'daily' || screen === 'leaderboard' || screen === 'jukebox') {
+        screen = returnScreen;
+        syncBackdropStage();
+      }
+    } else if (screen === 'gameplay' && code === 'KeyZ') {
+      if (engine.undo()) {
+        audio.playUndo();
+        boardView.syncSnapshot(engine.getState(), false);
+        hud.markDirty();
+      }
+    } else if (screen === 'gameplay' && code === 'KeyR') {
+      openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined, isDailyRun);
+    }
+  });
+
+  // Build interactive Lv.1 FTUE overlay state (U03A)
+  const buildTutorialState = (): TutorialOverlayState | null => {
+    if (screen !== 'gameplay' || save.tutorialDone) return null;
+    const lv = engine.getLevel();
+    const snap = engine.getState();
+    if (lv.id !== 1 || snap.status !== 'playing') return null;
+
+    if (snap.moves === 0 && !snap.hand[0]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
+      return {
+        active: true,
+        text: '把左下「玫瑰特调」拖到发光空格',
+        subText: '相邻同款自动聚拢，满6份自动出杯！',
+        fromPt: boardView.getHandTrayScreenPos(0),
+        toPt: boardView.getCellScreenPos(1, 1),
+        targetRect: boardView.cellScreenRect(1, 1),
+        clock,
+        canSkip: true,
+      };
+    }
+    if (snap.moves === 1 && !snap.hand[1]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
+      return {
+        active: true,
+        text: '干得漂亮！再拖「草莓奶油」到中间',
+        subText: '凑满 6 份就能完成第二单啦～',
+        fromPt: boardView.getHandTrayScreenPos(1),
+        toPt: boardView.getCellScreenPos(1, 1),
+        targetRect: boardView.cellScreenRect(1, 1),
+        clock,
+        canSkip: true,
+      };
+    }
+    return null;
+  };
+
+  let lastTs = plat.now();
+  let lastBoardCalls = 0;
+  let lastBoardTris = 0;
+
+  const frame = (ts: number) => {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+    clock += dt;
+
+    // Auto-advance splash screen smoothly once fonts & 106 sprites finish loading
+    if (screen === 'splash') {
+      const targetP = hud.isReady() ? 1.0 : Math.min(0.92, hud.kit.progress() * 0.92);
+      splashProgress = Math.min(targetP, splashProgress + dt * 0.72);
+      hud.markDirty();
+      if (splashProgress >= 0.995 && hud.isReady() && fontReady && clock > 1.35) {
+        screen = 'lobby';
+        syncBackdropStage();
+      }
     }
 
-    if (comboToast) {
-      comboToast.t += dt;
-      comboToast.yOff = comboToast.t * 44;
-      comboToast.alpha = Math.max(0, 1 - Math.max(0, comboToast.t - 0.55) / 0.65);
-      if (comboToast.t >= 1.2) comboToast = null;
+    boardView.update(dt);
+    hud.stepVfx(dt);
+
+    if (bannerToast) {
+      bannerToast.t += dt;
+      bannerToast.alpha = bannerToast.t < 2.2 ? 1 : Math.max(0, 1 - (bannerToast.t - 2.2) / 0.5);
+      if (bannerToast.t >= 2.7) bannerToast = null;
       hud.markDirty();
     }
 
-    // Decay goal-chip elastic arrival pop timers
     for (const k of Object.keys(goalPopTimers) as SkuId[]) {
       const v = goalPopTimers[k];
       if (v !== undefined && v > 0) {
@@ -777,52 +1132,36 @@ function bootstrap(): void {
       }
     }
 
-    const rawSnap = engine.getState();
-    const effectiveSnap = winDemoActive
-      ? {
-          ...rawSnap,
-          status: 'won' as const,
-          moves: rawSnap.moves > 0 ? rawSnap.moves : 28,
-          totalPacks:
-            rawSnap.totalPacks > 0
-              ? rawSnap.totalPacks
-              : engine.getLevel().quotas.reduce((s, q) => s + q.need, 0),
-        }
-      : rawSnap;
-    const isWon = effectiveSnap.status === 'won';
-
-    // Advance victory 1-2-3 sequential star reveal + crisp star chime ticks
-    if (isWon && !drawerOpen && !showTitle) {
+    if (screen === 'victory') {
       winAnimT = Math.min(2.5, winAnimT + dt);
-      const starsDue = Math.min(lastEarnedStars, Math.floor(winAnimT / 0.22) + 1);
-      if (starsDue > winStarChimesPlayed && winAnimT >= winStarChimesPlayed * 0.22 + 0.04) {
+      const starsDue = Math.min(lastEarnedStars, Math.floor((winAnimT - 0.12) / 0.26) + 1);
+      if (starsDue > winStarChimesPlayed && winAnimT >= 0.22 + winStarChimesPlayed * 0.26) {
         winStarChimesPlayed++;
-        if (!winDemoActive) audio.playClink(winStarChimesPlayed + 1);
+        audio.playClink(winStarChimesPlayed + 1);
       }
+      hud.markDirty();
     }
 
-    const tutorial = !showTitle ? buildTutorialState() : null;
+    const snap = engine.getState();
+    const tutorial = buildTutorialState();
 
-    // Smart 7.5s Idle Hint (gentle pulsing halo when player pauses in active play)
+    // Gentle 8.5s Idle Hint during active gameplay
     let idleHint: IdleHintState | null = null;
     const canIdleHint =
-      !showTitle &&
-      !drawerOpen &&
+      screen === 'gameplay' &&
       !tutorial?.active &&
-      effectiveSnap.status === 'playing' &&
+      snap.status === 'playing' &&
       !boardView.isAnimating() &&
       boardView.getDraggingIndex() < 0 &&
       activeTool === null;
     if (canIdleHint) {
       idleClock += dt;
-      if (idleClock >= 7.5) {
+      if (idleClock >= 8.5) {
         if (!cachedIdleMove) cachedIdleMove = engine.pickBestMove();
         if (cachedIdleMove) {
           const fp = boardView.getHandTrayScreenPos(cachedIdleMove.trayIndex);
           const tp = boardView.getCellScreenPos(cachedIdleMove.row, cachedIdleMove.col);
-          if (fp && tp) {
-            idleHint = { fromPt: fp, toPt: tp, clock: tutorialClock };
-          }
+          if (fp && tp) idleHint = { fromPt: fp, toPt: tp, clock };
         }
       }
     } else {
@@ -830,35 +1169,58 @@ function bootstrap(): void {
       cachedIdleMove = null;
     }
 
-    // Low-Space 1-Empty-Slot Warning Pulse
+    // Low-space 1-slot warning pulse
     let lowSpaceCellPt: [number, number] | null = null;
     if (canIdleHint && engine.countEmptySlots() === 1) {
-      for (let r = 0; r < effectiveSnap.rows && !lowSpaceCellPt; r++) {
-        for (let c = 0; c < effectiveSnap.cols && !lowSpaceCellPt; c++) {
-          if (effectiveSnap.grid[r][c].kind === 'empty') {
-            lowSpaceCellPt = boardView.getCellScreenPos(r, c);
-          }
+      for (let r = 0; r < snap.rows && !lowSpaceCellPt; r++) {
+        for (let c = 0; c < snap.cols && !lowSpaceCellPt; c++) {
+          if (snap.grid[r][c].kind === 'empty') lowSpaceCellPt = boardView.getCellScreenPos(r, c);
         }
       }
     }
 
+    // Compute active tool target rect on 3D board
+    let toolTargetRect: [number, number, number, number] | null = null;
+    if (screen === 'gameplay' && (activeTool === 'smash' || activeTool === 'clearCol')) {
+      const target = hoveredToolCell ?? findDefaultToolTarget(activeTool);
+      if (target) toolTargetRect = boardView.cellScreenRect(target.row, target.col);
+    }
+
     hud.renderIfNeeded({
+      screen,
+      returnScreen,
+      clock,
+      splashProgress,
       level: engine.getLevel(),
-      snap: effectiveSnap,
+      snap,
+      initialBoxes,
+      goalDisplayOverride,
       canUndo: engine.canUndo(),
       activeTool,
+      toolTargetRect,
       selectedTray: boardView.getSelectedHandIndex(),
       muted: audio.muted,
+      bgmVolume: audio.bgmVolume,
+      sfxVolume: audio.sfxVolume,
+      hapticsOn: save.hapticsOn,
       weather: boardView.getWeather(),
-      showTitle,
-      titleClock: tutorialClock,
-      drawerOpen,
-      drawerPage,
+      autoWeather: save.autoWeather,
+      trackIdx: audio.trackIdx,
+      allLevels: LEVELS,
       completedIds,
       levelStars,
       totalStars: computeTotalStars(),
-      allLevels: LEVELS,
-      comboToast,
+      totalScore: save.totalScore,
+      lastLevelScore,
+      streak: save.streak,
+      dailyCheckedDays: save.dailyCheckedDays,
+      dailyPlayedToday: save.dailyLastDate === todayKey(),
+      supplyClaimedToday: save.supplyLastDate === todayKey(),
+      levelPage,
+      bookTab,
+      bookSelectedSku,
+      skuServedCounts: save.skuServedCounts,
+      leaderboardTab,
       tutorial,
       idleHint,
       lowSpaceCellPt,
@@ -866,12 +1228,15 @@ function bootstrap(): void {
       winAnimT,
       lastEarnedStars,
       maxComboThisLevel,
-      mechanicTip,
+      bannerToast,
     });
 
-    postfx.render();
-    lastBoardCalls = postfx.scenePass.lastCalls;
-    lastBoardTris = postfx.scenePass.lastTris;
+    // Render active 3D scene (Live 3D Beach Diorama for U01/U02/Meta OR Live 3D Beach-Bar Board for Gameplay!)
+    if (!boardView.renderActiveBackdrop(renderer)) {
+      postfx.render();
+      lastBoardCalls = postfx.scenePass.lastCalls;
+      lastBoardTris = postfx.scenePass.lastTris;
+    }
 
     renderer.setRenderTarget(null);
     renderer.setScissorTest(false);
@@ -883,98 +1248,150 @@ function bootstrap(): void {
   };
   plat.raf(frame);
 
-  // Debug & Automated QA interface (window.__dh)
+  // Automated QA & 15-Screen Verification Bus (window.__dh)
   G.__dh = {
-    title: (open: boolean, instant = true) => {
-      showTitle = open;
-      drawerOpen = false;
-      winDemoActive = false;
-      boardView.setTitleMode(open, instant);
-      tuningPanel?.setFabVisible(!open);
-      hud.markDirty();
-    },
-    winDemo: (stars: 1 | 2 | 3 = 3) => {
-      showTitle = false;
-      drawerOpen = false;
-      boardView.setTitleMode(false, true);
-      winDemoActive = true;
-      lastEarnedStars = stars;
-      maxComboThisLevel = 3;
-      winAnimT = 1.6;
-      boardView.celebrateWin();
-      hud.markDirty();
-    },
-    seedStars: (upToLevel: number) => {
-      for (let id = 1; id <= Math.min(TOTAL_LEVELS, upToLevel); id++) {
-        completedIds.add(id);
-        levelStars[id] = id % 5 === 0 ? 3 : id % 4 === 0 ? 2 : 3;
+    ready: () => hud.isReady() && fontReady,
+    screen: (code: string) => {
+      activeTool = null;
+      hoveredToolCell = null;
+      boardView.setToolMode('none');
+      hud.vfx.clear();
+      goalDisplayOverride = 'auto';
+
+      switch (code) {
+        case 'U01':
+          screen = 'splash';
+          splashProgress = 0.68;
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U02':
+          for (let id = 1; id <= 4; id++) {
+            completedIds.add(id);
+            levelStars[id] = 3;
+          }
+          screen = 'lobby';
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U03A':
+          save.tutorialDone = false;
+          openLevel(0);
+          applyWeatherMood('sunny', true);
+          break;
+        case 'U04':
+          save.tutorialDone = true;
+          openLevel(4); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
+          goalDisplayOverride = 'modeA';
+          applyWeatherMood('sunny', true);
+          break;
+        case 'U05':
+          save.tutorialDone = true;
+          openLevel(2); // Lv.3 Mode B+ Guest Orders!
+          goalDisplayOverride = 'modeB';
+          applyWeatherMood('sunny', true);
+          break;
+        case 'U06':
+          save.tutorialDone = true;
+          openLevel(4);
+          goalDisplayOverride = 'modeA';
+          applyWeatherMood('sakura_sunset', true);
+          activeTool = 'smash';
+          hoveredToolCell = findDefaultToolTarget('smash');
+          boardView.setToolMode('smash');
+          hud.vfx.spawnPinnedComboDemo(curW * 0.54, curH * 0.455, curW * 0.80);
+          break;
+        case 'U07':
+          for (let id = 1; id <= 4; id++) {
+            completedIds.add(id);
+            levelStars[id] = 3;
+          }
+          screen = 'levels';
+          returnScreen = 'lobby';
+          levelPage = 0;
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U08':
+          screen = 'book';
+          returnScreen = 'lobby';
+          bookTab = 'skus';
+          bookSelectedSku = 'rose_martini';
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U09':
+          screen = 'daily';
+          returnScreen = 'lobby';
+          applyWeatherMood('sakura_sunset', true);
+          syncBackdropStage();
+          break;
+        case 'U10':
+          screen = 'leaderboard';
+          returnScreen = 'lobby';
+          leaderboardTab = 'friends';
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U11':
+          screen = 'jukebox';
+          returnScreen = 'lobby';
+          applyWeatherMood('sakura_sunset', true);
+          syncBackdropStage();
+          break;
+        case 'U13':
+          save.tutorialDone = true;
+          openLevel(4);
+          returnScreen = 'gameplay';
+          screen = 'pause';
+          applyWeatherMood('sunny', true);
+          syncBackdropStage();
+          break;
+        case 'U14':
+          save.tutorialDone = true;
+          openLevel(4);
+          applyWeatherMood('sakura_sunset', true);
+          lastEarnedStars = 3;
+          lastLevelScore = 2680;
+          maxComboThisLevel = 3;
+          winAnimT = 1.8;
+          screen = 'victory';
+          syncBackdropStage();
+          break;
+        case 'U15':
+          save.tutorialDone = true;
+          openLevel(4);
+          applyWeatherMood('starry_breeze', true);
+          screen = 'rescue';
+          syncBackdropStage();
+          break;
       }
       hud.markDirty();
+      return screen;
     },
     level: (n: number) => openLevel(n - 1),
     weather: (id: WeatherId, instant = true) => {
-      weatherLockedByUser = true;
+      save.autoWeather = false;
       if (instant) boardView.setTimeCycleSpeed(0);
-      applyWeatherMood(id, instant, false);
+      applyWeatherMood(id, instant);
       return boardView.getWeather();
     },
-    timeSpeed: (spd: number) => {
-      boardView.setTimeCycleSpeed(spd);
-      tuningPanel?.sync();
-      return boardView.getTimeCycleSpeed();
-    },
-    dayPhase: () => boardView.getDayPhase(),
-    random: (seed = 20261209) => openLevel(curLevelIdx, buildRandomChallengeLevel(seed)),
-    drawer: (open: boolean, page?: number) => {
-      drawerOpen = open;
-      if (typeof page === 'number') drawerPage = page;
-      hud.markDirty();
-    },
-    tuningPanel: (open: boolean) => {
-      tuningPanel?.setOpen(open);
-    },
-    applyTuning: (patch: Partial<DifficultyTuning>) => {
-      curTuning = { ...curTuning, ...patch };
-      openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined);
-      tuningPanel?.sync();
-    },
-    tutorial: (on: boolean) => {
-      save.tutorialDone = !on;
-      if (on) openLevel(0);
-      hud.markDirty();
-    },
     state: () => engine.getState(),
+    hits: () => hud.getHits(),
     handPos: (idx: number) => boardView.getHandTrayScreenPos(idx),
     cellPos: (r: number, c: number) => boardView.getCellScreenPos(r, c),
-    hoverDemo: (trayIdx: number, r: number, c: number) => {
-      const hp = boardView.getHandTrayScreenPos(trayIdx);
-      const cp = boardView.getCellScreenPos(r, c);
-      if (!hp || !cp) return false;
-      boardView.beginDrag(trayIdx, hp[0], hp[1], 0);
-      boardView.updateDrag(cp[0], cp[1], engine.getState(), (ti, rr, cc) => engine.previewPlace(ti, rr, cc), 0);
-      return true;
-    },
     place: (trayIdx: number, r: number, c: number) => {
       const res = engine.placeTray(trayIdx, r, c);
-      handleMoveResult(res);
-      return res;
-    },
-    botStep: () => {
-      const mv = engine.pickBestMove();
-      if (!mv) return null;
-      const res = engine.placeTray(mv.trayIndex, mv.row, mv.col);
       handleMoveResult(res);
       return res;
     },
     stats: () => ({
       calls: lastBoardCalls,
       triangles: lastBoardTris,
-      geometries: renderer.info.memory.geometries,
-      textures: renderer.info.memory.textures,
       level: engine.getLevel().id,
-      difficulty: engine.getLevel().difficulty,
-      status: engine.getState().status,
-      totalLevels: LEVELS.length,
+      screen,
+      spritesReady: hud.isReady(),
+      fontReady,
     }),
   };
   G.__dhready = true;

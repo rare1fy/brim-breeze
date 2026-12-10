@@ -1,0 +1,30 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U11 吧台氛围与黑胶点唱机（4 套天色明信片 + 黑胶曲目）** and save it as `U11_ambience_vinyl_jukebox.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed golden-sunset beach behind a gentle warm scrim (top `0%–11%` clear for Dynamic Island & WeChat capsule).
+
+ORGANIC ACNH AMBIENCE & JUKEBOX MODAL (centered `y = 18%–86%`):
+1. **Card Shell**: Soft rolling-wave matte cream card (`#FAF5E4`) with header `"吧台氛围与点唱机"` + soft cream `"✕"` pebble.
+2. **Section 1 — `"海滩天色光影"` (2×2 charming hand-painted coastal postcard tiles)**:
+   - Tile 1 (ACTIVE — tilted `-2°`, crisp teal frame + peeking green checkmark): sunny turquoise sea postcard labeled **`晴空海风`**
+   - Tile 2: warm pink-orange sunset beach postcard labeled **`樱花日落`**
+   - Tile 3: deep indigo moonlit starry sea postcard labeled **`星空露台`**
+   - Tile 4: soft mint rainy lagoon postcard labeled **`薄荷细雨`**
+3. **Subtle dashed wave divider `- - - -`**.
+4. **Section 2 — `"黑胶唱片曲目"` (cozy turquoise-and-cream mini turntable strip)**:
+   - Cute flat spinning vinyl disc icon breaking slightly left, crisp sepia track title **`午后海风 Bossa Nova`** + teal badge **`播放中 ♪`**, and compact left/right track-switch pebbles `◀` `▶`.
+   - Quiet toggle pill below: `"跟随关卡自动切换天色"` (soft cream switch ON).
+5. **Bottom CTA**: Upward-arched mint-teal candy-stripe button **`应用到海滩`**.
+
+Save ONLY the final clean 9:16 PNG as `U11_ambience_vinyl_jukebox.png`.

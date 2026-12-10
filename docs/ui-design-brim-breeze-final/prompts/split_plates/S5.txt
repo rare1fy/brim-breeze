@@ -1,0 +1,29 @@
+Create a crisp 3:4 vertical icon & badge sprite sheet arranged in an exact invisible **3 columns × 4 rows** grid (12 cleanly separated icons & reusable wing badge frame) and save as `S5_lobby_meta_icons.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 3×4 GRID LAYOUT (ZERO text or numbers anywhere!):
+- **Row 1**:
+  - Col 1: Blank hand-squished circular matte cream floating IAA wing badge disc (`#FAF5E4` with subtle soft warm-sand inner rim, matching the 4 circular badges on `U02`). Completely blank!
+  - Col 2: Cute stylized matte golden shell-emblem trophy cup icon (`#F7C32E` with cream scallop shell relief, matching `U02`/`U10`/`U14`).
+  - Col 3: Cute stylized mint-and-cream island recipe journal book icon with tiny leaf bookmark (`#34BFB0` & `#FAF5E4`, matching `图鉴` on `U02`).
+- **Row 2**:
+  - Col 1: Cute stylized chubby golden-yellow island supply pouch / bell bag tied with red-coral cord and star emblem (matching `12/300` pouch on `U07` & `补给` on `U02`).
+  - Col 2: Cute stylized classic black vinyl record disc with cream center label and mint-cream tonearm (matching `点唱机` on `U02` & turntable on `U11`).
+  - Col 3: Cute stylized rounded matte sepia-brown settings gear icon (`#7B5E47`, matching `U02` top-left gear).
+- **Row 3**:
+  - Col 1: Cute stylized turquoise-and-wood beach ice cooler box tied with natural beige hemp rope knot on top (matching the beach cooler icon & prop in `U04`).
+  - Col 2: Adorable stylized smiling coral-orange beach sand crab facing front with cute raised claws (matching the loading progress crab in `U01`!).
+  - Col 3: Playful chunky matte leaf-green checkmark (`#5AC458`, matching cleared level checks in `U07` & `U11`).
+- **Row 4**:
+  - Col 1: Fresh flat-matte green ACNH tropical leaf stamp silhouette (`#68BF5B`, matching `U09` calendar leaf stamps!).
+  - Col 2: Cute stylized blue-and-cream striped beach sun umbrella planted in a tiny puff of golden sand (matching `30天` milestone in `U09`).
+  - Col 3: Cute stylized butter-yellow reward crate with crisp blue ribbon cross (matching `7天` milestone in `U09`).
+
+Save ONLY `S5_lobby_meta_icons.png`.

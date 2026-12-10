@@ -1,0 +1,29 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U07 海岛百关选关总览（波浪云朵大卡 + 棉花糖融合页签 + 歪头斜纹当前关）** and save it as `U07_level_map_100.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed warm sunlit tropical beach & turquoise waves behind a gentle translucent warm scrim (zero gameplay HUD behind!). Top `y = 0%–11%` leaves ample dimmed sky/sea clearance for Dynamic Island & WeChat capsule.
+
+ORGANIC ACNH CLOUD-WAVE LEVEL MAP PANEL (`y = 12%–94%`):
+1. **Whole Card Silhouette**: A charming matte cream (`#FAF5E4`) panel whose **top and bottom edges curve like soft rolling ocean clouds** (not a stiff rectangle!), decorated with ultra-faint leaf & shell watermarks.
+2. **Header**: Left bold sepia `"海岛百关"` + tilted beige pebble `"4/100"`; Right `-4°` tilted olive-gold chubby pebble (`#B3A43F`) with a golden star pouch poking half-out of its top reading `"12/300"` + soft squished cream close button `"✕"`.
+3. **Fused Marshmallow Scalloped-Cloud Tab Strip** (`03_diy_workbench_menu.png`): 5 fused cream cloud bumps (`1-20`, `21-40`, `41-60`, `61-80`, `81-100`); `1-20` glows in flat teal `#34BFB0` with a tiny floating tilted teal pill `"第1-4章"` hovering above it!
+4. **5-Column Sawtooth Difficulty Legend**: quiet leaf & crown icons labeled `简单`, `简单`, `中等`, `困难`, `极难`.
+5. **20 Hand-Squished Pastel Hill/Wave Mini-Cards (`1`–`20`, 4 rows × 5 cols)**:
+   - Each card has a soft layered pastel hill/wave band along its bottom (mint green for Easy, butter yellow for Medium, soft peach for Hard, sky blue for Boss).
+   - Cleared levels `1`–`4`: 3 staggered arched golden stars + playful green checkmark peeking upper-right!
+   - **HERO CURRENT LEVEL `5`**: scaled ~10% larger, lifted, **tilted -4°**, filled with **butter-yellow diagonal candy stripes** & teal border, **golden crown poking half-out of the top**, **3 EMPTY soft recessed star outlines `☆☆☆`** (NOT filled stars yet!), and a break-out teal pill **`当前`** across its bottom edge!
+   - Upcoming levels `6`–`20`: clean numbers `6`..`20` with crisp mode labels alternating cleanly (`出杯` on cols 1/2/4/5, `点单` on col 3!) and tiny golden Boss stars peeking over the upper-right corners of `10`, `15`, `20`!
+6. **Footer** (below gentle dashed wave line): left soft beige pebble `"返回大厅"`, right upward-arched banana-cloud teal candy-stripe CTA `"每日特调 · 双倍积分"` with a cute flat mint leaf breaking out its left side!
+
+Save ONLY the final clean 9:16 PNG as `U07_level_map_100.png`.

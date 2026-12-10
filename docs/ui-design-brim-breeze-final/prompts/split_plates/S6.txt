@@ -1,0 +1,29 @@
+Create a crisp 3:4 vertical portrait & icon sprite sheet arranged in an exact invisible **3 columns × 4 rows** grid (12 cleanly separated illustrations) and save as `S6_drinks_avatars_podium.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 3×4 GRID LAYOUT (matching the exact flat-3D hand-painted Nintendo ACNH illustration charm of `U08` and `U10`, ZERO text anywhere!):
+- **Row 1 (3 Signature Cocktails/Cakes from `U08`)**:
+  - Col 1: Rose cocktail in coupe glass topped with two fresh raspberries & mint leaves (`红粉佳人`, matching `U08`).
+  - Col 2: Chilled turquoise sea-salt mojito highball glass with ice cubes, mint sprig & lime wheel (`海盐莫吉托`, matching `U08`).
+  - Col 3: Fluffy strawberry shortcake slice with whipped cream & fresh strawberry on a white plate (`草莓奶油`, matching `U08`).
+- **Row 2 (3 More Signature Desserts/Drinks from `U08`)**:
+  - Col 1: Glossy golden caramel custard pudding with whipped cream & mint leaves on a white plate (`焦糖布丁`, matching `U08`).
+  - Col 2: Tall chilled peach bellini cocktail glass garnished with a fresh peach slice (`蜜桃贝里尼`, matching `U08`).
+  - Col 3: Layered green matcha crepe cake slice topped with cream dollop on a white plate (`抹茶千层`, matching `U08`).
+- **Row 3 (3 Cute Animal Villager Avatars from `U10` Podium)**:
+  - Col 1: Adorable cheerful smiling orange fox villager head & shoulders portrait (matching #1 `海盐汽水` fox in `U10`, without crown so crown overlays dynamically!).
+  - Col 2: Adorable cheerful smiling grey-and-white tabby cat villager head & shoulders portrait (matching #2 `阿橘` in `U10`).
+  - Col 3: Adorable cheerful smiling cream-and-brown floppy-eared puppy villager head & shoulders portrait with red bandana (matching #3 `椰子糖` in `U10`).
+- **Row 4 (2 More Animal Avatars + Locked Silhouette)**:
+  - Col 1: Adorable cheerful smiling white bunny villager head & shoulders portrait (matching #4 `晚风微凉` in `U10`).
+  - Col 2: Adorable cheerful smiling warm brown bear villager head & shoulders portrait in blue striped beach tee (matching #5 `青柠加冰` in `U10`).
+  - Col 3: Warm sand-tan flat silhouette of a tropical cocktail glass with a crisp cream `?` centered inside (matching locked item in `U08`).
+
+Save ONLY `S6_drinks_avatars_podium.png`.

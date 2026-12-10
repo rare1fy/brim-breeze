@@ -1,0 +1,2366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>满杯海风 · Brim &amp; Breeze — 高品质 Puzzle UX 设计蓝图（独立分镜 × 沙滩微距主屏 × 排行榜 × 动效拆分）</title>
+  <style>
+    :root {
+      --bg: #f3eedd;
+      --paper: #fffdf6;
+      --cream: #faf4e2;
+      --sand: #efe7d2;
+      --sand-deep: #e2d6bc;
+      --ink: #654c39;
+      --ink-soft: #967d66;
+      --teal: #34bfb0;
+      --teal-dark: #22988b;
+      --teal-soft: #dcf5f1;
+      --olive: #b3a43f;
+      --butter: #f6c93b;
+      --butter-soft: #fff2c2;
+      --coral: #ee6a59;
+      --coral-soft: #fde0dc;
+      --blue: #4e74dc;
+      --blue-soft: #e3ebfd;
+      --leaf: #68bf5b;
+      --leaf-soft: #e2f5de;
+      --awning-a: #f0836c;
+      --awning-b: #fff7e6;
+      --shadow-soft: 0 8px 24px rgba(101, 76, 57, 0.11);
+      --shadow-phone: 0 18px 44px rgba(85, 62, 42, 0.18);
+      --font: "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei", system-ui, sans-serif;
+      --vfx-speed: 1;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      color: var(--ink);
+      background-color: var(--bg);
+      background-image: radial-gradient(rgba(179, 164, 63, 0.16) 2px, transparent 2px);
+      background-size: 26px 26px;
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+    code {
+      background: var(--sand); color: var(--ink); font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.9em; padding: 1px 6px; border-radius: 6px; font-weight: 800;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 60;
+      background: rgba(255, 253, 246, 0.95);
+      backdrop-filter: blur(10px);
+      border-bottom: 2px dashed var(--sand-deep);
+      padding: 11px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-pill {
+      background: repeating-linear-gradient(-45deg, var(--teal), var(--teal) 8px, #47cbc0 8px, #47cbc0 16px);
+      color: #fff; font-weight: 900; font-size: 12.5px; padding: 7px 13px;
+      border-radius: 22px 18px 22px 16px; transform: rotate(-2deg);
+      box-shadow: 0 4px 10px rgba(52, 191, 176, 0.28);
+      white-space: nowrap;
+    }
+    .brand h1 { font-size: 17px; font-weight: 900; letter-spacing: 0.3px; }
+    .brand h1 span { font-size: 12.5px; font-weight: 800; color: var(--teal-dark); margin-left: 6px; }
+    .brand p { font-size: 11.5px; color: var(--ink-soft); font-weight: 600; margin-top: 1px; }
+
+    .nav-tabs { display: flex; flex-wrap: wrap; gap: 5px; background: var(--sand); padding: 4px; border-radius: 999px; }
+    .nav-btn {
+      border: none; background: transparent; color: var(--ink-soft);
+      font-family: inherit; font-size: 12.5px; font-weight: 800;
+      padding: 7px 13px; border-radius: 999px; cursor: pointer; transition: all 0.16s;
+    }
+    .nav-btn:hover { color: var(--ink); }
+    .nav-btn.active { background: var(--teal); color: #fff; box-shadow: 0 3px 10px rgba(52, 191, 176, 0.28); }
+
+    .tools-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .toggle-pill {
+      border: none; background: var(--cream); color: var(--ink);
+      font-family: inherit; font-size: 12px; font-weight: 800;
+      padding: 7px 12px; border-radius: 999px; cursor: pointer;
+      box-shadow: 0 2px 8px rgba(101, 76, 57, 0.1); transition: all 0.15s;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .toggle-pill.on { background: var(--olive); color: #fff; }
+    .toggle-pill.accent { background: var(--butter); color: var(--ink); }
+
+    .main { max-width: 1580px; margin: 0 auto; padding: 20px 22px 72px; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    .panel {
+      background: var(--paper); border-radius: 28px; padding: 20px 22px;
+      margin-bottom: 22px; box-shadow: var(--shadow-soft);
+    }
+    .panel-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; margin-bottom: 16px; border-bottom: 2px dashed var(--sand-deep);
+    }
+    .panel-head h2 { font-size: 17px; font-weight: 900; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+      background: var(--teal-soft); color: var(--teal-dark);
+    }
+    .chip.amber { background: var(--butter-soft); color: #9c6b0c; }
+    .chip.coral { background: var(--coral-soft); color: #c04232; }
+    .chip.blue { background: var(--blue-soft); color: #3657b8; }
+    .chip.leaf { background: var(--leaf-soft); color: #3a862f; }
+
+    .rules-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .rule-card {
+      background: var(--cream); border-radius: 20px; padding: 13px 15px;
+      border-bottom: 4px solid var(--sand-deep);
+    }
+    .rule-card h3 { font-size: 13.5px; font-weight: 900; margin-bottom: 5px; display: flex; align-items: center; gap: 6px; }
+    .rule-card p { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+
+    /* Camera Staging Strip (Loading -> Lobby -> Gameplay Distinct Lenses!) */
+    .lens-strip {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px;
+    }
+    @media (max-width: 860px) { .lens-strip { grid-template-columns: 1fr; } }
+    .lens-card {
+      background: linear-gradient(135deg, #fffdf6, #faf2dc);
+      border: 2px dashed var(--sand-deep); border-radius: 20px; padding: 12px 14px;
+    }
+    .lens-card .lc-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+    .lens-card h4 { font-size: 13px; font-weight: 900; }
+    .lens-card p { font-size: 11.5px; color: var(--ink-soft); font-weight: 600; }
+
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .f-btn {
+      border: none; background: var(--sand); color: var(--ink);
+      font-family: inherit; font-size: 12.5px; font-weight: 800;
+      padding: 7px 14px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+    }
+    .f-btn.active { background: var(--ink); color: var(--paper); }
+
+    .screen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(312px, 1fr)); gap: 22px; align-items: start; }
+    .ux-card {
+      background: var(--cream); border-radius: 26px; padding: 14px;
+      box-shadow: 0 6px 18px rgba(101, 76, 57, 0.08);
+      display: flex; flex-direction: column; gap: 10px;
+      transition: transform 0.16s, box-shadow 0.16s;
+    }
+    .ux-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(101, 76, 57, 0.13); }
+    .ux-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .ux-id { background: var(--teal); color: #fff; font-size: 11px; font-weight: 900; padding: 3px 9px; border-radius: 999px; flex-shrink: 0; }
+    .ux-card-title { font-size: 14px; font-weight: 900; line-height: 1.3; }
+    .ux-card-sub { font-size: 11.5px; color: var(--ink-soft); font-weight: 600; margin-top: 2px; }
+    .state-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+    .st-btn {
+      border: none; background: var(--paper); color: var(--ink-soft);
+      font-family: inherit; font-size: 11px; font-weight: 800;
+      padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    }
+    .st-btn.active { background: var(--butter); color: var(--ink); }
+
+    /* 9:16 Schematic Stage */
+    .phone-stage {
+      position: relative; width: 100%; aspect-ratio: 9 / 16;
+      border-radius: 22px; overflow: hidden;
+      background: #e9e2ce;
+      box-shadow: inset 0 0 0 2px rgba(101, 76, 57, 0.12), 0 8px 20px rgba(85, 62, 42, 0.14);
+      user-select: none;
+    }
+    .phone-stage.large { max-width: 372px; margin: 0 auto; box-shadow: var(--shadow-phone); border-radius: 30px; }
+
+    /* Safe Area Overlay */
+    .safe-layer { position: absolute; inset: 0; z-index: 45; pointer-events: none; opacity: 0; transition: opacity 0.18s; }
+    body.show-safe .safe-layer { opacity: 1; }
+    .sa-notch-band { position: absolute; top: 0; left: 0; right: 0; height: 5.5%; background: rgba(238, 106, 89, 0.16); border-bottom: 1.5px dashed rgba(238, 106, 89, 0.7); }
+    .sa-time { position: absolute; top: 1.3%; left: 5.5%; font-size: 10px; font-weight: 900; color: rgba(45, 34, 24, 0.85); }
+    .sa-island { position: absolute; top: 1.2%; left: 50%; transform: translateX(-50%); width: 28%; height: 3.2%; border-radius: 999px; background: #141418; box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+    .sa-wx {
+      position: absolute; top: 6.2%; right: 3.2%; width: 24.5%; height: 4.1%; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.84); border: 1.5px solid rgba(101, 76, 57, 0.35);
+      display: flex; align-items: center; justify-content: space-evenly; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .sa-wx-sep { width: 1.5px; height: 55%; background: rgba(101,76,57,0.3); }
+    .sa-wx-dots { display: flex; gap: 2.5px; align-items: center; }
+    .sa-wx-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: #262220; display: block; }
+    .sa-wx-dots i:nth-child(2) { width: 4.5px; height: 4.5px; }
+    .sa-wx-ring { width: 11px; height: 11px; border-radius: 50%; border: 1.8px solid #262220; display: flex; align-items: center; justify-content: center; }
+    .sa-wx-ring::after { content: ""; width: 3.5px; height: 3.5px; border-radius: 50%; background: #262220; }
+    .sa-home { position: absolute; bottom: 1%; left: 50%; transform: translateX(-50%); width: 34%; height: 4px; border-radius: 999px; background: rgba(35, 28, 22, 0.55); }
+    .sa-home-band { position: absolute; bottom: 0; left: 0; right: 0; height: 3%; background: rgba(52, 191, 176, 0.16); border-top: 1px dashed rgba(34, 152, 139, 0.65); }
+
+    /* ============================================================
+       THREE DISTINCT SCENE STAGES (NEVER REUSING ONE BACKGROUND!)
+       1) Splash Brand Horizon   2) Beach Macro Beer+Crab Lobby   3) Top-Down Bar Counter Gameplay
+       ============================================================ */
+    .scene-bg { position: absolute; inset: 0; overflow: hidden; }
+    .scene-bg.sunset { filter: sepia(0.24) saturate(1.2) hue-rotate(-14deg) brightness(0.95); }
+    .scene-bg.starry { filter: saturate(0.85) hue-rotate(15deg) brightness(0.55) contrast(1.1); }
+    .scene-bg.dim::after {
+      content: ""; position: absolute; inset: 0;
+      background: rgba(36, 30, 24, 0.48); backdrop-filter: blur(2px); z-index: 6;
+    }
+
+    /* Gameplay Top-Down Counter Backdrop */
+    .awning {
+      position: absolute; top: 0; left: -2%; right: -2%; height: 12.2%; z-index: 4;
+      background: repeating-linear-gradient(90deg, var(--awning-a) 0 9.5%, var(--awning-b) 9.5% 19%);
+      box-shadow: 0 5px 12px rgba(72, 46, 30, 0.22);
+    }
+    .awning::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 14px;
+      background:
+        radial-gradient(circle at 4.75% 0, var(--awning-a) 13px, transparent 13.5px),
+        radial-gradient(circle at 14.25% 0, var(--awning-b) 13px, transparent 13.5px);
+      background-size: 19% 14px; background-repeat: repeat-x;
+    }
+    .sea-horizon {
+      position: absolute; top: 10%; left: 0; right: 0; height: 22%;
+      background: linear-gradient(180deg, #4dbbf2 0%, #7cdaf6 48%, #2faec4 52%, #5ce0d4 86%, #f5dfb0 96%);
+    }
+    .palm-l, .palm-r { position: absolute; top: 11%; width: 22%; height: 19%; z-index: 2; background: radial-gradient(circle at 50% 42%, #47a855 0 46%, transparent 48%); opacity: 0.92; }
+    .palm-l { left: -5%; } .palm-r { right: -5%; }
+    .deck-top { position: absolute; top: 31%; left: 0; right: 0; bottom: 0; background: repeating-linear-gradient(180deg, #ddb280 0 22px, #cfa16d 22px 23.5px); }
+    .vinyl-prop {
+      position: absolute; top: 24.5%; right: 6%; width: 22%; height: 10.5%; z-index: 3;
+      background: #2cb19e; border-radius: 7px; padding: 3px;
+      box-shadow: 0 4px 8px rgba(45, 32, 20, 0.25); display: flex; align-items: center; justify-content: center;
+    }
+    .vinyl-prop::before { content: ""; width: 64%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #ee7451 0 18%, #2e241d 20% 100%); }
+    .board-frame {
+      position: absolute; top: 35%; left: 6.5%; right: 6.5%; height: 36.5%; z-index: 3;
+      background: #f0d4ae; border-radius: 11px; padding: 7px;
+      box-shadow: 0 6px 0 #c69a6b, 0 10px 18px rgba(72, 48, 28, 0.24); display: grid; gap: 5px;
+    }
+    .board-frame.g43 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); }
+    .board-frame.g33 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); top: 38%; height: 31%; }
+    .bcell {
+      background: #dca973; border-radius: 7px;
+      box-shadow: inset 0 2px 4px rgba(101, 66, 36, 0.28), 0 0 0 2px #f7e9d3;
+      display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 11px; position: relative;
+    }
+    .bcell.cooler { background: linear-gradient(180deg, #faf3e1 0 42%, #2fb2a3 42% 100%); box-shadow: 0 3px 0 #1f877b; }
+    .bcell.cooler::after { content: "🧊"; font-size: 12px; }
+    .bcell.cloche { background: radial-gradient(circle, rgba(255,255,255,0.82), rgba(188,236,244,0.55)); border: 2px solid #fff; font-weight: 900; color: var(--ink); }
+    .bcell.tray { background: #fbf4e6; box-shadow: 0 2px 0 #d9cbb3; }
+    .bcell.glow { box-shadow: 0 0 0 3px var(--teal), 0 0 12px rgba(52, 191, 176, 0.7); background: #eafaf7; }
+    .bcell.target { box-shadow: 0 0 0 2.5px var(--coral), 0 0 0 4.5px #fff; }
+    .bcell.warn { box-shadow: 0 0 0 2.5px #f5a623, inset 0 0 10px rgba(245, 166, 35, 0.45); }
+    .hand-shelf {
+      position: absolute; top: 73.5%; left: 5%; right: 5%; height: 9.5%; z-index: 3;
+      background: #e2b581; border-radius: 8px; padding: 4px 5px; box-shadow: 0 4px 0 #b88450;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+    }
+    .htray { background: #fbf4e6; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 12px; box-shadow: 0 2px 0 #d9cbb3; }
+    .htray.picked { transform: translateY(-6px) scale(1.06); box-shadow: 0 8px 14px rgba(52,191,176,0.4), 0 0 0 2.5px var(--teal); }
+
+    /* Composition Zone Callout Tag (to convey design intent without boxing in Codex!) */
+    .comp-note {
+      position: absolute; z-index: 19;
+      background: rgba(54, 42, 32, 0.72); color: #fffdf6;
+      font-size: 8.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+      border: 1px dashed rgba(255, 253, 246, 0.65); backdrop-filter: blur(4px);
+    }
+
+    .hud-layer { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+    .hud-layer .click { pointer-events: auto; cursor: pointer; }
+
+    /* Row 0: STRICTLY ONLY Pause + Static Level Pebble on Left */
+    .row0-strict { position: absolute; top: 6%; left: 3.5%; display: flex; align-items: center; gap: 7px; z-index: 18; }
+    .pebble-pause {
+      width: 30px; height: 29px; background: var(--cream); color: var(--ink);
+      border-radius: 48% 52% 46% 54% / 52% 48% 52% 48%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 900; box-shadow: 0 3px 8px rgba(85, 58, 36, 0.22); transform: rotate(-3deg);
+    }
+    .pebble-lvl {
+      background: var(--cream); color: var(--ink); padding: 4px 12px; font-size: 12px; font-weight: 900;
+      border-radius: 18px 20px 17px 19px; box-shadow: 0 3px 8px rgba(85, 58, 36, 0.2);
+      transform: rotate(-1.5deg); position: relative;
+    }
+    .pebble-lvl::before { content: "🍃"; position: absolute; top: -7px; left: -5px; font-size: 11px; transform: rotate(-18deg); }
+
+    /* Row 1: Organic Twin Goal Cards */
+    .row1-goals { position: absolute; top: 13%; left: 7%; right: 7%; display: flex; align-items: stretch; justify-content: center; gap: 8px; z-index: 16; }
+    .gcard {
+      background: var(--cream); border-radius: 18px 20px 22px 18px / 16px 18px 20px 18px;
+      padding: 6px 10px 8px; box-shadow: 0 5px 14px rgba(72, 52, 34, 0.18);
+      position: relative; overflow: visible; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .gcard.wave-mint { background: linear-gradient(180deg, var(--cream) 0 74%, #c7efe8 78% 100%); }
+    .gcard.wave-sand { background: linear-gradient(180deg, var(--cream) 0 74%, #f4e4b3 78% 100%); }
+    .gcard.wave-peach { background: linear-gradient(180deg, var(--cream) 0 74%, #fdd8cb 78% 100%); }
+    .gcard.wave-butter { background: linear-gradient(180deg, var(--cream) 0 74%, #fbe9af 78% 100%); }
+    .gcard.tilt-l { transform: rotate(-2deg); } .gcard.tilt-r { transform: rotate(2.5deg); }
+    .gcard-ico { position: absolute; top: -11px; left: 6px; font-size: 20px; filter: drop-shadow(0 2px 3px rgba(80, 56, 36, 0.22)); }
+    .gcard-lbl { font-size: 9.5px; font-weight: 800; color: var(--ink-soft); }
+    .gcard-val { font-size: 15px; font-weight: 900; color: var(--ink); line-height: 1.1; }
+    .candy-bar { width: 100%; height: 9px; border-radius: 999px; background: #e6dbc4; margin-top: 4px; position: relative; overflow: visible; }
+    .candy-fill { height: 100%; border-radius: 999px; background: repeating-linear-gradient(-45deg, var(--teal), var(--teal) 5px, #58d6c9 5px, #58d6c9 10px); }
+    .bar-stars { position: absolute; inset: -3px 4px 0; display: flex; justify-content: space-between; font-size: 9px; }
+    .stamps-row { display: flex; gap: 4px; margin-top: 4px; }
+    .sdot { width: 13px; height: 13px; border-radius: 50%; background: #e3d6bc; display: flex; align-items: center; justify-content: center; font-size: 8px; color: #fff; font-weight: 900; }
+    .sdot.done { background: var(--teal); }
+    .queue-bridge {
+      position: absolute; top: -11px; left: 50%; transform: translateX(-50%) rotate(-1deg);
+      background: var(--olive); color: #fff; font-size: 9.5px; font-weight: 900;
+      padding: 2px 9px; border-radius: 999px; z-index: 20; box-shadow: 0 2px 6px rgba(72, 54, 30, 0.2); white-space: nowrap;
+    }
+
+    .tool-dock { position: absolute; left: 4%; right: 4%; bottom: 3.4%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; z-index: 16; }
+    .tpebble {
+      background: var(--cream); border-radius: 46% 46% 40% 40% / 50% 50% 42% 42%;
+      padding: 6px 2px 5px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 4px 10px rgba(75, 50, 30, 0.22); position: relative;
+    }
+    .tpebble.w-beige { background: linear-gradient(180deg, var(--cream) 0 76%, #ded2ba 80% 100%); }
+    .tpebble.w-butter { background: linear-gradient(180deg, var(--cream) 0 76%, #fad35c 80% 100%); }
+    .tpebble.w-teal { background: linear-gradient(180deg, var(--cream) 0 76%, #59cfc2 80% 100%); }
+    .tpebble.w-leaf { background: linear-gradient(180deg, var(--cream) 0 76%, #9ad97d 80% 100%); }
+    .tpebble.active { transform: translateY(-6px) rotate(-2deg); box-shadow: 0 0 0 2.5px var(--coral), 0 8px 16px rgba(238, 106, 89, 0.35); }
+    .tpebble.empty { opacity: 0.72; }
+    .tpebble .ti { font-size: 16px; line-height: 1; }
+    .tpebble .tl { font-size: 9px; font-weight: 900; color: var(--ink); margin-top: 2px; }
+    .tbadge {
+      position: absolute; top: -4px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px;
+      border-radius: 999px; background: var(--coral); color: #fff; font-size: 9px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+    .tbadge.zero { background: var(--butter); color: var(--ink); }
+
+    .speech-cloud {
+      position: absolute; left: 8%; right: 8%; bottom: 14.5%; z-index: 17;
+      background: var(--cream); border-radius: 26px 30px 24px 28px / 22px 24px 22px 24px;
+      padding: 8px 12px; text-align: center; font-size: 10px; font-weight: 800; color: var(--ink);
+      box-shadow: 0 5px 14px rgba(72, 50, 30, 0.18);
+    }
+    .cloud-tag {
+      position: absolute; top: -10px; left: 10px; background: var(--teal); color: #fff;
+      font-size: 9px; font-weight: 900; padding: 2px 9px; border-radius: 999px; transform: rotate(-4deg);
+    }
+    .cloud-tag.coral { background: var(--coral); }
+    .cloud-tag.amber { background: var(--butter); color: var(--ink); }
+
+    .acnh-modal {
+      position: absolute; left: 6%; right: 6%; top: 50%; transform: translateY(-50%);
+      background: var(--cream); border-radius: 28px 26px 30px 26px;
+      padding: 14px 14px 13px; z-index: 25; box-shadow: 0 14px 32px rgba(42, 30, 20, 0.32);
+    }
+    .acnh-modal.tall { top: 13.5%; bottom: 5%; transform: none; display: flex; flex-direction: column; }
+    .acnh-modal.nook {
+      left: 8%; right: 8%; top: 12.5%; bottom: 6%; transform: none;
+      border-radius: 42px; background: #f8f4e8; padding: 14px 16px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .acnh-btn {
+      border: none; border-radius: 999px; padding: 7px 14px;
+      font-family: inherit; font-size: 11px; font-weight: 900; text-align: center;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .acnh-btn.primary {
+      background: repeating-linear-gradient(-45deg, var(--teal), var(--teal) 7px, #47cbc0 7px, #47cbc0 14px);
+      color: #fff; box-shadow: 0 4px 10px rgba(52, 191, 176, 0.3);
+    }
+    .acnh-btn.secondary { background: var(--sand); color: var(--ink); }
+    .acnh-btn.amber { background: var(--butter); color: var(--ink); }
+    .dashed-hr { border: none; border-top: 1.5px dashed var(--sand-deep); margin: 8px 0; }
+
+    .ux-notes {
+      background: var(--paper); border-radius: 16px; padding: 10px 12px;
+      font-size: 11.5px; color: var(--ink-soft); font-weight: 600; display: flex; flex-direction: column; gap: 5px;
+    }
+    .ux-notes strong { color: var(--ink); }
+    .ux-meta-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+
+    /* Flow Map View */
+    .flow-wrap { overflow-x: auto; padding: 8px 0 14px; }
+    .flow-canvas {
+      position: relative; width: 1520px; height: 950px; margin: 0 auto;
+      background: var(--cream); border-radius: 24px;
+      background-image: radial-gradient(rgba(179, 164, 63, 0.16) 1.5px, transparent 1.5px);
+      background-size: 22px 22px;
+    }
+    .flow-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+    .flow-labels-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 14; }
+    .f-edge { fill: none; stroke: #b7a28a; stroke-width: 2.3; opacity: 0.68; transition: all 0.16s; }
+    .f-edge.main { stroke: var(--teal); stroke-width: 3; opacity: 0.9; }
+    .f-edge.warn { stroke: var(--coral); stroke-dasharray: 6 4; opacity: 0.85; }
+    .f-edge.meta { stroke: var(--blue); stroke-dasharray: 4 3; opacity: 0.78; }
+    .f-edge.hi { stroke-width: 4.2; opacity: 1; }
+    .f-edge.dim { opacity: 0.12; }
+    .elbl-bg { fill: #fffdf6; stroke: #dfd2b8; stroke-width: 1.2; rx: 8; ry: 8; }
+    .elbl-txt { font-size: 10.5px; font-weight: 800; fill: #654c39; text-anchor: middle; dominant-baseline: central; }
+
+    .fnode {
+      position: absolute; width: 174px; background: var(--paper); border-radius: 18px; padding: 9px 11px;
+      box-shadow: 0 6px 16px rgba(101, 76, 57, 0.12); cursor: pointer; z-index: 8;
+      transition: transform 0.15s, box-shadow 0.15s; border-top: 4px solid var(--teal);
+    }
+    .fnode:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(101, 76, 57, 0.18); z-index: 20; }
+    .fnode.mod-entry { border-top-color: var(--olive); }
+    .fnode.mod-ftue { border-top-color: var(--leaf); }
+    .fnode.mod-core { border-top-color: var(--teal); }
+    .fnode.mod-meta { border-top-color: var(--blue); }
+    .fnode.mod-modal { border-top-color: var(--coral); }
+    .fnode.hub { outline: 3px solid var(--teal); }
+    .fnode-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .fnode-id { font-size: 10.5px; font-weight: 900; padding: 2px 7px; border-radius: 999px; background: var(--sand); color: var(--ink); }
+    .fnode-tag { font-size: 9.5px; font-weight: 800; color: var(--ink-soft); }
+    .fnode h4 { font-size: 12.5px; font-weight: 900; margin-bottom: 3px; }
+    .fnode p { font-size: 10.5px; color: var(--ink-soft); font-weight: 600; line-height: 1.3; }
+
+    /* FTUE Storyboard */
+    .ftue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .ftue-step { background: var(--cream); border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ftue-num { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 900; }
+    .ftue-num span { width: 26px; height: 26px; border-radius: 50%; background: var(--teal); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+    .ftue-bullets { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+    .ftue-bullets li strong { color: var(--ink); }
+
+    /* VFX Studio */
+    .vfx-studio { display: grid; grid-template-columns: 360px 1fr; gap: 22px; align-items: start; }
+    @media (max-width: 980px) { .vfx-studio { grid-template-columns: 1fr; } }
+    .vfx-controls { display: flex; flex-direction: column; gap: 14px; }
+    .vfx-trigger-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 9px; }
+    .vfx-trig {
+      border: 2px solid transparent; background: var(--cream); color: var(--ink);
+      border-radius: 18px; padding: 10px 12px; text-align: left; cursor: pointer;
+      font-family: inherit; transition: all 0.15s; box-shadow: 0 3px 10px rgba(101,76,57,0.08);
+    }
+    .vfx-trig:hover { transform: translateY(-2px); border-color: var(--teal); }
+    .vfx-trig.active { background: var(--teal-soft); border-color: var(--teal); }
+    .vfx-trig .vt-title { font-size: 13px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+    .vfx-trig .vt-sub { font-size: 11px; color: var(--ink-soft); font-weight: 600; margin-top: 3px; }
+    .layer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--cream); padding: 10px 14px; border-radius: 16px; font-size: 12px; font-weight: 800; }
+    .layer-bar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+    .vfx-fx-host { position: absolute; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+    .hide-bg .vfx-layer-bg { opacity: 0 !important; }
+    .hide-txt .vfx-layer-txt { opacity: 0 !important; }
+    .hide-prt .vfx-layer-prt { opacity: 0 !important; }
+
+    @keyframes popFloat {
+      0% { opacity: 0; transform: translate(-50%, 16px) scale(0.35) rotate(-6deg); }
+      16% { opacity: 1; transform: translate(-50%, -6px) scale(1.16) rotate(-2deg); }
+      30% { opacity: 1; transform: translate(-50%, -10px) scale(0.98) rotate(-3deg); }
+      78% { opacity: 1; transform: translate(-50%, -26px) scale(1.0) rotate(-2deg); }
+      100% { opacity: 0; transform: translate(-50%, -52px) scale(0.92) rotate(0deg); }
+    }
+    @keyframes ringExpand {
+      0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.2); }
+      45% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.25); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.75); }
+    }
+    @keyframes sparkFly {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(0deg); }
+      18% { opacity: 1; }
+      100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.05) rotate(var(--rot)); }
+    }
+    @keyframes flyToGoal {
+      0% { opacity: 0.2; transform: translate(0, 0) scale(0.7); }
+      20% { opacity: 1; transform: translate(12px, -38px) scale(1.22); }
+      85% { opacity: 1; transform: translate(var(--tx), var(--ty)) scale(0.95); }
+      100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0.3); }
+    }
+    @keyframes stampSlam {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(2.4) rotate(-22deg); }
+      32% { opacity: 1; transform: translate(-50%, -50%) scale(0.92) rotate(-8deg); }
+      48% { opacity: 1; transform: translate(-50%, -50%) scale(1.05) rotate(-10deg); }
+      82% { opacity: 1; transform: translate(-50%, -50%) scale(1.0) rotate(-9deg); }
+      100% { opacity: 0; transform: translate(-50%, -80%) scale(0.85) rotate(-4deg); }
+    }
+    @keyframes wandSweep {
+      0% { opacity: 0; transform: translate(-50%, 130px) scaleY(0.3); }
+      25% { opacity: 0.95; transform: translate(-50%, 20px) scaleY(1.0); }
+      75% { opacity: 0.9; transform: translate(-50%, -115px) scaleY(1.1); }
+      100% { opacity: 0; transform: translate(-50%, -170px) scaleY(0.4); }
+    }
+    @keyframes microShake {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-3px, 2px); }
+      55% { transform: translate(3px, -2px); }
+      80% { transform: translate(-2px, -1px); }
+    }
+    .shake-hit { animation: microShake calc(140ms / var(--vfx-speed)) ease-out; }
+
+    .vfx-sticker { position: absolute; left: 50%; top: 44%; display: inline-flex; flex-direction: column; align-items: center; animation: popFloat calc(1150ms / var(--vfx-speed)) cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .vfx-backing { position: absolute; inset: -6px -18px; border-radius: 999px; box-shadow: 0 0 0 3.5px #fffdf6, 0 8px 18px rgba(68, 44, 22, 0.32); z-index: 1; }
+    .vfx-backing.t1 { background: #34bfb0; inset: -4px -12px; }
+    .vfx-backing.t2 { background: repeating-linear-gradient(-45deg, #f6c93b, #f6c93b 8px, #fde073 8px, #fde073 16px); }
+    .vfx-backing.t3 { background: repeating-linear-gradient(-45deg, #f27557, #f27557 8px, #fb986d 8px, #fb986d 16px); }
+    .vfx-backing.t4 { background: repeating-linear-gradient(-45deg, #4e74dc, #4e74dc 8px, #688ef0 8px, #688ef0 16px); }
+    .vfx-label-wrap { position: relative; z-index: 2; text-align: center; }
+    .vfx-main-txt { font-weight: 900; letter-spacing: 1px; white-space: nowrap; text-shadow: 0 2px 0 rgba(88, 54, 26, 0.25); }
+    .vfx-sub-txt { font-size: 9.5px; font-weight: 900; letter-spacing: 1px; margin-top: 1px; opacity: 0.92; }
+    .vfx-deco-l, .vfx-deco-r { position: absolute; z-index: 3; font-size: 16px; }
+    .vfx-deco-l { left: -24px; top: -10px; transform: rotate(-18deg); }
+    .vfx-deco-r { right: -24px; bottom: -10px; transform: rotate(15deg); }
+    .vfx-ring { position: absolute; width: 78px; height: 78px; border-radius: 50%; border: 6px solid rgba(255, 253, 246, 0.95); box-shadow: 0 0 0 3px rgba(52, 191, 176, 0.8), inset 0 0 14px rgba(52, 191, 176, 0.45); animation: ringExpand calc(520ms / var(--vfx-speed)) cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .vfx-spark { position: absolute; font-size: 15px; animation: sparkFly calc(640ms / var(--vfx-speed)) cubic-bezier(0.12, 0.85, 0.22, 1) forwards; }
+    .vfx-flyer { position: absolute; font-size: 24px; filter: drop-shadow(0 4px 8px rgba(52,191,176,0.55)); animation: flyToGoal calc(620ms / var(--vfx-speed)) cubic-bezier(0.32, 0, 0.24, 1) forwards; }
+    .vfx-stamp { position: absolute; left: 32%; top: 18%; background: var(--teal); color: #fff; font-size: 13px; font-weight: 900; padding: 6px 14px; border-radius: 999px; box-shadow: 0 0 0 3px #fffdf6, 0 8px 18px rgba(34, 152, 139, 0.4); animation: stampSlam calc(900ms / var(--vfx-speed)) ease-out forwards; }
+    .vfx-beam { position: absolute; left: 50%; top: 53%; width: 52px; height: 210px; border-radius: 999px; background: linear-gradient(180deg, rgba(255,244,176,0.95), rgba(52,191,176,0.75), rgba(255,255,255,0)); box-shadow: 0 0 22px rgba(246, 201, 59, 0.65); animation: wandSweep calc(720ms / var(--vfx-speed)) ease-out forwards; }
+
+    .gantt-box { background: var(--cream); border-radius: 20px; padding: 14px 16px; }
+    .gantt-row { display: grid; grid-template-columns: 155px 1fr 78px; align-items: center; gap: 10px; margin: 8px 0; font-size: 11.5px; font-weight: 800; }
+    .gantt-track { height: 22px; background: var(--paper); border-radius: 999px; position: relative; overflow: hidden; }
+    .gantt-seg { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 9.5px; font-weight: 900; color: #fff; white-space: nowrap; overflow: hidden; }
+    .seg-anti { background: #b3a43f; } .seg-imp { background: #ee6a59; } .seg-diss { background: #34bfb0; } .seg-fol { background: #4e74dc; }
+
+    .atlas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+    .atlas-cell { background: #2f2822; color: #fffdf6; border-radius: 16px; padding: 10px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .atlas-ico { font-size: 24px; line-height: 1; }
+    .atlas-name { font-size: 11px; font-weight: 900; }
+    .atlas-note { font-size: 9.5px; color: #cbbba8; font-weight: 600; }
+
+    .spec-table-wrap { overflow-x: auto; }
+    table.spec { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+    table.spec th { text-align: left; background: var(--sand); color: var(--ink); font-weight: 900; padding: 10px 12px; position: sticky; top: 0; }
+    table.spec th:first-child { border-radius: 14px 0 0 14px; } table.spec th:last-child { border-radius: 0 14px 14px 0; }
+    table.spec td { padding: 10px 12px; border-bottom: 1.5px dashed var(--sand-deep); vertical-align: top; color: var(--ink-soft); font-weight: 600; }
+    table.spec td strong { color: var(--ink); }
+    table.spec tr:hover td { background: rgba(250, 244, 226, 0.7); }
+
+    .modal-bg { position: fixed; inset: 0; background: rgba(42, 32, 24, 0.68); z-index: 99; display: none; align-items: center; justify-content: center; padding: 20px; }
+    .modal-bg.open { display: flex; }
+    .modal-sheet {
+      background: var(--paper); border-radius: 28px; padding: 20px; max-width: 940px; width: 100%; max-height: 92vh; overflow-y: auto;
+      display: grid; grid-template-columns: 360px 1fr; gap: 22px; align-items: start;
+    }
+    @media (max-width: 820px) { .modal-sheet { grid-template-columns: 1fr; } }
+    .modal-info h3 { font-size: 18px; font-weight: 900; margin-bottom: 6px; }
+    .info-block { background: var(--cream); border-radius: 18px; padding: 12px 14px; margin-top: 10px; font-size: 12.5px; }
+    .info-block h4 { font-size: 12.5px; font-weight: 900; margin-bottom: 5px; color: var(--ink); }
+    .info-block p, .info-block li { color: var(--ink-soft); font-weight: 600; }
+    .info-block ul { padding-left: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .jump-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .jump-chip { border: none; background: var(--teal-soft); color: var(--teal-dark); font-family: inherit; font-size: 11.5px; font-weight: 800; padding: 5px 11px; border-radius: 999px; cursor: pointer; }
+    .jump-chip:hover { background: var(--teal); color: #fff; }
+  </style>
+</head>
+<body class="show-safe">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-pill">🍺 满杯海风 · UX 蓝图</div>
+      <div>
+        <h1>《满杯海风》<span>Brim &amp; Breeze</span></h1>
+        <p>三段独立镜头叙事（海风极简开屏 → 沙滩冰啤酒与小螃蟹微距主屏 → 海滩吧台俯视局内）· 含高分排行榜与动效拆分</p>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="nav-btn active" data-view="gallery">📱 19 屏完整 UX 蓝图</button>
+      <button class="nav-btn" data-view="vfx">💥 飘字特效与动效拆分</button>
+      <button class="nav-btn" data-view="flow">🗺️ 全系统流转图</button>
+      <button class="nav-btn" data-view="ftue">✨ 新手引导剧本</button>
+      <button class="nav-btn" data-view="spec">📋 Codex 美术简报与拆图排期</button>
+    </nav>
+    <div class="tools-bar">
+      <button class="toggle-pill on" id="safeToggleBtn">📐 灵动岛 &amp; 微信胶囊：开</button>
+      <button class="toggle-pill accent" id="playDemoBtn">▶ 从沙滩主屏体验流转</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- VIEW 1: 19-Screen UX Blueprint -->
+    <section class="view active" id="view-gallery">
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>🎬 核心镜头叙事拆解（拒绝把加载/主屏/局内画成同一个网页画面！）</span><span class="chip">本稿表达 UX 架构与构图意图 · 留足空间给 Codex 自由发挥有机动森画风</span></h2>
+        </div>
+
+        <div class="lens-strip">
+          <div class="lens-card">
+            <div class="lc-top"><h4>① 启动加载屏（U01 · 极简海风品牌定调）</h4><span class="chip">纯粹开屏</span></div>
+            <p><strong>独立画面</strong>：不是吧台也不是沙滩特写！通透热带浅海阳光渐变 + 手绘动森漂流木徽标 + 底部一条细白浪线进度条，一只圆润小沙蟹沿着细沙线横爬加载。0.5 秒立住轻盈高级感。</p>
+          </div>
+          <div class="lens-card">
+            <div class="lc-top"><h4>② 主界面（U02 · 低机位微距沙滩摄影构图）</h4><span class="chip amber">核心氛围锚点</span></div>
+            <p><strong>独立画面</strong>：贴近沙面的低机位浅景深特写！前景一瓶插着青柠、挂满水珠的冰镇透亮啤酒半斜插在湿润细沙里，身旁小螃蟹慢慢横爬留爪印，中景碧绿蕾丝海浪轻拍，远景椰影白帆——点击「开始营业」镜头丝滑拉升转入吧台！</p>
+          </div>
+          <div class="lens-card">
+            <div class="lc-top"><h4>③ 局内画面（U04–U06 · 海滩吧台俯视工作台）</h4><span class="chip leaf">极简零 GM</span></div>
+            <p><strong>独立画面</strong>：切至木质海滩吧台俯视角！加深红白遮阳棚吞掉灵动岛与微信胶囊，左上<strong>只放「⏸ 暂停 + 静态第 N 关」</strong>，棚沿下双联目标卡（A+ 出杯/冰箱 与 B+ 双单点酒 并存），连击积分直接入高分榜！</p>
+          </div>
+        </div>
+
+        <div class="filter-row" id="filterRow">
+          <button class="f-btn active" data-mod="all">全部 19 屏/状态</button>
+          <button class="f-btn" data-mod="entry">① 启动与沙滩主屏 (2)</button>
+          <button class="f-btn" data-mod="ftue">② 新手引导 FTUE (2)</button>
+          <button class="f-btn" data-mod="core">③ 核心局内多态 (3)</button>
+          <button class="f-btn" data-mod="meta">④ 排行榜与外围系统 (5)</button>
+          <button class="f-btn" data-mod="modal">⑤ 弹窗与边缘状态 (7)</button>
+        </div>
+
+        <div class="screen-grid" id="screenGrid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: VFX & Motion Decomposition -->
+    <section class="view" id="view-vfx">
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>💥 消除飘字、出杯反馈与道具动效 · 实时点播与分层拆分设计</span><span class="chip coral">四拍时序弧 · 主次微 65/25/10 形态金字塔 · 连击分直通高分排行榜</span></h2>
+        </div>
+
+        <div class="vfx-studio">
+          <div>
+            <div class="phone-stage large" id="vfxPhoneStage">
+              <div id="vfxBaseScene"></div>
+              <div class="vfx-fx-host" id="vfxFxHost"></div>
+              <div class="safe-layer">
+                <div class="sa-notch-band"></div><div class="sa-time">9:41</div><div class="sa-island"></div>
+                <div class="sa-wx"><div class="sa-wx-dots"><i></i><i></i><i></i></div><div class="sa-wx-sep"></div><div class="sa-wx-ring"></div></div>
+                <div class="sa-home-band"></div><div class="sa-home"></div>
+              </div>
+            </div>
+            <div style="text-align:center;font-size:11.5px;color:var(--ink-soft);font-weight:700;margin-top:8px">👆 点击右侧任意特效按钮，在上方实机舞台实时回放并逐层拆看</div>
+          </div>
+
+          <div class="vfx-controls">
+            <div class="layer-bar">
+              <span>🎛️ 动效拆解器：</span>
+              <label><input type="checkbox" id="chkBg" checked /> ① 底层斜纹贴纸/光环</label>
+              <label><input type="checkbox" id="chkTxt" checked /> ② 中层动森圆体飘字</label>
+              <label><input type="checkbox" id="chkPrt" checked /> ③ 顶层叶星/水花粒子</label>
+              <button class="st-btn active" id="slowMoBtn" style="margin-left:auto">⏱ 1.0× 正常速</button>
+            </div>
+            <div class="vfx-trigger-grid" id="vfxTriggers"></div>
+            <div class="gantt-box" id="vfxDetailBox"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>🏷️ 四阶消除飘字贴纸规范（含连击得分倍率，直接服务高分排行榜）</span><span class="chip amber">纯哑光厚奶油底衬防晴天吞字 · 拆为「底板 + 动态字 + 破边星叶」3 层</span></h2>
+        </div>
+        <div class="rules-grid">
+          <div class="rule-card">
+            <h3><span class="chip">T1 · 普通出杯</span> +100 / +1 份</h3>
+            <p><strong>形态</strong>：轻巧薄荷绿小胶囊（无副标）<br><strong>动画</strong>：<code>0→1.12→1.0</code> 轻浮 <code>36px</code>，<code>450ms</code> 消散<br><strong>权重</strong>：T3 低打扰，绝不遮挡棋盘操作。</p>
+          </div>
+          <div class="rule-card">
+            <h3><span class="chip amber">T2 · 2 连击</span> 双杯齐发！(+250)</h3>
+            <p><strong>形态</strong>：芥末黄斜纹动森贴纸 + 副标 <code>COMBO ×2 · +250</code> + 左右青柠星<br><strong>动画</strong>：<code>Fast-In</code> 炸出 <code>1.18×</code> + 装饰星延迟 <code>40ms</code> 二次弹跳，<code>900ms</code><br><strong>联动</strong>：双音阶清脆叮咚 + 轻微震动 <code>15ms</code>。</p>
+          </div>
+          <div class="rule-card">
+            <h3><span class="chip coral">T3 · 3 连击</span> 海风三连！(+500)</h3>
+            <p><strong>形态</strong>：珊瑚橙斜纹大贴纸 + 副标 <code>绝妙连锁 ×3 · +500</code> + 薄荷叶/水花<br><strong>动画</strong>：落锤前 <code>30ms</code> 顿帧 + <code>2.5px</code> 微震屏 + 4 枚薄荷叶飞溅，<code>1100ms</code><br><strong>联动</strong>：高八度冰块摇杯声 + 中等触感反馈。</p>
+          </div>
+          <div class="rule-card">
+            <h3><span class="chip blue">T4 · 4+连 / 清台</span> 满杯狂欢！(+1000)</h3>
+            <p><strong>形态</strong>：海岛宝蓝燕尾飘带 + 副标 <code>PERFECT CLEAR · +1000</code> + 哑光纸屑<br><strong>动画</strong>：双层飘带展翼 + 两侧薄荷/奶油纸屑弧线抛洒，<code>1300ms</code><br><strong>联动</strong>：黑胶和弦拨奏 + 冲榜加分跳动。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>🧩 8 大核心特效动效拆分总表 &amp; 512×512 共享灰度图集（微信小游戏 60fps 红线）</span><span class="chip leaf">单场叠加 ≤ 3 Draw Calls · 粒子上限 ≤ 60 · Overdraw ≤ 2.5×</span></h2>
+        </div>
+        <div class="spec-table-wrap" style="margin-bottom:18px">
+          <table class="spec">
+            <thead>
+              <tr>
+                <th style="width:80px">编号</th>
+                <th style="width:155px">特效/动效事件</th>
+                <th style="width:95px">总时长</th>
+                <th>四拍时序拆解（蓄力 → 爆发 → 消散 → 余韵）与缓动曲线</th>
+                <th style="width:230px">3 层工程拆分（美术 / 程序）</th>
+                <th style="width:150px">音效 &amp; 震动联动</th>
+              </tr>
+            </thead>
+            <tbody id="vfxSpecBody"></tbody>
+          </table>
+        </div>
+
+        <div style="font-size:13.5px;font-weight:900;margin-bottom:10px">🎨 <code>vfx_atlas_breeze.png</code>（1 张 512×512 线性灰度共享特效图集，程序按口味/道具动态染色零新增 Draw Call）</div>
+        <div class="atlas-grid">
+          <div class="atlas-cell"><span class="atlas-ico">⭕</span><div class="atlas-name">01 清风冲击环</div><div class="atlas-note">柔和内外羽化圆环 · 出杯/落盘</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">✦</span><div class="atlas-name">02 手绘四角星</div><div class="atlas-note">厚润钝角星芒 · 连击/星之棒</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🍃</span><div class="atlas-name">03 动森薄荷叶</div><div class="atlas-note">剪影叶片 · 飘字破边/三连</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">💧</span><div class="atlas-name">04 冰饮水花珠</div><div class="atlas-note">水滴形粒子 · 飞跃/盖章溅射</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🧊</span><div class="atlas-name">05 碎冰小方块</div><div class="atlas-note">圆角冰晶 · 开海滩冰箱飞溅</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">〰️</span><div class="atlas-name">06 清风弧带</div><div class="atlas-note">展直 UV Ribbon · 磁吸/星棒</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🎀</span><div class="atlas-name">07 草绳断结</div><div class="atlas-note">两段草绳贴片 · 冰箱解绳</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🫧</span><div class="atlas-name">08 彩虹柔光泡</div><div class="atlas-note">薄边微高光 · 玻璃罩解锁</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🎊</span><div class="atlas-name">09 几何哑光纸屑</div><div class="atlas-note">圆角纸片 · 清台/冲榜通关</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">☁️</span><div class="atlas-name">10 霜雾侵蚀罩</div><div class="atlas-note">灰度噪点 Alpha 侵蚀 · 冰雾</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🔨</span><div class="atlas-name">11 挥锤弧光片</div><div class="atlas-note">单张弯曲刀光 · 碎盘锤挥砸</div></div>
+          <div class="atlas-cell"><span class="atlas-ico">🌑</span><div class="atlas-name">12 暖棕柔影底衬</div><div class="atlas-note">15% Dark Backing · 防晴天吞字</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Flow Map -->
+    <section class="view" id="view-flow">
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>🗺️ 全系统 19 屏交互流转拓扑图（含高分排行榜闭环）</span><span class="chip">悬停高亮进出路径 · 点击节点打开大图与 Codex 创意简报</span></h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="chip">━━ 主心流路径</span>
+            <span class="chip blue">┈┈ 排行榜与外围系统</span>
+            <span class="chip coral">┈┈ 异常/挽救/确认流</span>
+          </div>
+        </div>
+        <div class="flow-wrap">
+          <div class="flow-canvas" id="flowCanvas">
+            <svg class="flow-svg" id="flowSvg" viewBox="0 0 1520 950"></svg>
+            <svg class="flow-labels-svg" id="flowLabelsSvg" viewBox="0 0 1520 950"></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: FTUE Storyboard -->
+    <section class="view" id="view-ftue">
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>✨ 高品质 Puzzle 渐进式新手引导剧本（3 秒出爽感 · 零说明书说教）</span><span class="chip leaf">镜头丝滑切入 + 节奏错峰教学</span></h2>
+        </div>
+        <div class="ftue-grid">
+          <div class="ftue-step">
+            <div class="ftue-num"><span>1</span> 开场镜头转场 + Lv.1 首手聚拢（0–3 秒）</div>
+            <ul class="ftue-bullets">
+              <li><strong>沉浸切入</strong>：从沙滩冰啤酒特写主屏点击「开始营业」，镜头轻盈拉升滑向木质海滩吧台工作台。</li>
+              <li><strong>焦点聚焦</strong>：3×3 清爽桌面仅打亮左下托盘与中央发光格，白手套沿弧线示范，右上提供「跳过」不强锁老玩家。</li>
+              <li><strong>即时正反馈</strong>：落盘瞬间 4+2 飞跃聚拢 → 叮咚出杯 + 飘出 <code>+100</code> → 顶栏进度条立刻推进！</li>
+            </ul>
+          </div>
+          <div class="ftue-step">
+            <div class="ftue-num"><span>2</span> Lv.1 自由收尾（4–12 秒内拿下首胜）</div>
+            <ul class="ftue-bullets">
+              <li><strong>立刻交还自由</strong>：第 1 次出杯后马上撤除聚光遮罩，只留 1 句轻气泡鼓励玩家自己完成剩下 3 份出杯。</li>
+              <li><strong>静默兜底</strong>：超过 5 秒无操作仅在推荐空格亮起柔和呼吸光环（零文字打扰），确保 100% 拿三星。</li>
+              <li><strong>结算冲榜启蒙</strong>：通关集章卡首次展示「本关得分 +860」，埋下高分榜追求钩子。</li>
+            </ul>
+          </div>
+          <div class="ftue-step">
+            <div class="ftue-num"><span>3</span> Lv.2 一子双响“啊哈时刻”</div>
+            <ul class="ftue-bullets">
+              <li><strong>混装双吸附</strong>：吧台左右各摆 4 杯不同饮品，首手给一盘双色托盘，单箭头指向正中空位。</li>
+              <li><strong>高光炸裂</strong>：一子落位左右同时飞跃成双杯，弹出芥末斜纹贴纸 <strong>「双杯齐发 · +250」</strong>，让玩家终身秒懂连击冲分乐趣！</li>
+            </ul>
+          </div>
+          <div class="ftue-step">
+            <div class="ftue-num"><span>4</span> Lv.3 / Lv.4 / Lv.5 / Lv.6 按需解锁</div>
+            <ul class="ftue-bullets">
+              <li><strong>Lv.3 B+ 吧客点单局首遇</strong>：顶栏双联点单卡弹性入场，1 句气泡提示凑满任意单立刻盖章换新。</li>
+              <li><strong>Lv.4 海滩冰箱 &amp; Lv.5 碎盘锤 &amp; Lv.6 玻璃罩</strong>：均采用单张图文轻浮层 + 指向场内真实 3D 机关，点任意处即开打。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: Codex Creative Briefs & Render Handoff Matrix -->
+    <section class="view" id="view-spec">
+      <div class="panel">
+        <div class="panel-head">
+          <h2><span>📋 全 19 屏 Codex 美术简报（构图自由度边界 + Art Center 拆图排期）</span><span class="chip amber">UX 框定功能与安全区 · 把光影、摄影景深与有机形态发挥权充分交给 Codex</span></h2>
+        </div>
+        <div class="spec-table-wrap">
+          <table class="spec">
+            <thead>
+              <tr>
+                <th style="width:74px">编号</th>
+                <th style="width:165px">界面 / 状态名</th>
+                <th style="width:100px">镜头/场景</th>
+                <th>功能要点 &amp; 给 Codex 的创意构图自由发挥简报</th>
+                <th style="width:145px">Codex 出图排期</th>
+              </tr>
+            </thead>
+            <tbody id="specBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Inspection Lightbox -->
+  <div class="modal-bg" id="inspectModal">
+    <div class="modal-sheet">
+      <div>
+        <div id="modalPhoneHost"></div>
+        <div class="state-tabs" id="modalStateTabs" style="margin-top:12px;justify-content:center"></div>
+      </div>
+      <div class="modal-info">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <h3 id="modalTitle"></h3>
+          <button class="toggle-pill" id="modalCloseBtn">✕ 关闭</button>
+        </div>
+        <p id="modalSub" style="font-size:13px;color:var(--ink-soft);font-weight:700"></p>
+        <div class="info-block">
+          <h4>🎯 界面职责与核心交互</h4>
+          <ul id="modalBullets"></ul>
+        </div>
+        <div class="info-block" style="background:#eef8f6">
+          <h4>🎨 给 Codex 的镜头构图与自由发挥简报（不绑死网页排版）</h4>
+          <p id="modalBrief"></p>
+        </div>
+        <div class="info-block">
+          <h4>🔀 可跳转关联界面（点击直接模拟流转）</h4>
+          <div class="jump-chips" id="modalJumps"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SAFE_HTML = `
+      <div class="safe-layer">
+        <div class="sa-notch-band"></div><div class="sa-time">9:41</div><div class="sa-island"></div>
+        <div class="sa-wx"><div class="sa-wx-dots"><i></i><i></i><i></i></div><div class="sa-wx-sep"></div><div class="sa-wx-ring"></div></div>
+        <div class="sa-home-band"></div><div class="sa-home"></div>
+      </div>
+    `;
+
+    /* Distinct Scene 1: Pure Brand Splash (NO bar counter, NO beer bottle — serene sunlit turquoise sea & sandy wave bar) */
+    function splashBackdrop(dim = false) {
+      return `
+        <div class="scene-bg ${dim ? "dim" : ""}" style="background:linear-gradient(180deg,#52c2f2 0%,#7de1f4 36%,#4cd4cf 66%,#f3e2b7 82%,#e9cfa0 100%)">
+          <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 270 480" preserveAspectRatio="none">
+            <circle cx="222" cy="86" r="36" fill="rgba(255,248,205,0.45)"/>
+            <ellipse cx="64" cy="112" rx="44" ry="14" fill="rgba(255,255,255,0.55)"/>
+            <ellipse cx="212" cy="144" rx="34" ry="11" fill="rgba(255,255,255,0.45)"/>
+            <path d="M0 326 Q68 308 135 324 T270 320 L270 385 L0 385 Z" fill="rgba(255,255,255,0.55)"/>
+            <path d="M0 344 Q74 330 148 346 T270 340 L270 480 L0 480 Z" fill="#f3dfb6"/>
+            <path d="M0 356 Q74 344 148 358 T270 352 L270 480 L0 480 Z" fill="#ebd09e"/>
+          </svg>
+        </div>
+      `;
+    }
+
+    /* Distinct Scene 2: Low-Angle Macro Beach Photography Lobby (Corona-vibe chilled amber beer with lime stuck in wet sand + gentle surf + crawling sand crab!) */
+    function beachBeerLobbyBackdrop(dim = false) {
+      return `
+        <div class="scene-bg ${dim ? "dim" : ""}" style="background:linear-gradient(180deg,#58c4f4 0%,#9be4f8 34%,#32b8c9 44%,#62dfd6 56%,#f6e4bc 64%,#e5c48c 100%)">
+          <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 270 480" preserveAspectRatio="none">
+            <!-- Soft distant clouds & warm sunbokeh -->
+            <circle cx="218" cy="78" r="46" fill="rgba(255,246,204,0.42)"/>
+            <ellipse cx="58" cy="96" rx="42" ry="12" fill="rgba(255,255,255,0.55)"/>
+            <ellipse cx="195" cy="118" rx="36" ry="10" fill="rgba(255,255,255,0.42)"/>
+            <!-- Distant tiny sailboat on horizon -->
+            <polygon points="198,186 206,204 192,204" fill="#fffdf6" opacity="0.92"/>
+            <!-- Soft palm fronds leaning in from top-left -->
+            <path d="M-10 40 Q42 52 78 92 Q36 74 -10 82 Z" fill="#46a352" opacity="0.88"/>
+            <path d="M-10 72 Q52 88 86 122 Q36 108 -10 118 Z" fill="#58b85e" opacity="0.82"/>
+            <!-- Gentle turquoise surf & lacy white sea foam rolling onto wet sand -->
+            <path d="M0 245 Q65 232 135 248 T270 240 L270 296 L0 296 Z" fill="#49d0cc" opacity="0.85"/>
+            <path d="M0 270 Q70 256 142 274 T270 266 L270 304 Q195 292 135 304 T0 298 Z" fill="rgba(255,253,246,0.88)"/>
+            <!-- Wet glistening sand slope & warm dry foreground sand -->
+            <path d="M0 292 Q90 280 180 296 T270 290 L270 480 L0 480 Z" fill="#e6c48a"/>
+            <path d="M0 328 Q110 314 270 336 L270 480 L0 480 Z" fill="#f1d5a2"/>
+            <!-- Soft bottle shadow cast across sand -->
+            <ellipse cx="122" cy="356" rx="68" ry="15" fill="rgba(128,92,50,0.28)"/>
+
+            <!-- HERO PROP: Chilled Clear-Glass Amber Beach Beer Bottle stuck at slight angle in wet sand, fresh lime wedge in neck, condensation beads! -->
+            <g transform="translate(88, 286) rotate(-11)">
+              <!-- Bottle neck & lime wedge -->
+              <path d="M-9 -96 L9 -96 L11 -46 C12 -32 25 -22 25 -4 L25 74 C25 82 -25 82 -25 74 L-25 -4 C-25 -22 -12 -32 -11 -46 Z" fill="rgba(255,248,220,0.58)" stroke="rgba(255,255,255,0.75)" stroke-width="2"/>
+              <!-- Golden sunlit amber beer inside -->
+              <path d="M-21 4 C-21 -10 -10 -18 -9 -36 L9 -36 C10 -18 21 -10 21 4 L21 70 C21 76 -21 76 -21 70 Z" fill="url(#beerGrad)"/>
+              <!-- Fresh green lime wedge wedged into bottle mouth -->
+              <path d="M-6 -108 Q8 -116 14 -98 L2 -86 Z" fill="#57b947"/>
+              <path d="M-3 -104 Q6 -109 10 -98 L2 -90 Z" fill="#c7f07a"/>
+              <!-- Glass specular highlight & tiny condensation droplets -->
+              <rect x="-15" y="-2" width="5" height="62" rx="2.5" fill="rgba(255,255,255,0.48)"/>
+              <circle cx="8" cy="12" r="2.2" fill="rgba(255,255,255,0.78)"/>
+              <circle cx="-4" cy="24" r="1.8" fill="rgba(255,255,255,0.75)"/>
+              <circle cx="11" cy="40" r="2.4" fill="rgba(255,255,255,0.72)"/>
+              <!-- Minimal cozy island label -->
+              <rect x="-18" y="14" width="36" height="28" rx="6" fill="#faf4e2" opacity="0.92"/>
+              <path d="M-12 31 Q0 25 12 31" fill="none" stroke="#34bfb0" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="0" cy="22" r="4" fill="#f6c93b"/>
+            </g>
+            <!-- Mound of soft sand hugging the base of the beer bottle -->
+            <path d="M52 362 Q94 342 138 364 Q98 378 52 362 Z" fill="#ebd09e"/>
+            <path d="M56 362 Q96 350 134 364" fill="none" stroke="rgba(255,253,246,0.55)" stroke-width="2"/>
+
+            <!-- Little paw footprints trailing behind the crab -->
+            <g fill="rgba(146,108,64,0.42)">
+              <circle cx="218" cy="346" r="1.8"/><circle cx="212" cy="350" r="1.8"/>
+              <circle cx="204" cy="345" r="1.8"/><circle cx="198" cy="349" r="1.8"/>
+              <circle cx="190" cy="344" r="1.8"/>
+            </g>
+            <!-- Cute ACNH-style coral-orange sand crab slowly crawling on wet beach! -->
+            <g transform="translate(174, 340) rotate(6)">
+              <ellipse cx="0" cy="7" rx="14" ry="4" fill="rgba(128,92,50,0.28)"/>
+              <ellipse cx="0" cy="0" rx="13" ry="9" fill="#ef6d52"/>
+              <circle cx="-11" cy="-9" r="4.5" fill="#ef6d52"/>
+              <circle cx="11" cy="-9" r="4.5" fill="#ef6d52"/>
+              <circle cx="-4.5" cy="-7" r="2.6" fill="#fff"/><circle cx="-4.5" cy="-7" r="1.3" fill="#2b211a"/>
+              <circle cx="4.5" cy="-7" r="2.6" fill="#fff"/><circle cx="4.5" cy="-7" r="1.3" fill="#2b211a"/>
+            </g>
+            <!-- Tiny pink-cream shell half-buried in foreground sand -->
+            <path d="M214 368 Q224 356 234 368 Q224 374 214 368 Z" fill="#f9d8c8"/>
+            <defs>
+              <linearGradient id="beerGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#f7c842"/>
+                <stop offset="55%" stop-color="#e89a25"/>
+                <stop offset="100%" stop-color="#c97416"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+      `;
+    }
+
+    /* Distinct Scene 3: Top-Down Beach Bar Counter Gameplay */
+    function barGameplayBackdrop({ dim = false, mood = "", grid = "g43", boardHtml = "", handHtml = "" } = {}) {
+      const defaultBoard = grid === "g33"
+        ? `
+          <div class="bcell"></div><div class="bcell"></div><div class="bcell"></div>
+          <div class="bcell tray">🍸🍸</div><div class="bcell glow"></div><div class="bcell tray">🍰🍰</div>
+          <div class="bcell"></div><div class="bcell"></div><div class="bcell"></div>
+        `
+        : `
+          <div class="bcell tray">🍹🍹</div><div class="bcell cooler"></div><div class="bcell"></div>
+          <div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div>
+          <div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div>
+          <div class="bcell"></div><div class="bcell tray">🍮🍮</div><div class="bcell"></div>
+        `;
+      const defaultHand = `<div class="htray">🍸</div><div class="htray">🍮</div><div class="htray">🍮🍮</div>`;
+      return `
+        <div class="scene-bg ${mood} ${dim ? "dim" : ""}">
+          <div class="sea-horizon"></div><div class="palm-l"></div><div class="palm-r"></div>
+          <div class="awning"></div><div class="deck-top"></div><div class="vinyl-prop"></div>
+          <div class="board-frame ${grid}">${boardHtml || defaultBoard}</div>
+          <div class="hand-shelf">${handHtml || defaultHand}</div>
+        </div>
+      `;
+    }
+
+    function strictRow0(lvlText = "第 5 关") {
+      return `
+        <div class="row0-strict">
+          <div class="pebble-pause click" data-jump="U13" title="点击打开暂停面板">⏸</div>
+          <div class="pebble-lvl">${lvlText}</div>
+        </div>
+      `;
+    }
+
+    function toolDock({ activeIdx = -1, zeroIdx = -1, warnUndo = false } = {}) {
+      const tools = [
+        { cls: "w-beige", i: "↩", l: "撤回", b: "" },
+        { cls: "w-butter", i: "🔨", l: "碎盘锤", b: "2" },
+        { cls: "w-teal", i: "🔄", l: "换一批", b: "2" },
+        { cls: "w-leaf", i: "✨", l: "清整列", b: "1" },
+      ];
+      return `<div class="tool-dock">${tools.map((t, idx) => {
+        const isZero = idx === zeroIdx;
+        const badge = isZero ? `<span class="tbadge zero">+</span>` : (t.b ? `<span class="tbadge">${t.b}</span>` : "");
+        const jumpAttr = isZero ? `data-jump="U16"` : (idx === 1 ? `data-jump="U06"` : "");
+        return `<div class="tpebble ${t.cls} ${idx === activeIdx ? "active" : ""} ${isZero ? "empty" : ""} ${warnUndo && idx === 0 ? "active" : ""} click" ${jumpAttr}>${badge}<span class="ti">${t.i}</span><span class="tl">${t.l}</span></div>`;
+      }).join("")}</div>`;
+    }
+
+    const SCREENS = [
+      {
+        id: "U01", mod: "entry", modLabel: "启动与大厅", name: "启动加载界面（独立品牌开屏）",
+        lens: "极简浅海晴空开屏",
+        sub: "纯粹品牌氛围 · 小螃蟹沙滩进度条 · 与主屏/局内完全区隔",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 35, y: 70 },
+        jumps: ["U02", "U03A"],
+        bullets: [
+          "绝不复用局内吧台或遮阳棚！开屏只用通透碧海蓝天 + 细腻浅浪，0.5 秒立住清凉度假品牌记忆。",
+          "视觉中心聚焦《满杯海风 · Brim & Breeze》手绘漂流木徽标，呼吸空间极度舒展。",
+          "底部一条细沙波浪进度条，一只迷你动森小螃蟹随着加载进度横爬过沙滩；弱网时切轻量化重试气泡。"
+        ],
+        brief: "给 Codex 充分艺术发挥：采用通透清凉的热带玻璃海晴空远景（无遮阳棚、无棋盘），上中区自然悬浮暖木漂流木手绘《满杯海风 · Brim & Breeze》主标，下方留白给细沙浪线进度条与小螃蟹滑块，底部留合规字样安全距；顶部避开灵动岛与微信胶囊。",
+        states: [
+          {
+            label: "海风加载中 (68%)",
+            render: () => `
+              ${splashBackdrop()}
+              <div class="hud-layer" style="display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:24% 10% 6%">
+                <div class="comp-note" style="top:13%;left:50%;transform:translateX(-50%)">🎬 独立开屏镜头：纯海天浅浪 · 无棋盘</div>
+                <div style="text-align:center;margin-top:16%">
+                  <div style="display:inline-block;background:var(--cream);color:var(--teal-dark);font-size:9px;font-weight:900;padding:3px 10px;border-radius:999px;transform:rotate(2.5deg);margin-bottom:-6px;position:relative;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,0.12)">🍃 热带海风度假物语</div>
+                  <div style="background:linear-gradient(180deg,#b97c47,#955c2f);color:#fff2a8;padding:13px 26px;border-radius:26px 24px 28px 22px;font-size:25px;font-weight:900;letter-spacing:2px;box-shadow:0 7px 0 #70411e,0 14px 24px rgba(60,36,16,0.28);text-shadow:0 2px 0 #6b3d1a">满杯海风</div>
+                  <div style="margin-top:8px;font-size:11px;font-weight:900;color:#fff;letter-spacing:1.8px;text-shadow:0 2px 6px rgba(32,96,122,0.5)">BRIM &amp; BREEZE</div>
+                </div>
+                <div style="width:100%;display:flex;flex-direction:column;align-items:center;gap:8px">
+                  <div style="width:100%;background:rgba(255,253,246,0.92);padding:10px 14px;border-radius:22px;box-shadow:0 6px 16px rgba(72,50,30,0.14)">
+                    <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;margin-bottom:5px"><span>🦀 小螃蟹正在铺平沙滩...</span><span>68%</span></div>
+                    <div class="candy-bar" style="height:11px"><div class="candy-fill" style="width:68%"></div><span style="position:absolute;left:64%;top:-7px;font-size:14px">🦀</span></div>
+                  </div>
+                  <div style="font-size:8.5px;color:rgba(101,76,57,0.78);font-weight:700">抵制不良游戏 · 适度游戏益脑 · 合理安排时间</div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "弱网重试态",
+            render: () => `
+              ${splashBackdrop(true)}
+              <div class="acnh-modal" style="text-align:center">
+                <div class="cloud-tag amber" style="left:16px">海风信号弱</div>
+                <div style="font-size:15px;font-weight:900;margin:8px 0 4px">暂时连不上小岛</div>
+                <div style="font-size:11px;color:var(--ink-soft);font-weight:700;margin-bottom:12px">检查网络后再试一次，本地进度已妥善保存</div>
+                <div class="acnh-btn primary click" data-jump="U02" style="width:100%">🔄 重新连接</div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U02", mod: "entry", modLabel: "启动与大厅", name: "主界面 · IAA 沙滩冰啤酒特写屏",
+        lens: "低机位沙滩微距 + IAA 两翼悬浮布局",
+        sub: "彻底告别底栏 4 等分雷同 · 中央 60% 留给冰啤酒/海浪/小螃蟹",
+        codexPlan: "第 1 批核心头图（重点发挥）",
+        flowPos: { x: 255, y: 70 },
+        jumps: ["U04", "U03A", "U07", "U08", "U09", "U10", "U11", "U13", "U16"],
+        bullets: [
+          "地道微信 IAA 小游戏空间结构（彻底区别于局内 4 圆碟底栏！）：外围入口收为左右两翼轻悬浮小挂件，把屏幕正中 60% 完整让给「沙滩斜插青柠冰啤酒 + 蕾丝海浪 + 慢慢横爬小螃蟹」摄影主角。",
+          "左翼仅悬 2 枚灵动小徽章（🏆 排行榜附实时名次「第6名」 + 📖 图鉴 6/8）；右翼微信胶囊正下方悬 2 枚高转化入口（🎁 海风补给/每日签到 + 🎵 黑胶点唱机），顶左只放头像星数与小齿轮。",
+          "底部沙滩区采用 IAA 最具开玩冲动的「单核大主 CTA（附连胜/Boss 微标）+ 轻收窄副胶囊（海岛百关 / 每日特调）」，视觉重心聚焦、零雷同感。"
+        ],
+        brief: "【Codex 自由发挥核心头图】低机位浅景深沙滩摄影：前景偏左一瓶挂满水珠、瓶口插鲜青柠的金黄冰镇透明啤酒斜插在湿润细沙堆里，右前一只动森小橙红沙蟹横着慢爬留一串爪印，中景碧绿海浪白沫拍岸，远景椰枝白帆晴空。严格采用微信 IAA 轻悬浮布局——左上头像/星数/齿轮，右上避让微信胶囊；左边缘贴 2 个小圆挂件（排行/图鉴），右边缘胶囊下方贴 2 个小圆挂件（补给/点唱机），绝不在底部排 4 个圆按钮！底部只放 1 枚饱满拱形薄荷斜纹「开始营业 · 第 5 关」大主钮（顶带火焰连胜小签）+ 下方 2 枚窄轻小胶囊（百关 / 每日特调），把整个中景沙滩和啤酒主角彻底让出来！",
+        states: [
+          {
+            label: "经典 IAA 两翼悬浮版（推荐）",
+            render: () => `
+              ${beachBeerLobbyBackdrop()}
+              <div class="hud-layer">
+                <!-- Top-Left Player/Star Strip (Distinct from Gameplay!) -->
+                <div class="row0-strict" style="gap:6px">
+                  <div class="click" data-jump="U10" style="background:var(--cream);padding:3px 9px 3px 4px;border-radius:999px;display:flex;align-items:center;gap:5px;box-shadow:0 3px 8px rgba(72,50,30,0.18)">
+                    <span style="width:22px;height:22px;border-radius:50%;background:#fde4c8;display:inline-flex;align-items:center;justify-content:center;font-size:12px">🦊</span>
+                    <div style="line-height:1.1"><div style="font-size:9px;font-weight:900">⭐ 42</div><div style="font-size:7.5px;color:var(--teal-dark);font-weight:900">12,480分</div></div>
+                  </div>
+                  <div class="pebble-pause click" data-jump="U13" title="设置" style="width:27px;height:27px;font-size:11px">⚙</div>
+                </div>
+
+                <!-- Airy Sky Logo -->
+                <div style="position:absolute;top:12.5%;left:14%;right:14%;text-align:center">
+                  <div style="display:inline-block;background:rgba(250,244,226,0.92);color:var(--teal-dark);font-size:8px;font-weight:900;padding:2px 8px;border-radius:999px;transform:rotate(2deg);margin-bottom:-5px;position:relative;z-index:2">🍃 BRIM &amp; BREEZE</div>
+                  <div style="background:linear-gradient(180deg,#b97c47,#955c2f);color:#fff2a8;padding:7px 16px;border-radius:24px 22px 26px 20px;font-size:20px;font-weight:900;letter-spacing:2px;box-shadow:0 5px 0 #70411e,0 10px 18px rgba(60,36,16,0.2)">满杯海风</div>
+                </div>
+
+                <!-- Left Floating Wing (IAA Vertical Micro-Badges) -->
+                <div style="position:absolute;left:3%;top:28%;display:flex;flex-direction:column;gap:9px;z-index:18">
+                  <div class="click" data-jump="U10" style="width:44px;background:rgba(250,244,226,0.95);border-radius:16px 14px 18px 15px;padding:5px 2px;text-align:center;box-shadow:0 4px 10px rgba(72,50,30,0.18);transform:rotate(-2deg);position:relative">
+                    <span style="position:absolute;top:-6px;right:-6px;background:var(--butter);color:var(--ink);font-size:7px;font-weight:900;padding:1px 4px;border-radius:999px">第6</span>
+                    <div style="font-size:15px;line-height:1">🏆</div>
+                    <div style="font-size:8px;font-weight:900;margin-top:2px">排行榜</div>
+                  </div>
+                  <div class="click" data-jump="U08" style="width:44px;background:rgba(250,244,226,0.95);border-radius:15px 17px 14px 16px;padding:5px 2px;text-align:center;box-shadow:0 4px 10px rgba(72,50,30,0.18);transform:rotate(2deg)">
+                    <div style="font-size:15px;line-height:1">📖</div>
+                    <div style="font-size:8px;font-weight:900;margin-top:2px">图鉴 6/8</div>
+                  </div>
+                </div>
+
+                <!-- Right Floating Wing (Below WeChat Capsule Safe Reserve!) -->
+                <div style="position:absolute;right:3%;top:28%;display:flex;flex-direction:column;gap:9px;z-index:18">
+                  <div class="click" data-jump="U16" style="width:44px;background:rgba(250,244,226,0.95);border-radius:16px 14px 16px 18px;padding:5px 2px;text-align:center;box-shadow:0 4px 10px rgba(72,50,30,0.18);transform:rotate(2.5deg);position:relative">
+                    <span class="tbadge" style="top:-5px;right:-4px;min-width:14px;height:14px;font-size:7px">领</span>
+                    <div style="font-size:15px;line-height:1">🎁</div>
+                    <div style="font-size:8px;font-weight:900;margin-top:2px">补给</div>
+                  </div>
+                  <div class="click" data-jump="U11" style="width:44px;background:rgba(250,244,226,0.95);border-radius:18px 15px 17px 14px;padding:5px 2px;text-align:center;box-shadow:0 4px 10px rgba(72,50,30,0.18);transform:rotate(-2deg)">
+                    <div style="font-size:15px;line-height:1">💿</div>
+                    <div style="font-size:8px;font-weight:900;margin-top:2px">点唱机</div>
+                  </div>
+                </div>
+
+                <!-- Bottom IAA Focused Action Anchor (NO 4-button dock!) -->
+                <div style="position:absolute;left:11%;right:11%;bottom:4.2%;display:flex;flex-direction:column;align-items:center;gap:8px">
+                  <div style="position:relative;width:100%">
+                    <div style="position:absolute;top:-11px;right:12px;background:var(--coral);color:#fff;font-size:8.5px;font-weight:900;padding:2px 8px;border-radius:999px;transform:rotate(3deg);box-shadow:0 2px 6px rgba(190,60,40,0.28);z-index:2">🔥 3 连胜 · 👑 Boss</div>
+                    <div class="acnh-btn primary click" data-jump="U04" style="width:100%;padding:12px 16px;font-size:15px;border-radius:28px 26px 24px 26px;flex-direction:column;gap:1px">
+                      <span>🍹 开始营业</span>
+                      <span style="font-size:9.5px;opacity:0.92;font-weight:800">第 5 关 · 海风序曲</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px;width:92%">
+                    <div class="acnh-btn secondary click" data-jump="U07" style="flex:1;padding:6px 8px;font-size:9.5px;background:rgba(250,244,226,0.94);box-shadow:0 3px 8px rgba(72,50,30,0.14)">🗺️ 百关 4/100</div>
+                    <div class="acnh-btn amber click" data-jump="U09" style="flex:1;padding:6px 8px;font-size:9.5px;box-shadow:0 3px 8px rgba(140,100,20,0.18)">📅 每日特调 ×2</div>
+                  </div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "超纯净 IAA 极简双钮版",
+            render: () => `
+              ${beachBeerLobbyBackdrop()}
+              <div class="hud-layer">
+                <div class="row0-strict" style="gap:6px">
+                  <div class="pebble-pause click" data-jump="U13" style="width:27px;height:27px;font-size:11px">⚙</div>
+                  <div class="pebble-pause click" data-jump="U11" style="width:27px;height:27px;font-size:11px">💿</div>
+                  <div style="background:var(--olive);color:#fff;font-size:9.5px;font-weight:900;padding:4px 9px;border-radius:999px">⭐ 42</div>
+                </div>
+                <div style="position:absolute;top:12.5%;left:14%;right:14%;text-align:center">
+                  <div style="background:linear-gradient(180deg,#b97c47,#955c2f);color:#fff2a8;padding:8px 18px;border-radius:24px 22px 26px 20px;font-size:21px;font-weight:900;letter-spacing:2px;box-shadow:0 5px 0 #70411e,0 10px 18px rgba(60,36,16,0.2)">满杯海风</div>
+                  <div style="font-size:9px;font-weight:900;color:#fff;letter-spacing:1.4px;margin-top:4px;text-shadow:0 1px 4px rgba(32,96,122,0.5)">BRIM &amp; BREEZE</div>
+                </div>
+                <!-- Only 3 ultra-light icons stacked cleanly on right edge -->
+                <div style="position:absolute;right:3.5%;top:28%;display:flex;flex-direction:column;gap:8px;z-index:18">
+                  <div class="pebble-pause click" data-jump="U10" title="排行榜" style="width:36px;height:36px;font-size:15px">🏆</div>
+                  <div class="pebble-pause click" data-jump="U08" title="图鉴" style="width:36px;height:36px;font-size:15px">📖</div>
+                  <div class="pebble-pause click" data-jump="U09" title="每日特调" style="width:36px;height:36px;font-size:15px">📅</div>
+                </div>
+                <!-- Clean Dual Stacked IAA CTAs (like 抓大鹅 / 羊了个羊) -->
+                <div style="position:absolute;left:15%;right:15%;bottom:4.6%;display:flex;flex-direction:column;gap:8px">
+                  <div class="acnh-btn primary click" data-jump="U04" style="padding:12px 16px;font-size:15px;border-radius:999px">🍹 开始营业 · 第 5 关</div>
+                  <div class="acnh-btn secondary click" data-jump="U07" style="padding:8px 14px;font-size:11px;background:rgba(250,244,226,0.92);box-shadow:0 4px 10px rgba(72,50,30,0.14)">🗺️ 选关地图 · 第 1 章 (4/20)</div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U03A", mod: "ftue", modLabel: "新手引导", name: "FTUE 第 1 步 · 拖拽出杯教学",
+        lens: "吧台俯视 · 聚光焦点",
+        sub: "Lv.1 开场 3 秒 · 极简顶栏 + 白手套弧线示范 + 跳过",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 475, y: 70 },
+        jumps: ["U03B", "U04"],
+        bullets: [
+          "从沙滩特写主屏平滑拉升切入 3×3 海滩木吧台，顶部严守极简「⏸ 暂停 + 静态 第 1 关」。",
+          "云朵气泡「吧台指南」附清爽「跳过」钮，左下托盘与中央空格亮起薄荷光晕，白手套沿虚线弧示范首次满 6 出杯。"
+        ],
+        brief: "在海滩吧台 3×3 实景上叠加动森哑光云朵提示、双层薄荷发光空格框与俏皮手绘白手套轨迹；顶棚左区只放暂停和静态第 1 关，右上避让微信胶囊。",
+        states: [
+          {
+            label: "首手拖拽示范",
+            render: () => `
+              ${barGameplayBackdrop({ grid: "g33", handHtml: `<div class="htray picked">🍸🍸</div><div class="htray">🍰🍰</div><div class="htray">🍸🍰</div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 1 关")}
+                <div class="row1-goals">
+                  <div class="gcard wave-mint" style="width:64%"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">0 / 4</div><div class="candy-bar"><div class="candy-fill" style="width:8%"></div></div></div>
+                </div>
+                <div style="position:absolute;top:24.5%;left:7%;right:7%;background:var(--cream);border-radius:22px;padding:7px 11px;box-shadow:0 6px 16px rgba(60,40,20,0.2);display:flex;align-items:center;justify-content:space-between;gap:6px">
+                  <div class="cloud-tag" style="top:-9px">吧台指南</div>
+                  <div style="font-size:9.5px;font-weight:800;text-align:left">把左下 <strong>玫瑰特调</strong> 拖到发光空格<br><span style="color:var(--ink-soft)">相邻同款自动聚拢，满 6 份自动出杯！</span></div>
+                  <div class="acnh-btn secondary click" data-jump="U04" style="padding:4px 8px;font-size:9px;flex-shrink:0">跳过</div>
+                </div>
+                <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 270 480">
+                  <path d="M 54 360 Q 70 290 132 260" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="7 6" stroke-linecap="round"/>
+                  <path d="M 54 360 Q 70 290 132 260" fill="none" stroke="#34bfb0" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round"/>
+                </svg>
+                <div style="position:absolute;left:31%;top:60%;font-size:24px;filter:drop-shadow(0 3px 4px rgba(0,0,0,0.25))">👆</div>
+                ${toolDock({ zeroIdx: 1 })}
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U03B", mod: "ftue", modLabel: "新手引导", name: "FTUE 进阶 · 双响连击 & 机关首遇",
+        lens: "吧台俯视 · 轻量图文浮卡",
+        sub: "Lv.2 一子双响体验 / Lv.4 海滩冰箱首遇单句轻浮层",
+        codexPlan: "共用云朵卡底板",
+        flowPos: { x: 475, y: 235 },
+        jumps: ["U04", "U05", "U08"],
+        bullets: [
+          "Lv.2 用双色托盘落正中触发「双杯齐发」，零说教建立连击冲分直觉。",
+          "Lv.4 海滩冰箱 / Lv.6 玻璃罩首遇弹 1 张精简图文小卡，点任意处即刻开打。"
+        ],
+        brief: "复用局内柔暗背景 + 单张俏皮动森有机云朵卡（内嵌 3D 风格冰箱小插画与单句说明），让 Codex 自由发挥云朵弧度与贴纸质感。",
+        states: [
+          {
+            label: "海滩冰箱首遇浮层",
+            render: () => `
+              ${barGameplayBackdrop({ dim: true })}
+              <div class="hud-layer">
+                ${strictRow0("第 4 关")}
+                <div class="acnh-modal" style="text-align:center;top:46%">
+                  <div class="cloud-tag" style="left:16px">✨ 新机关解锁</div>
+                  <div style="font-size:34px;margin:6px 0 2px">🧊</div>
+                  <div style="font-size:15px;font-weight:900">海滩冰镇木箱</div>
+                  <hr class="dashed-hr" />
+                  <div style="font-size:11px;color:var(--ink-soft);font-weight:700;background:var(--sand);padding:8px 10px;border-radius:14px;margin-bottom:10px">在冰箱<strong>上下左右相邻格</strong>凑满 6 份出杯，<br>即可解开草绳、打开冰箱腾出吧台！</div>
+                  <div class="acnh-btn primary click" data-jump="U04" style="width:100%">我知道啦 · 开始营业</div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "Lv.2 一子双响引导",
+            render: () => `
+              ${barGameplayBackdrop({ grid: "g33", boardHtml: `<div class="bcell"></div><div class="bcell tray">🍰🍰</div><div class="bcell"></div><div class="bcell tray">🍸🍸</div><div class="bcell glow">✨</div><div class="bcell tray">🧊🧊</div><div class="bcell"></div><div class="bcell"></div><div class="bcell"></div>`, handHtml: `<div class="htray picked">🍸🧊</div><div class="htray">🍰</div><div class="htray">🍸</div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 2 关")}
+                <div class="row1-goals"><div class="gcard wave-mint" style="width:64%"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">0 / 6</div><div class="candy-bar"><div class="candy-fill" style="width:12%"></div></div></div></div>
+                <div class="speech-cloud"><span class="cloud-tag amber">连击技巧</span>把双色托盘放进正中空位，体验一次 <strong>双杯齐发</strong>！</div>
+                ${toolDock()}
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U04", mod: "core", modLabel: "核心局内", name: "局内模式 A+ · 吧台出杯局",
+        lens: "海滩吧台俯视工作台",
+        sub: "顶棚左区仅「⏸ + 第 5 关」· 双联目标卡 / 纯出杯单卡",
+        codexPlan: "第 1 批必出实机图（基准）",
+        flowPos: { x: 705, y: 120 }, hub: true,
+        jumps: ["U05", "U06", "U13", "U14", "U15", "U16"],
+        bullets: [
+          "加深大方红白遮阳棚自然覆盖顶部安全区；棚左严格仅有「⏸ 暂停」+ 静态「第 5 关」（彻底无下拉箭头、无任何杂项或 GM 入口）。",
+          "有障碍关为双联歪头波浪卡（吧台出杯 + 开海滩冰箱），普通无障碍关自动收拢为单张居中舒展大主卡。",
+          "平时底栏上方完全留空不压遮罩，把阳光海滩木质吧台与 3D 饮品完整让给玩家。"
+        ],
+        brief: "保持之前已广受好评的 Codex V4 灵动形态，进一步简化顶栏只留 2 个手捏奶油鹅卵石（暂停 + 静态关数），加深遮阳棚大方垂落，棋盘中央 3D 障碍采用蓝绿木纹草绳海滩冰镇箱，零外卖纸箱感。",
+        states: [
+          {
+            label: "障碍双卡态 (Lv.5)",
+            render: () => `
+              ${barGameplayBackdrop()}
+              <div class="hud-layer">
+                ${strictRow0("第 5 关")}
+                <div class="row1-goals">
+                  <div class="gcard wave-mint tilt-l" style="flex:1.45"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">8 / 14</div><div class="candy-bar"><div class="candy-fill" style="width:58%"></div><div class="bar-stars"><span>⭐</span><span>⭐</span><span>☆</span></div></div></div>
+                  <div class="gcard wave-sand tilt-r" style="flex:1"><span class="gcard-ico">🧊</span><div class="gcard-lbl">开冰箱</div><div class="gcard-val">1 / 3</div><div class="stamps-row"><div class="sdot done">✓</div><div class="sdot"></div><div class="sdot"></div></div></div>
+                </div>
+                ${toolDock()}
+              </div>
+            `
+          },
+          {
+            label: "普通纯出杯态 (Lv.7)",
+            render: () => `
+              ${barGameplayBackdrop({ boardHtml: `<div class="bcell tray">🍹🍹</div><div class="bcell"></div><div class="bcell tray">🍸🍸</div><div class="bcell"></div><div class="bcell tray">🍰🍰</div><div class="bcell"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell tray">🍮🍮</div><div class="bcell"></div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 7 关")}
+                <div class="row1-goals"><div class="gcard wave-mint" style="width:74%"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯 · 清爽营业</div><div class="gcard-val">6 / 10</div><div class="candy-bar"><div class="candy-fill" style="width:60%"></div><div class="bar-stars"><span>⭐</span><span>⭐</span><span>☆</span></div></div></div></div>
+                ${toolDock()}
+              </div>
+            `
+          },
+          {
+            label: "低空位预警态",
+            render: () => `
+              ${barGameplayBackdrop({ boardHtml: `<div class="bcell tray">🍹</div><div class="bcell cooler"></div><div class="bcell tray">🍸</div><div class="bcell tray">🍮</div><div class="bcell cooler"></div><div class="bcell tray">🍰</div><div class="bcell tray">🍹</div><div class="bcell tray">🍮</div><div class="bcell warn">!</div><div class="bcell tray">🍰</div><div class="bcell tray">🍸</div><div class="bcell warn">!</div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 5 关")}
+                <div class="row1-goals">
+                  <div class="gcard wave-mint tilt-l" style="flex:1.45"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">12 / 14</div><div class="candy-bar"><div class="candy-fill" style="width:85%"></div></div></div>
+                  <div class="gcard wave-sand tilt-r" style="flex:1"><span class="gcard-ico">🧊</span><div class="gcard-lbl">开冰箱</div><div class="gcard-val">2 / 3</div><div class="stamps-row"><div class="sdot done">✓</div><div class="sdot done">✓</div><div class="sdot"></div></div></div>
+                </div>
+                <div class="speech-cloud"><span class="cloud-tag amber">空位紧张</span>仅剩 2 个空位，善用<strong>撤回</strong>或<strong>碎盘锤</strong>破局！</div>
+                ${toolDock({ warnUndo: true })}
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U05", mod: "core", modLabel: "核心局内", name: "局内模式 B+ · 吧客双单特调局",
+        lens: "海滩吧台俯视工作台",
+        sub: "交替关卡原型 · 双联歪头点单卡 + 盖章换新动效",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 705, y: 295 },
+        jumps: ["U04", "U06", "U13", "U14", "U15"],
+        bullets: [
+          "与 A+ 作为不同关卡原型交替轮换（亦用于每日特调），顶栏同样只放「⏸ + 静态关数」。",
+          "棚沿下方并列 2 张甜品露脸波浪点单卡 + 顶缝「吧台点单 2/6」鹅卵石，满单即盖章换新。"
+        ],
+        brief: "与 U04 共用 100% 一致的加深遮阳棚、极简顶栏与梨形底栏，仅将棚下目标换为两张俏皮歪头的蜜桃/焦糖波浪点单卡与橄榄金总单鹅卵石。",
+        states: [
+          {
+            label: "双单营业态",
+            render: () => `
+              ${barGameplayBackdrop()}
+              <div class="hud-layer">
+                ${strictRow0("第 3 关")}
+                <div class="row1-goals" style="margin-top:4px">
+                  <div class="queue-bridge">吧台点单 2 / 6</div>
+                  <div class="gcard wave-peach tilt-l" style="flex:1"><span class="gcard-ico">🍹</span><div class="gcard-lbl">蜜桃特饮</div><div class="gcard-val">1 / 2</div><div class="stamps-row"><div class="sdot done"></div><div class="sdot"></div></div></div>
+                  <div class="gcard wave-butter tilt-r" style="flex:1"><span class="gcard-ico">🍮</span><div class="gcard-lbl">焦糖布丁</div><div class="gcard-val">0 / 2</div><div class="stamps-row"><div class="sdot"></div><div class="sdot"></div></div></div>
+                </div>
+                ${toolDock()}
+              </div>
+            `
+          },
+          {
+            label: "完成盖章换新态",
+            render: () => `
+              ${barGameplayBackdrop()}
+              <div class="hud-layer">
+                ${strictRow0("第 3 关")}
+                <div class="row1-goals" style="margin-top:4px">
+                  <div class="queue-bridge" style="background:var(--teal)">吧台点单 3 / 6 +1</div>
+                  <div class="gcard wave-mint tilt-l" style="flex:1;box-shadow:0 0 0 2.5px var(--teal)"><span class="gcard-ico">🍹</span><div style="background:var(--teal);color:#fff;font-size:10px;font-weight:900;padding:3px 9px;border-radius:999px;transform:rotate(-8deg);margin:4px 0">✓ 已上酒!</div><div class="gcard-lbl">新点单滑入中…</div></div>
+                  <div class="gcard wave-butter tilt-r" style="flex:1"><span class="gcard-ico">🍮</span><div class="gcard-lbl">焦糖布丁</div><div class="gcard-val">1 / 2</div><div class="stamps-row"><div class="sdot done"></div><div class="sdot"></div></div></div>
+                </div>
+                ${toolDock()}
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U06", mod: "core", modLabel: "核心局内", name: "局内交互态 · 预判 / 瞄准 / 连击",
+        lens: "日落海滩吧台 · 交互反馈",
+        sub: "樱花日落天色 · 碎盘锤高亮靶框 · 动森斜纹连击飘字",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 705, y: 465 },
+        jumps: ["U04", "U05", "U16"],
+        bullets: [
+          "拖拽/选中悬停态实时预告四邻域吸附飞跃弧线；道具激活时底栏梨形碟抬起 + 珊瑚光环。",
+          "连击飘字（双杯齐发 +250 / 海风三连 +500）不仅给足爽感，分数直接计入高分排行榜！"
+        ],
+        brief: "日落暖橘海滩光影下展示碎盘锤激活态（目标冰箱亮珊瑚虚线框、底栏锤子抬起高亮、空中悬停一枚干净的动森芥末斜纹飘字贴纸），无宣传图式廉价大烟花。",
+        states: [
+          {
+            label: "碎盘锤瞄准 + 连击",
+            render: () => `
+              ${barGameplayBackdrop({ mood: "sunset", boardHtml: `<div class="bcell tray">🍹🍹</div><div class="bcell cooler target"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell tray">🍮🍮</div><div class="bcell"></div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 5 关")}
+                <div class="row1-goals">
+                  <div class="gcard wave-mint tilt-l" style="flex:1.45"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">10 / 14</div><div class="candy-bar"><div class="candy-fill" style="width:72%"></div></div></div>
+                  <div class="gcard wave-sand tilt-r" style="flex:1"><span class="gcard-ico">🧊</span><div class="gcard-lbl">开冰箱</div><div class="gcard-val">1 / 3</div><div class="stamps-row"><div class="sdot done">✓</div><div class="sdot"></div><div class="sdot"></div></div></div>
+                </div>
+                <div style="position:absolute;top:24.8%;left:50%;transform:translateX(-50%) rotate(-1.5deg);background:repeating-linear-gradient(-45deg,#f6c93b,#f6c93b 7px,#fbd860 7px,#fbd860 14px);color:var(--ink);font-size:10.5px;font-weight:900;padding:4px 14px;border-radius:999px;box-shadow:0 0 0 2.5px #fff,0 5px 12px rgba(80,50,20,0.22);white-space:nowrap">✦ 双杯齐发 · +250 ✦</div>
+                <div class="speech-cloud"><span class="cloud-tag coral">碎盘锤瞄准</span>点选要敲开的<strong>冰箱</strong>或<strong>托盘</strong> · 再点按钮取消</div>
+                ${toolDock({ activeIdx: 1 })}
+              </div>
+            `
+          },
+          {
+            label: "拖拽预判吸附态",
+            render: () => `
+              ${barGameplayBackdrop({ boardHtml: `<div class="bcell tray">🍹🍹</div><div class="bcell glow">✨</div><div class="bcell"></div><div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell cooler"></div><div class="bcell"></div><div class="bcell"></div><div class="bcell tray">🍮🍮</div><div class="bcell"></div>`, handHtml: `<div class="htray picked">🍹🍹</div><div class="htray">🍮</div><div class="htray">🍰🍰</div>` })}
+              <div class="hud-layer">
+                ${strictRow0("第 5 关")}
+                <div class="row1-goals">
+                  <div class="gcard wave-mint tilt-l" style="flex:1.45"><span class="gcard-ico">🍹</span><div class="gcard-lbl">吧台出杯</div><div class="gcard-val">8 / 14</div><div class="candy-bar"><div class="candy-fill" style="width:58%"></div></div></div>
+                  <div class="gcard wave-sand tilt-r" style="flex:1"><span class="gcard-ico">🧊</span><div class="gcard-lbl">开冰箱</div><div class="gcard-val">1 / 3</div><div class="stamps-row"><div class="sdot done">✓</div><div class="sdot"></div><div class="sdot"></div></div></div>
+                </div>
+                <svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 270 480">
+                  <path d="M 70 190 Q 102 162 132 190" fill="none" stroke="#34bfb0" stroke-width="3" stroke-dasharray="5 4" stroke-linecap="round"/>
+                </svg>
+                <div class="speech-cloud"><span class="cloud-tag">即将出杯</span>松手即触发左侧 <strong>蜜桃特饮</strong> 自动聚拢满 6 出杯！</div>
+                ${toolDock()}
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U07", mod: "meta", modLabel: "外围系统", name: "海岛百关 · 20 章选关总览",
+        lens: "沙滩主屏柔虚化 + 波浪云卡",
+        sub: "V4 波浪云朵面板 · 融合页签 · 歪头斜纹当前关",
+        codexPlan: "第 1 批必出实机图（微调 V4 S04）",
+        flowPos: { x: 255, y: 265 },
+        jumps: ["U12", "U02", "U09"],
+        bullets: [
+          "沿用 V4 极受好评的波浪云朵外轮廓 + 棉花糖融合页签 + 歪头斜纹当前关（未通显示空星槽）。",
+          "每格以山丘/海浪色带区分 5 关锯齿难度，并用小图标标注本关是 🍹出杯局 或 📋点单局。"
+        ],
+        brief: "在柔虚化的沙滩实景上浮起整张动森波浪云朵大卡片，沿用 V4 Codex 选关页的手捏梯形小卡与山丘波浪底纹，修正第 5 关空星槽与每关模式微标。",
+        states: [
+          {
+            label: "第 1-20 关总览",
+            render: () => {
+              const cells = Array.from({ length: 15 }, (_, i) => {
+                const n = i + 1;
+                const col = i % 5;
+                const bg = col < 2 ? "#daf2d4" : col === 2 ? "#fdf0be" : col === 3 ? "#fdded1" : "#dce7fd";
+                if (n <= 4) return `<div class="click" data-jump="U12" style="background:linear-gradient(180deg,#fffdf6 56%,${bg} 62%);border-radius:10px;padding:4px 2px;text-align:center;position:relative;box-shadow:0 2px 5px rgba(80,60,40,0.1)"><span style="position:absolute;top:-3px;right:-2px;font-size:8px;color:var(--leaf)">✔</span><div style="font-size:12px;font-weight:900">${n}</div><div style="font-size:7px">⭐⭐⭐</div></div>`;
+                if (n === 5) return `<div class="click" data-jump="U12" style="background:repeating-linear-gradient(-45deg,#fde98d,#fde98d 5px,#fff4b8 5px,#fff4b8 10px);border:2px solid var(--teal);border-radius:11px;padding:4px 2px;text-align:center;position:relative;transform:rotate(-4deg) scale(1.08);box-shadow:0 4px 10px rgba(52,191,176,0.28)"><span style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:11px">👑</span><div style="font-size:12px;font-weight:900">5</div><div style="font-size:7px;color:#b89c56">☆☆☆</div><div style="background:var(--teal);color:#fff;font-size:7px;font-weight:900;border-radius:999px;padding:1px 4px;display:inline-block">当前</div></div>`;
+                return `<div class="click" data-jump="U12" style="background:linear-gradient(180deg,#fffdf6 56%,${bg} 62%);border-radius:10px;padding:4px 2px;text-align:center;opacity:0.78"><div style="font-size:11px;font-weight:900">${n}</div><div style="font-size:7.5px;color:var(--ink-soft)">${col === 2 ? "📋点单" : "🍹出杯"}</div></div>`;
+              }).join("");
+              return `
+                ${beachBeerLobbyBackdrop(true)}
+                <div class="acnh-modal tall" style="border-radius:36px 36px 30px 30px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                    <div style="font-size:15px;font-weight:900">海岛百关 <span style="font-size:9.5px;background:var(--sand);padding:2px 6px;border-radius:999px;font-weight:800">4/100</span></div>
+                    <div style="display:flex;align-items:center;gap:6px">
+                      <span style="background:var(--olive);color:#fff;font-size:9.5px;font-weight:900;padding:3px 8px;border-radius:999px;transform:rotate(-3deg)">⭐ 12/300</span>
+                      <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;background:var(--paper);border-radius:999px;padding:3px;gap:2px;margin-bottom:8px;font-size:9px;font-weight:900;justify-content:space-between">
+                    <span style="background:var(--teal);color:#fff;padding:3px 8px;border-radius:999px">1-20</span>
+                    <span style="padding:3px 6px;color:var(--ink-soft)">21-40</span>
+                    <span style="padding:3px 6px;color:var(--ink-soft)">41-60</span>
+                    <span style="padding:3px 6px;color:var(--ink-soft)">61-80</span>
+                    <span style="padding:3px 6px;color:var(--ink-soft)">81-100</span>
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;font-size:8.5px;font-weight:800;text-align:center;margin-bottom:6px;color:var(--ink-soft)">
+                    <span>🍃简单</span><span>🍃简单</span><span>🍋中等</span><span>🍑困难</span><span>👑极难</span>
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;flex:1;align-content:start">${cells}</div>
+                  <hr class="dashed-hr" />
+                  <div style="display:flex;gap:8px">
+                    <div class="acnh-btn secondary click" data-jump="U02" style="flex:0.8;font-size:10px">返回大厅</div>
+                    <div class="acnh-btn primary click" data-jump="U09" style="flex:1.4;font-size:10px">🍃 每日特调挑战</div>
+                  </div>
+                </div>
+              `;
+            }
+          }
+        ]
+      },
+      {
+        id: "U10", mod: "meta", modLabel: "外围系统", name: "海风高分排行榜（好友 / 全服周榜）",
+        lens: "沙滩领奖台 + 动森手账榜",
+        sub: "前三名贝壳皇冠领奖台 · 好友攀比 · 吸底我的排名与晒分",
+        codexPlan: "第 1 批必出实机图（核心社交）",
+        flowPos: { x: 255, y: 440 },
+        jumps: ["U02", "U04", "U14"],
+        bullets: [
+          "微信小游戏核心裂变与长线目标！双融合云朵页签：「微信好友榜」+「海岛本周榜」。",
+          "顶部采用动森味十足的<strong>「左银、中高金、右铜」沙滩贝壳三领奖台</strong>（冠军头像戴歪头金皇冠 + 细沙波浪底座）。",
+          "列表内展示总积分（由出杯分 + 连击倍率分 + 星数加成汇聚），底部固定一条亮黄斜纹「我的排名」吸底条，清楚提示「距超越上一名还差 120 分」+ 一键「邀好友比拼」。"
+        ],
+        brief: "动森波浪云朵大面板，上半部做错落俏皮的前三名海岛领奖台（贝壳/木墩底座 + 金银铜破边桂冠，零重金属氪金味），下半部为干净的虚线分隔排名列表与底部亮黄斜纹「我的排名」高亮卡。",
+        states: [
+          {
+            label: "微信好友榜",
+            render: () => `
+              ${beachBeerLobbyBackdrop(true)}
+              <div class="acnh-modal tall" style="border-radius:36px 36px 30px 30px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
+                  <div style="font-size:15px;font-weight:900">🏆 海风高分榜</div>
+                  <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                </div>
+                <div style="display:flex;gap:6px;margin-bottom:9px">
+                  <div class="acnh-btn primary" style="flex:1;padding:5px;font-size:9.5px">👥 微信好友榜</div>
+                  <div class="acnh-btn secondary" style="flex:1;padding:5px;font-size:9.5px">🌴 全服本周榜</div>
+                </div>
+                <!-- Podium Top 3 -->
+                <div style="display:grid;grid-template-columns:1fr 1.15fr 1fr;align-items:end;gap:6px;margin-bottom:10px;padding:6px 4px 0;background:linear-gradient(180deg,transparent 55%,#e5f5f2 60%);border-radius:16px">
+                  <div style="text-align:center">
+                    <div style="font-size:16px">🐱</div>
+                    <div style="font-size:8.5px;font-weight:900">阿橘</div>
+                    <div style="background:#dfe6f2;border-radius:10px 10px 4px 4px;padding:4px 2px;font-size:9px;font-weight:900;margin-top:2px">🥈 18,420</div>
+                  </div>
+                  <div style="text-align:center">
+                    <div style="font-size:11px;margin-bottom:-4px">👑</div>
+                    <div style="font-size:20px">🦊</div>
+                    <div style="font-size:9px;font-weight:900">海盐汽水</div>
+                    <div style="background:repeating-linear-gradient(-45deg,#fde57e,#fde57e 5px,#fff3b2 5px,#fff3b2 10px);border-radius:12px 12px 4px 4px;padding:7px 2px;font-size:9.5px;font-weight:900;margin-top:2px">🥇 24,680</div>
+                  </div>
+                  <div style="text-align:center">
+                    <div style="font-size:16px">🐶</div>
+                    <div style="font-size:8.5px;font-weight:900">椰子糖</div>
+                    <div style="background:#f5dec9;border-radius:10px 10px 4px 4px;padding:3px 2px;font-size:9px;font-weight:900;margin-top:2px">🥉 16,950</div>
+                  </div>
+                </div>
+                <!-- Rows 4-5 -->
+                <div style="display:flex;flex-direction:column;gap:5px;flex:1">
+                  <div style="background:var(--paper);border-radius:12px;padding:5px 9px;display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800"><span><strong>4</strong> · 🐰 晚风微凉 <span style="font-size:8.5px;color:var(--ink-soft)">第18关</span></span><strong>14,120</strong></div>
+                  <div style="background:var(--paper);border-radius:12px;padding:5px 9px;display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800"><span><strong>5</strong> · 🐻 青柠加冰 <span style="font-size:8.5px;color:var(--ink-soft)">第14关</span></span><strong>12,600</strong></div>
+                </div>
+                <!-- Sticky My Rank Bar -->
+                <div style="background:repeating-linear-gradient(-45deg,#fff0b3,#fff0b3 6px,#fff7d6 6px,#fff7d6 12px);border:2px solid var(--butter);border-radius:14px;padding:6px 10px;margin:7px 0">
+                  <div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:900"><span><strong>第 6 名</strong> · 我（第 5 关）</span><span>12,480 分</span></div>
+                  <div style="font-size:8.5px;color:#9c6b0c;font-weight:800">⚡ 再拿 120 分即可超越「青柠加冰」！</div>
+                </div>
+                <div class="acnh-btn primary click" data-jump="U04" style="width:100%;font-size:10px">🍹 去冲高分 · 邀请好友晒榜</div>
+              </div>
+            `
+          },
+          {
+            label: "全服本周榜",
+            render: () => `
+              ${beachBeerLobbyBackdrop(true)}
+              <div class="acnh-modal tall" style="border-radius:36px 36px 30px 30px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
+                  <div style="font-size:15px;font-weight:900">🏆 海风高分榜</div>
+                  <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                </div>
+                <div style="display:flex;gap:6px;margin-bottom:8px">
+                  <div class="acnh-btn secondary" style="flex:1;padding:5px;font-size:9.5px">👥 微信好友榜</div>
+                  <div class="acnh-btn primary" style="flex:1;padding:5px;font-size:9.5px">🌴 全服本周榜</div>
+                </div>
+                <div style="background:var(--teal-soft);color:var(--teal-dark);border-radius:12px;padding:5px 8px;font-size:9px;font-weight:900;text-align:center;margin-bottom:8px">⏳ 本周海风赛季剩 3 天 · 前 50 名赢限定黑胶唱片</div>
+                <div style="display:flex;flex-direction:column;gap:6px;flex:1">
+                  <div style="background:var(--butter-soft);border-radius:12px;padding:6px 9px;display:flex;justify-content:space-between;font-size:10px;font-weight:900"><span>🥇 岛主阿浪</span><span>58,900</span></div>
+                  <div style="background:var(--paper);border-radius:12px;padding:6px 9px;display:flex;justify-content:space-between;font-size:10px;font-weight:800"><span>🥈 落日调酒师</span><span>54,320</span></div>
+                  <div style="background:var(--paper);border-radius:12px;padding:6px 9px;display:flex;justify-content:space-between;font-size:10px;font-weight:800"><span>🥉 蟹老板冲鸭</span><span>51,140</span></div>
+                  <div style="background:var(--paper);border-radius:12px;padding:6px 9px;display:flex;justify-content:space-between;font-size:10px;font-weight:800"><span>4 · 椰林小憩</span><span>48,700</span></div>
+                </div>
+                <div style="background:var(--sand);border-radius:12px;padding:6px 10px;font-size:10px;font-weight:900;display:flex;justify-content:space-between;margin:7px 0"><span>我的全服排名：前 18%</span><span>12,480 分</span></div>
+                <div class="acnh-btn primary click" data-jump="U04" style="width:100%;font-size:10px">🍹 开始营业冲榜</div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U08", mod: "meta", modLabel: "外围系统", name: "吧台图鉴 · 饮品与机关手账",
+        lens: "动森 DIY 手账风",
+        sub: "8 款特调甜品收集 + 机关回顾",
+        codexPlan: "第 2 批必出实机图",
+        flowPos: { x: 255, y: 615 },
+        jumps: ["U02"],
+        bullets: [
+          "双云朵页签：「特调与点心 (8款)」+「吧台机关指南 (3种)」，天然承载收集欲与规则百科。",
+          "每张卡片展示对应 3D 饮品、累计出杯数与趣味海岛风味卡片，未解锁款以温柔剪影呈现。"
+        ],
+        brief: "直接参照动森 DIY 手账，采用暖纸纹理与双色柔和圆角图鉴卡，让 8 款饮品/甜品在卡片里立体跃出。",
+        states: [
+          {
+            label: "特调甜品收集 (6/8)",
+            render: () => {
+              const skus = [
+                { i: "🍸", n: "红粉佳人", c: "出杯 48", bg: "#fde2ea", lock: false },
+                { i: "🧊", n: "海盐莫吉托", c: "出杯 36", bg: "#d9f4fc", lock: false },
+                { i: "🍰", n: "草莓奶油", c: "出杯 42", bg: "#fde3e6", lock: false },
+                { i: "🍮", n: "焦糖布丁", c: "出杯 29", bg: "#fdf0c9", lock: false },
+                { i: "🍹", n: "蜜桃贝里尼", c: "出杯 18", bg: "#fde7d8", lock: false },
+                { i: "🍵", n: "抹茶千层", c: "出杯 12", bg: "#e0f5de", lock: false },
+                { i: "❓", n: "第 6 关解锁", c: "未发现", bg: "#eae3d1", lock: true },
+                { i: "❓", n: "第 8 关解锁", c: "未发现", bg: "#eae3d1", lock: true },
+              ];
+              return `
+                ${beachBeerLobbyBackdrop(true)}
+                <div class="acnh-modal tall">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                    <div style="font-size:15px;font-weight:900">📖 吧台图鉴 <span style="font-size:9.5px;background:var(--sand);padding:2px 6px;border-radius:999px">6 / 8</span></div>
+                    <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                  </div>
+                  <div style="display:flex;gap:6px;margin-bottom:9px">
+                    <div class="acnh-btn primary" style="flex:1;padding:5px;font-size:9.5px">🍹 特调与点心</div>
+                    <div class="acnh-btn secondary" style="flex:1;padding:5px;font-size:9.5px">🧊 吧台机关</div>
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px;flex:1;align-content:start">
+                    ${skus.map(s => `<div style="background:linear-gradient(180deg,#fffdf6 58%,${s.bg} 64%);border-radius:14px;padding:6px 8px;display:flex;align-items:center;gap:7px;opacity:${s.lock ? 0.65 : 1}"><span style="font-size:18px">${s.i}</span><div><div style="font-size:10px;font-weight:900">${s.n}</div><div style="font-size:8.5px;color:var(--ink-soft)">${s.c}</div></div></div>`).join("")}
+                  </div>
+                  <div style="background:var(--teal-soft);border-radius:14px;padding:7px 10px;font-size:9.5px;font-weight:800;color:var(--teal-dark);margin-top:8px">🍸 红粉佳人 · 热带海滩招牌特调，冰镇覆盆子配微咸海风！</div>
+                </div>
+              `;
+            }
+          }
+        ]
+      },
+      {
+        id: "U09", mod: "meta", modLabel: "外围系统", name: "每日特调 · 打卡日历挑战",
+        lens: "手账月历卡片",
+        sub: "每日同种高分挑战 · 月度叶章集满领限定黑胶",
+        codexPlan: "第 2 批必出实机图",
+        flowPos: { x: 255, y: 785 },
+        jumps: ["U05", "U02", "U10"],
+        bullets: [
+          "每日刷新一道全服同种限定特调关（B+ 点单局为主），过关既得月度叶章又可拿双倍排行榜积分。",
+          "集满 7 / 15 / 30 天解锁限定黑胶曲目或主屏沙滩小摆件（如彩色遮阳伞、海星摆件）。"
+        ],
+        brief: "动森撕页日历风，搭配温和落日特调横幅卡与叶章打卡格，避免重氪活动弹窗感。",
+        states: [
+          {
+            label: "今日可挑战",
+            render: () => {
+              const days = Array.from({ length: 14 }, (_, i) => {
+                const d = i + 1;
+                const done = d <= 9;
+                const cur = d === 10;
+                return `<div style="aspect-ratio:1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:900;background:${cur ? "var(--teal)" : done ? "var(--leaf-soft)" : "var(--paper)"};color:${cur ? "#fff" : "var(--ink)"};${cur ? "transform:rotate(-4deg) scale(1.08)" : ""}">${done ? "🍃" : d}</div>`;
+              }).join("");
+              return `
+                ${beachBeerLobbyBackdrop(true)}
+                <div class="acnh-modal tall">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                    <div style="font-size:15px;font-weight:900">📅 每日特调</div>
+                    <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                  </div>
+                  <div style="background:linear-gradient(135deg,#fff3cc,#fde2d2);border-radius:18px;padding:10px 12px;margin-bottom:9px;display:flex;align-items:center;gap:10px">
+                    <span style="font-size:28px">🍹</span>
+                    <div>
+                      <div style="font-size:9px;font-weight:900;color:#b86228">12 月 10 日 · 今日限定</div>
+                      <div style="font-size:13px;font-weight:900">日落蜜桃特调局</div>
+                      <div style="font-size:9px;color:var(--ink-soft)">完成 6 份点单 · 冲榜积分 ×2</div>
+                    </div>
+                  </div>
+                  <div style="font-size:10px;font-weight:900;margin-bottom:5px;display:flex;justify-content:space-between"><span>本月打卡进度</span><span style="color:var(--teal-dark)">9 / 15 天解锁新黑胶</span></div>
+                  <div class="candy-bar" style="margin-bottom:10px"><div class="candy-fill" style="width:60%"></div></div>
+                  <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:10px">${days}</div>
+                  <div style="margin-top:auto" class="acnh-btn primary click" data-jump="U05">🍹 开始今日特调</div>
+                </div>
+              `;
+            }
+          }
+        ]
+      },
+      {
+        id: "U11", mod: "meta", modLabel: "外围系统", name: "吧台氛围 · 天色与黑胶点唱机",
+        lens: "治愈氛围卡片",
+        sub: "4 套 3D 海滩天色光影 + 黑胶曲目自由切换",
+        codexPlan: "第 2 批必出实机图",
+        flowPos: { x: 35, y: 315 },
+        jumps: ["U02"],
+        bullets: [
+          "把 4 套极具辨识度的 3D 海滩天色（晴空 / 樱花日落 / 星空露台 / 薄荷细雨）与黑胶曲目放到大厅轻系统里，彻底解放局内顶栏。",
+          "切天色时主屏的沙滩啤酒特写与局内海滩同步实时换光影（比如切星空后沙滩啤酒映着月光与萤火！）。"
+        ],
+        brief: "小巧治愈的动森点唱机卡片：4 枚手绘天色明信片缩略卡 + 旋转迷你黑胶唱片条。",
+        states: [
+          {
+            label: "天色与唱片选择",
+            render: () => `
+              ${beachBeerLobbyBackdrop(true)}
+              <div class="acnh-modal" style="top:52%">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <div style="font-size:14px;font-weight:900">🎵 吧台氛围与点唱机</div>
+                  <span class="click" data-jump="U02" style="width:22px;height:22px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900">✕</span>
+                </div>
+                <div style="font-size:10px;font-weight:900;margin-bottom:6px">海滩天色光影</div>
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:10px">
+                  <div style="background:#dff4fc;border:2px solid var(--teal);border-radius:14px;padding:7px;font-size:10px;font-weight:900">☀️ 晴空海风 ✓</div>
+                  <div style="background:#fde0cf;border-radius:14px;padding:7px;font-size:10px;font-weight:800">🌇 樱花日落</div>
+                  <div style="background:#dce2f8;border-radius:14px;padding:7px;font-size:10px;font-weight:800">🌙 星空露台</div>
+                  <div style="background:#dff3eb;border-radius:14px;padding:7px;font-size:10px;font-weight:800">🌧️ 薄荷细雨</div>
+                </div>
+                <hr class="dashed-hr" />
+                <div style="font-size:10px;font-weight:900;margin-bottom:6px">黑胶唱片曲目</div>
+                <div style="background:var(--sand);border-radius:14px;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:800;margin-bottom:10px">
+                  <span>💿 午后海风 Bossa Nova</span><span style="color:var(--teal-dark)">播放中 ♪</span>
+                </div>
+                <div class="acnh-btn primary click" data-jump="U02" style="width:100%">应用到海滩</div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U12", mod: "modal", modLabel: "弹窗与状态", name: "关前目标预览卡",
+        lens: "入场轻弹窗",
+        sub: "展示关卡目标模式 / 本关高分记录 / 携带道具",
+        codexPlan: "共用云朵卡模板",
+        flowPos: { x: 475, y: 405 },
+        jumps: ["U04", "U05", "U07"],
+        bullets: [
+          "选关点击后展示本关模式（A+ 出杯+冰箱 或 B+ 双单点酒）、个人历史最高分与自带道具，一键开打。"
+        ],
+        brief: "紧凑动森圆角浮卡，复用结算卡顶部蓝飘带与奶油双目标小卡。",
+        states: [
+          {
+            label: "第 5 关 Boss 入场卡",
+            render: () => `
+              ${beachBeerLobbyBackdrop(true)}
+              <div class="acnh-modal" style="text-align:center">
+                <div style="display:inline-block;background:var(--blue);color:#fff;font-size:10px;font-weight:900;padding:4px 14px;border-radius:999px;margin-bottom:6px">👑 第 5 关 · 极难大考</div>
+                <div style="font-size:14px;font-weight:900;margin-bottom:8px">第 1 章 · 海风序曲</div>
+                <div style="display:flex;gap:8px;margin-bottom:8px">
+                  <div style="flex:1;background:var(--teal-soft);border-radius:14px;padding:8px 6px"><div style="font-size:18px">🍹</div><div style="font-size:10px;font-weight:900">吧台出杯 14</div></div>
+                  <div style="flex:1;background:var(--butter-soft);border-radius:14px;padding:8px 6px"><div style="font-size:18px">🧊</div><div style="font-size:10px;font-weight:900">开冰箱 3 座</div></div>
+                </div>
+                <div style="font-size:9.5px;color:var(--ink-soft);font-weight:800;margin-bottom:10px">自带道具：🔨×2 · 🔄×2 · ✨×1</div>
+                <div style="display:flex;gap:8px">
+                  <div class="acnh-btn secondary click" data-jump="U07" style="flex:0.7">返回</div>
+                  <div class="acnh-btn primary click" data-jump="U04" style="flex:1.5">🍹 开始营业</div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U13", mod: "modal", modLabel: "弹窗与状态", name: "暂停与系统设置（狸端机）",
+        lens: "无描边软鹅卵石狸端机",
+        sub: "唯一顶栏 ⏸ 入口 · 零 GM · 纯玩家音画/震动/重开",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 955, y: 70 },
+        jumps: ["U04", "U17", "U03A", "U02"],
+        bullets: [
+          "由局内左上角唯一的「⏸ 暂停」唤起，采用动森 NookPhone 无描边软鹅卵石机身（彻底零 GM 参数）。",
+          "保留玩家刚需：背景音乐、倒酒音效、触感震动、海岛光影切换、重看新手引导，以及「继续营业 / 重开 / 回大厅」。"
+        ],
+        brief: "复刻动森 `02_nookphone_main_ui.png` 的四边微凸软肥皂/鹅卵石轮廓，内部用扁平薄荷滑条与大圆角开关，底部放薄荷斜纹「继续营业」大主钮。",
+        states: [
+          {
+            label: "局内暂停设置态",
+            render: () => `
+              ${barGameplayBackdrop({ dim: true })}
+              <div class="acnh-modal nook">
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:var(--ink-soft);font-weight:800;margin-bottom:6px">
+                    <span>📶 🍃</span><span>14:52</span><span class="click" data-jump="U04" style="width:20px;height:20px;border-radius:50%;background:var(--sand);display:inline-flex;align-items:center;justify-content:center;color:var(--ink)">✕</span>
+                  </div>
+                  <div style="text-align:center;font-size:15px;font-weight:900">营业暂停</div>
+                  <div style="text-align:center;font-size:10px;color:var(--ink-soft);font-weight:700;margin-bottom:8px">第 5 关 · 海风序曲</div>
+                  <hr class="dashed-hr" />
+                  <div style="display:flex;flex-direction:column;gap:9px;margin-top:8px;font-size:11px;font-weight:800">
+                    <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span>🎵 背景音乐</span><span style="color:var(--teal-dark)">80%</span></div><div class="candy-bar"><div class="candy-fill" style="width:80%"></div></div></div>
+                    <div><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span>🔔 倒酒与出杯音效</span><span style="color:var(--teal-dark)">100%</span></div><div class="candy-bar"><div class="candy-fill" style="width:100%"></div></div></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center"><span>📳 触感震动反馈</span><span style="background:var(--teal);color:#fff;padding:2px 10px;border-radius:999px;font-size:9.5px">开启</span></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center"><span>🌤️ 海岛光影模式</span><span style="background:var(--sand);padding:2px 10px;border-radius:999px;font-size:9.5px">随关自动</span></div>
+                  </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:7px">
+                  <div class="acnh-btn primary click" data-jump="U04" style="width:100%;padding:9px">▶ 继续营业</div>
+                  <div style="display:flex;gap:7px">
+                    <div class="acnh-btn secondary click" data-jump="U17" style="flex:1;font-size:10px">🔄 重开本关</div>
+                    <div class="acnh-btn secondary click" data-jump="U17" style="flex:1;font-size:10px">🏠 返回大厅</div>
+                  </div>
+                  <div class="click" data-jump="U03A" style="text-align:center;font-size:9.5px;color:var(--ink-soft);font-weight:800;border:1.5px dashed var(--sand-deep);border-radius:999px;padding:4px">📖 重看第 1 关新手引导</div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U14", mod: "modal", modLabel: "弹窗与状态", name: "通关结算 · 集章与冲榜卡",
+        lens: "Nook Miles 集章卡",
+        sub: "拱桥三星逐颗盖章 · 本关得分与好友排名跃升提示",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 955, y: 245 },
+        jumps: ["U04", "U10", "U07"],
+        bullets: [
+          "动森 Nook Miles 集章卡 + 淡叶纹水印 + 顶部宝蓝燕尾飘带 + 左低中高右低拱桥三星凹槽。",
+          "核心新增：清晰展示本关得分（如 `2,680 分 · 新纪录！`）以及「超越好友 · 升至第 5 名」冲榜喜报，直接勾连高分排行榜！"
+        ],
+        brief: "在动森 Nook Miles 奶油集章卡基础上，用拱桥错落大三星替代直线三星，并增加一枚亮眼的薄荷色「冲榜名次上升」通知条。",
+        states: [
+          {
+            label: "三星 Boss 破纪录通关",
+            render: () => `
+              ${barGameplayBackdrop({ mood: "sunset", dim: true })}
+              <div class="acnh-modal" style="text-align:center;border-radius:20px;padding-top:16px">
+                <div style="background:var(--blue);color:#fff;font-size:10.5px;font-weight:900;padding:5px 14px;border-radius:10px;display:inline-block;margin-top:-24px;margin-bottom:8px;box-shadow:0 4px 10px rgba(78,116,220,0.35)">第 1 章「海风序曲」制霸</div>
+                <div style="font-size:16px;font-weight:900">三星完美 · 悠闲打烊</div>
+                <div style="display:inline-block;background:var(--sand);font-size:9.5px;font-weight:800;padding:3px 10px;border-radius:999px;margin:5px 0 8px">得分 2,680 · 18 步 · 最高 3 连击</div>
+                <div style="display:flex;justify-content:center;align-items:flex-end;gap:12px;margin:6px 0 10px">
+                  <div style="width:42px;height:42px;border-radius:50%;background:var(--sand);display:flex;align-items:center;justify-content:center;font-size:22px">⭐</div>
+                  <div style="width:52px;height:52px;border-radius:50%;background:var(--butter-soft);display:flex;align-items:center;justify-content:center;font-size:28px;transform:translateY(-8px);box-shadow:0 4px 10px rgba(246,201,59,0.35)">⭐</div>
+                  <div style="width:42px;height:42px;border-radius:50%;background:var(--sand);display:flex;align-items:center;justify-content:center;font-size:22px">⭐</div>
+                </div>
+                <div class="click" data-jump="U10" style="background:var(--teal-soft);color:var(--teal-dark);border-radius:12px;padding:6px 8px;font-size:9.5px;font-weight:900;margin-bottom:10px">🏆 超越好友「青柠加冰」· 升至第 5 名！</div>
+                <hr class="dashed-hr" />
+                <div style="display:flex;gap:8px;margin-top:8px">
+                  <div class="acnh-btn secondary click" data-jump="U04" style="flex:0.8">重玩</div>
+                  <div class="acnh-btn primary click" data-jump="U04" style="flex:1.6">🍹 下一关 · 第 6 关</div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U15", mod: "modal", modLabel: "弹窗与状态", name: "满盘濒危挽救弹窗",
+        lens: "星空夜 · 有机云朵气泡",
+        sub: "温和阶梯挽救：撤回一步 / 碎盘锤腾位 / 重开",
+        codexPlan: "第 1 批必出实机图",
+        flowPos: { x: 955, y: 425 },
+        jumps: ["U04", "U06", "U16"],
+        bullets: [
+          "采用动森标志性有机云朵弧边气泡，温和引导玩家优先用「撤回一步」或「碎盘锤敲开空位」救活当前高分局，减少失败弃玩。"
+        ],
+        brief: "沿用之前广受好评的 Codex 星空夜 + 有机云朵弧边气泡，强化双行动按钮（撤回 / 敲开空位）与次级重开文字。",
+        states: [
+          {
+            label: "满盘挽救态",
+            render: () => `
+              ${barGameplayBackdrop({ mood: "starry", dim: true, boardHtml: `<div class="bcell cloche">4</div><div class="bcell tray">🍸</div><div class="bcell tray">🍮</div><div class="bcell tray">🍰</div><div class="bcell cooler"></div><div class="bcell cloche">7</div><div class="bcell tray">🍹</div><div class="bcell cooler"></div><div class="bcell tray">🍮</div><div class="bcell tray">🍰</div><div class="bcell tray">🍸</div><div class="bcell tray">🍹</div>` })}
+              <div class="acnh-modal" style="border-radius:40px 44px 38px 42px / 32px 34px 36px 32px;text-align:center">
+                <div class="cloud-tag amber" style="left:16px">提示</div>
+                <div style="font-size:15px;font-weight:900;margin:6px 0">吧台空位已满</div>
+                <hr class="dashed-hr" />
+                <div style="background:var(--sand);border-radius:14px;padding:9px 10px;font-size:10.5px;color:var(--ink);font-weight:700;margin-bottom:10px">可以撤回上一步调整落点，<br>或用碎盘锤腾出空位继续冲高分～</div>
+                <div style="display:flex;gap:7px;margin-bottom:7px">
+                  <div class="acnh-btn primary click" data-jump="U04" style="flex:1">↩ 撤回一步</div>
+                  <div class="acnh-btn amber click" data-jump="U06" style="flex:1">🔨 敲开空位</div>
+                </div>
+                <div class="click" data-jump="U04" style="font-size:10px;color:var(--ink-soft);font-weight:800;padding:3px">🔄 直接重开本关</div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U16", mod: "modal", modLabel: "弹窗与状态", name: "道具用尽 · 激励获取弹窗",
+        lens: "动森云朵补给卡",
+        sub: "商业微信小游戏标准闭环 · 看短片免费领 +1",
+        codexPlan: "第 2 批必出实机图",
+        flowPos: { x: 955, y: 605 },
+        jumps: ["U04", "U06"],
+        bullets: [
+          "点击 0 数量（亮黄色 `+` 角标）的道具碟弹出，清晰传达道具作用并提供激励视频免费补给入口。"
+        ],
+        brief: "轻快治愈的动森补给云朵卡，道具大图标配暖黄波浪光环，绝不做成廉价诱导充值窗。",
+        states: [
+          {
+            label: "碎盘锤补给弹窗",
+            render: () => `
+              ${barGameplayBackdrop({ dim: true })}
+              <div class="acnh-modal" style="text-align:center">
+                <div class="cloud-tag coral" style="left:16px">道具补给</div>
+                <div style="width:54px;height:54px;margin:6px auto;border-radius:50%;background:var(--butter-soft);display:flex;align-items:center;justify-content:center;font-size:28px">🔨</div>
+                <div style="font-size:15px;font-weight:900">碎盘锤已用完</div>
+                <div style="font-size:10.5px;color:var(--ink-soft);font-weight:700;margin:4px 0 11px">可直接敲走任意托盘或解开 1 层海滩冰箱！</div>
+                <div class="acnh-btn primary click" data-jump="U06" style="width:100%;margin-bottom:7px;padding:9px">🎬 看短片免费领 +1</div>
+                <div class="acnh-btn secondary click" data-jump="U04" style="width:100%;font-size:10px">暂不需要</div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U17", mod: "modal", modLabel: "弹窗与状态", name: "二次防误触确认弹窗",
+        lens: "复用 U15 轻气泡",
+        sub: "重开本关 / 返回大厅保护当前出杯与冲榜进度",
+        codexPlan: "复用 U15 零新增成本",
+        flowPos: { x: 1205, y: 150 },
+        jumps: ["U04", "U02", "U13"],
+        bullets: [
+          "暂停界面点「重开本关 / 返回大厅」时防手滑拦截，薄荷主按钮永远留在「继续当前局」。"
+        ],
+        brief: "完全复用 U15 云朵气泡底板与主次按钮，无需单独生图。",
+        states: [
+          {
+            label: "重开本关确认",
+            render: () => `
+              ${barGameplayBackdrop({ dim: true })}
+              <div class="acnh-modal" style="text-align:center">
+                <div style="font-size:15px;font-weight:900;margin-bottom:6px">确定重新开始第 5 关？</div>
+                <div style="font-size:10.5px;color:var(--ink-soft);font-weight:700;background:var(--sand);padding:8px;border-radius:12px;margin-bottom:11px">当前已完成 <strong>8 / 14</strong> 出杯进度，<br>重开将重置本关桌面与本局得分。</div>
+                <div style="display:flex;gap:8px">
+                  <div class="acnh-btn secondary click" data-jump="U04" style="flex:1">确认重开</div>
+                  <div class="acnh-btn primary click" data-jump="U04" style="flex:1.2">继续当前局</div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      {
+        id: "U18", mod: "modal", modLabel: "弹窗与状态", name: "消除飘字贴纸 & 轻提示元件页",
+        lens: "独立 VFX 拆图元件 sheet",
+        sub: "4 档动森飘字贴纸 + 冰块/星叶/风环拆件（见 VFX 专页）",
+        codexPlan: "专出 1 张 Codex VFX 拆图元件页",
+        flowPos: { x: 1205, y: 410 },
+        jumps: ["U04", "U06"],
+        bullets: [
+          "专门规划 1 张纯净浅底 Codex VFX 元件页，集中产出 4 档动森斜纹飘字底板、盖章印章与核心装饰贴纸，送 Art Center 一键拆为独立 Sprite。"
+        ],
+        brief: "非整屏游戏截图，而是整齐排布在纯净浅米背景上的动森贴纸与特效元件合集页（含 4 档斜纹飘字底板、「已上酒」圆章、海滩星叶/水花/冰晶），专为 Art Center 分层拆图设计！",
+        states: [
+          {
+            label: "4 档飘字 & 轻提示套装",
+            render: () => `
+              ${barGameplayBackdrop()}
+              <div class="hud-layer" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;padding:16% 8%">
+                <div style="background:#34bfb0;color:#fff;font-size:11px;font-weight:900;padding:4px 12px;border-radius:999px;box-shadow:0 0 0 2.5px #fff,0 4px 10px rgba(34,152,139,0.28)">+100 · 出杯</div>
+                <div style="background:repeating-linear-gradient(-45deg,#f6c93b,#f6c93b 7px,#fde073 7px,#fde073 14px);color:var(--ink);font-size:12px;font-weight:900;padding:6px 16px;border-radius:999px;transform:rotate(-2deg);box-shadow:0 0 0 3px #fff,0 6px 14px rgba(80,50,20,0.22)">✦ 双杯齐发 · +250 ✦</div>
+                <div style="background:repeating-linear-gradient(-45deg,#f27557,#f27557 7px,#fb986d 7px,#fb986d 14px);color:#fff;font-size:13px;font-weight:900;padding:7px 18px;border-radius:999px;transform:rotate(2deg);box-shadow:0 0 0 3px #fff,0 7px 16px rgba(190,68,46,0.3)">🍃 海风三连 · +500！</div>
+                <div style="background:repeating-linear-gradient(-45deg,#4e74dc,#4e74dc 7px,#688ef0 7px,#688ef0 14px);color:#fff;font-size:13.5px;font-weight:900;padding:8px 20px;border-radius:16px;box-shadow:0 0 0 3px #fff,0 8px 18px rgba(54,87,184,0.34)">⭐ 满杯狂欢 · 完美清台！</div>
+                <div style="background:var(--cream);color:var(--ink);font-size:10px;font-weight:800;padding:5px 13px;border-radius:999px;box-shadow:0 4px 10px rgba(72,50,30,0.16)">↩ 已撤回到上一步落点</div>
+              </div>
+            `
+          }
+        ]
+      }
+    ];
+
+    const FLOW_EDGES = [
+      { from: "U01", to: "U02", label: "加载完成", cls: "main", d: "M 209 115 L 255 115", lp: [232, 95] },
+      { from: "U01", to: "U03A", label: "新号首进 Lv.1", cls: "main", d: "M 122 70 L 122 26 L 562 26 L 562 70", lp: [345, 26] },
+      { from: "U02", to: "U04", label: "开始营业(镜头切吧台)", cls: "main", d: "M 429 102 L 452 102 L 452 198 L 705 198", lp: [575, 198] },
+      { from: "U03A", to: "U03B", label: "首手出杯/进阶", cls: "main", d: "M 562 172 L 562 235", lp: [562, 212] },
+      { from: "U03B", to: "U04", label: "正式开打", cls: "main", d: "M 649 275 L 675 275 L 675 178 L 705 178", lp: [675, 232] },
+      { from: "U02", to: "U07", label: "海岛百关", cls: "meta", d: "M 342 172 L 342 265", lp: [342, 224] },
+      { from: "U02", to: "U10", label: "高分排行榜", cls: "meta", d: "M 304 172 L 304 236 L 236 236 L 236 490 L 255 490", lp: [232, 390] },
+      { from: "U02", to: "U08", label: "吧台图鉴", cls: "meta", d: "M 284 172 L 284 222 L 216 222 L 216 665 L 255 665", lp: [216, 560] },
+      { from: "U02", to: "U09", label: "每日特调", cls: "meta", d: "M 268 172 L 268 208 L 196 208 L 196 835 L 255 835", lp: [196, 745] },
+      { from: "U02", to: "U11", label: "氛围点唱机", cls: "meta", d: "M 255 154 L 122 154 L 122 315", lp: [122, 236] },
+      { from: "U07", to: "U12", label: "点选关卡", cls: "meta", d: "M 429 315 L 452 315 L 452 455 L 475 455", lp: [452, 396] },
+      { from: "U12", to: "U04", label: "A+ 出杯局", cls: "main", d: "M 649 445 L 682 445 L 682 212 L 705 212", lp: [682, 336] },
+      { from: "U12", to: "U05", label: "B+ 点单局", cls: "main", d: "M 649 465 L 692 465 L 692 355 L 705 355", lp: [682, 418] },
+      { from: "U09", to: "U05", label: "每日挑战(双倍分)", cls: "meta", d: "M 429 835 L 792 835 L 792 605", lp: [610, 835] },
+      { from: "U04", to: "U05", label: "关卡类型轮换", cls: "meta", d: "M 792 222 L 792 295", lp: [792, 260] },
+      { from: "U05", to: "U06", label: "拖拽/道具/连击", cls: "main", d: "M 792 397 L 792 465", lp: [792, 434] },
+      { from: "U04", to: "U13", label: "点 ⏸ 暂停", cls: "main", d: "M 879 145 L 915 145 L 915 115 L 955 115", lp: [918, 98] },
+      { from: "U04", to: "U14", label: "通关结分", cls: "main", d: "M 879 180 L 922 180 L 922 295 L 955 295", lp: [922, 234] },
+      { from: "U14", to: "U10", label: "冲榜跃升", cls: "meta", d: "M 1042 355 L 1042 385 L 440 385 L 440 508 L 429 508", lp: [580, 385] },
+      { from: "U04", to: "U15", label: "桌面满位失败", cls: "warn", d: "M 879 200 L 908 200 L 908 472 L 955 472", lp: [910, 410] },
+      { from: "U06", to: "U16", label: "点 0 数量道具", cls: "warn", d: "M 879 545 L 916 545 L 916 655 L 955 655", lp: [916, 616] },
+      { from: "U13", to: "U17", label: "重开/回大厅", cls: "warn", d: "M 1129 120 L 1166 120 L 1166 195 L 1205 195", lp: [1166, 152] },
+      { from: "U15", to: "U04", label: "撤回一步救活", cls: "main", d: "M 955 500 L 892 500 L 892 214 L 879 214", lp: [912, 500] },
+      { from: "U06", to: "U18", label: "飘字与特效", cls: "meta", d: "M 879 525 L 930 525 L 930 564 L 1170 564 L 1170 460 L 1205 460", lp: [1090, 564] }
+    ];
+
+    const VFX_SPECS = [
+      {
+        id: "VFX-01", ico: "🍹", title: "满 6 出杯 + 飞入目标", sub: "T1 普通出杯 · +100 轻浮 + 飞杯",
+        totalMs: "620 ms",
+        phases: [
+          { name: "蓄力微缩", cls: "seg-anti", l: 0, w: 12, ms: "0–70ms" },
+          { name: "清风环爆发", cls: "seg-imp", l: 12, w: 18, ms: "70–180ms" },
+          { name: "飞杯入目标", cls: "seg-diss", l: 30, w: 54, ms: "180–520ms" },
+          { name: "进度条回弹", cls: "seg-fol", l: 84, w: 16, ms: "520–620ms" }
+        ],
+        curve: "Fast-In / Slow-Out 指数冲顶（蓄力 30ms 顿帧 → 爆发前 15% 冲到峰值 → 贝塞尔弧线飞向顶栏）",
+        layers: "① 底：薄荷清风环 + 12% 暖棕柔影底衬；② 字：薄荷绿 <code>+100</code> 圆体；③ 粒：4 颗水花星点 + 1 枚飞杯",
+        audio: "清脆叮咚碰杯声（Pitch 随连击递增半音）+ 极轻震动 10ms",
+        mode: "A",
+        play(host) {
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:28%;top:40%"></div>
+            <div class="vfx-flyer vfx-layer-prt" style="left:24%;top:38%;--tx:22px;--ty:-148px">🍹</div>
+            ${[[-36,-28,"💧"],[38,-22,"✦"],[-26,32,"🍃"],[30,28,"💧"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:28%;top:40%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*3}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:28%;top:35%">
+              <div class="vfx-backing t1 vfx-layer-bg"></div>
+              <div class="vfx-label-wrap vfx-layer-txt"><div class="vfx-main-txt" style="font-size:15px;color:#fff">+100</div></div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-02", ico: "⚡", title: "2 连击 · 双杯齐发", sub: "T2 芥末斜纹贴纸 +250",
+        totalMs: "900 ms",
+        phases: [
+          { name: "双盘共振", cls: "seg-anti", l: 0, w: 9, ms: "0–80ms" },
+          { name: "贴纸 1.18x 炸出", cls: "seg-imp", l: 9, w: 22, ms: "80–280ms" },
+          { name: "悬停读字 + 星跳", cls: "seg-diss", l: 31, w: 47, ms: "280–700ms" },
+          { name: "轻浮淡出", cls: "seg-fol", l: 78, w: 22, ms: "700–900ms" }
+        ],
+        curve: "弹性过冲曲线 <code>cubic-bezier(0.22, 1.35, 0.36, 1)</code>，左右装饰星延迟 40ms 二次弹跳（Follow-Through）",
+        layers: "① 底：芥末黄斜纹厚白边胶囊；② 字：暖棕圆体「双杯齐发」+「COMBO ×2 · +250」；③ 粒：左右四角星 + 气泡",
+        audio: "双音阶木琴琶音（C5→E5）+ 轻快触感震动 15ms",
+        mode: "A",
+        play(host) {
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:50%;top:46%;border-color:#fde073"></div>
+            ${[[-64,-34,"✦"],[68,-30,"🍋"],[-52,36,"💧"],[58,34,"✦"],[0,-52,"✨"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:46%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*2}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:43%">
+              <div class="vfx-backing t2 vfx-layer-bg"></div>
+              <span class="vfx-deco-l vfx-layer-prt">✦</span><span class="vfx-deco-r vfx-layer-prt">🍋</span>
+              <div class="vfx-label-wrap vfx-layer-txt">
+                <div class="vfx-main-txt" style="font-size:18px;color:#654c39">双杯齐发！</div>
+                <div class="vfx-sub-txt" style="color:#8c6320">COMBO ×2 · +250</div>
+              </div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-03", ico: "🍃", title: "3 连击 · 海风三连", sub: "T3 珊瑚斜纹贴纸 +500 + 微震",
+        totalMs: "1100 ms",
+        phases: [
+          { name: "30ms 爽感顿帧", cls: "seg-anti", l: 0, w: 6, ms: "0–65ms" },
+          { name: "震屏 + 贴纸冲顶", cls: "seg-imp", l: 6, w: 20, ms: "65–285ms" },
+          { name: "叶浪扩散读字", cls: "seg-diss", l: 26, w: 52, ms: "285–860ms" },
+          { name: "余韵漂浮", cls: "seg-fol", l: 78, w: 22, ms: "860–1100ms" }
+        ],
+        curve: "爆发前 30ms Hitstop 顿帧 + <code>2.5px</code> 镜头微震（140ms 衰减），粒子强 Drag 急刹营造干脆打击感",
+        layers: "① 底：珊瑚橙斜纹厚白边贴纸；② 字：纯白粗圆体「海风三连！」+「+500」；③ 粒：薄荷叶 + 气泡 8 颗飞散",
+        audio: "三连升调和弦（C5→E5→G5）+ 冰块摇杯脆响 + 中等震动",
+        mode: "A",
+        play(host, stage) {
+          stage.classList.remove("shake-hit"); void stage.offsetWidth; stage.classList.add("shake-hit");
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:50%;top:46%;width:108px;height:108px;border-color:#fb986d"></div>
+            ${[[-85,-48,"🍃"],[85,-44,"✦"],[-74,46,"💧"],[78,42,"🍃"],[-24,-74,"✨"],[30,-70,"💧"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:46%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*2.5}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:42%">
+              <div class="vfx-backing t3 vfx-layer-bg"></div>
+              <span class="vfx-deco-l vfx-layer-prt">🍃</span><span class="vfx-deco-r vfx-layer-prt">✨</span>
+              <div class="vfx-label-wrap vfx-layer-txt">
+                <div class="vfx-main-txt" style="font-size:20px;color:#fff">海风三连！</div>
+                <div class="vfx-sub-txt" style="color:#fff4cc">COMBO ×3 · +500</div>
+              </div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-04", ico: "⭐", title: "4+连 / 完美清台", sub: "T4 宝蓝燕尾飘带 +1000",
+        totalMs: "1300 ms",
+        phases: [
+          { name: "聚光蓄势", cls: "seg-anti", l: 0, w: 8, ms: "0–100ms" },
+          { name: "飘带展翼爆发", cls: "seg-imp", l: 8, w: 18, ms: "100–340ms" },
+          { name: "彩纸抛洒悬停", cls: "seg-diss", l: 26, w: 54, ms: "340–1040ms" },
+          { name: "上浮收尾", cls: "seg-fol", l: 80, w: 20, ms: "1040–1300ms" }
+        ],
+        curve: "横向 <code>scaleX(0.2→1.08→1)</code> 飘带展翼 + 哑光几何纸屑重力抛物落体（零过曝白球）",
+        layers: "① 底：动森宝蓝燕尾斜纹飘带；② 字：纯白大圆体「满杯狂欢！」+「+1000」；③ 粒：10 枚薄荷/奶油纸屑",
+        audio: "黑胶尤克里里欢快大三和弦扫弦 + 双脉冲震动",
+        mode: "A",
+        play(host, stage) {
+          stage.classList.remove("shake-hit"); void stage.offsetWidth; stage.classList.add("shake-hit");
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:50%;top:45%;width:128px;height:128px;border-color:#688ef0"></div>
+            ${[[-100,-62,"⭐"],[102,-58,"🎊"],[-92,52,"🍃"],[96,50,"⭐"],[-44,-82,"✨"],[48,-80,"💧"],[-18,74,"🎊"],[26,72,"🍃"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:45%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*3}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:42%">
+              <div class="vfx-backing t4 vfx-layer-bg" style="border-radius:18px"></div>
+              <span class="vfx-deco-l vfx-layer-prt">⭐</span><span class="vfx-deco-r vfx-layer-prt">🎊</span>
+              <div class="vfx-label-wrap vfx-layer-txt">
+                <div class="vfx-main-txt" style="font-size:21px;color:#fff">满杯狂欢！</div>
+                <div class="vfx-sub-txt" style="color:#fff2a8">PERFECT CLEAR · +1000</div>
+              </div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-05", ico: "✅", title: "B+ 点单卡盖章换新", sub: "薄荷印章砸落 + 飞出滑入",
+        totalMs: "540 ms",
+        phases: [
+          { name: "印章砸落", cls: "seg-imp", l: 0, w: 18, ms: "0–95ms" },
+          { name: "爽感停顿", cls: "seg-diss", l: 18, w: 30, ms: "95–260ms" },
+          { name: "旧卡右飞", cls: "seg-fol", l: 48, w: 28, ms: "260–410ms" },
+          { name: "新单弹入", cls: "seg-anti", l: 62, w: 38, ms: "340–540ms" }
+        ],
+        curve: "印章 <code>2.4×→0.92×→1.0×</code> 干脆砸落，新旧点单错峰 <code>80ms</code> 重叠进出不留空档",
+        layers: "① 底：薄荷圆章底板；② 字：「✓ 已上酒」；③ 粒：4 颗微小水花溅出 + 顶缝跳动",
+        audio: "动森盖章“啪咚！”清脆木章声 + 纸卡滑出沙沙声",
+        mode: "B",
+        play(host) {
+          host.innerHTML = `
+            <div class="vfx-stamp vfx-layer-bg"><span class="vfx-layer-txt">✓ 已上酒！</span></div>
+            ${[[-42,-18,"💧"],[44,-20,"✦"],[-32,26,"🍃"],[36,24,"✨"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:32%;top:18%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*2}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:29%">
+              <div class="vfx-backing t1 vfx-layer-bg"></div>
+              <div class="vfx-label-wrap vfx-layer-txt"><div class="vfx-main-txt" style="font-size:13px;color:#fff">蜜桃特饮 · 点单完成！</div></div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-06", ico: "🧊", title: "海滩冰箱解绳开箱", sub: "草绳绷断 + 冰晶霜雾侵蚀",
+        totalMs: "560 ms",
+        phases: [
+          { name: "波纹扫过", cls: "seg-anti", l: 0, w: 14, ms: "0–80ms" },
+          { name: "草绳绷断爆发", cls: "seg-imp", l: 14, w: 24, ms: "80–215ms" },
+          { name: "冰雾 Alpha 侵蚀", cls: "seg-diss", l: 38, w: 42, ms: "215–450ms" },
+          { name: "空位亮白框", cls: "seg-fol", l: 80, w: 20, ms: "450–560ms" }
+        ],
+        curve: "白霜雾用灰度噪声 <code>Alpha Erosion</code> 裂解消散，碎冰块带重力短抛物弹落",
+        layers: "① 底：清风波纹环 + 霜雾侵蚀罩；② 字：<code>开冰箱 +1</code>；③ 粒：2 段草绳结 + 6 颗冰晶方块",
+        audio: "麻绳“嘣”脆断 + 冰块哗啦落冰桶清凉音效",
+        mode: "A",
+        play(host) {
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:50%;top:42%;border-color:#7be2ee"></div>
+            <div class="vfx-flyer vfx-layer-prt" style="left:48%;top:40%;--tx:54px;--ty:-152px">🧊</div>
+            ${[[-54,-38,"🧊"],[58,-34,"🎀"],[-46,36,"❄️"],[52,32,"🧊"],[0,-54,"💧"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:42%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*3}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:37%">
+              <div class="vfx-backing t2 vfx-layer-bg"></div>
+              <div class="vfx-label-wrap vfx-layer-txt"><div class="vfx-main-txt" style="font-size:14px;color:#654c39">🧊 冰箱打开 +1！</div></div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-07", ico: "🔨", title: "道具 · 碎盘锤一击", sub: "蓄力挥砸 + 35ms 顿帧 + 爆星",
+        totalMs: "520 ms",
+        phases: [
+          { name: "35° 后仰蓄力", cls: "seg-anti", l: 0, w: 20, ms: "0–100ms" },
+          { name: "45ms 挥砸命中", cls: "seg-imp", l: 20, w: 16, ms: "100–185ms" },
+          { name: "星环四散", cls: "seg-diss", l: 36, w: 46, ms: "185–425ms" },
+          { name: "空位回弹", cls: "seg-fol", l: 82, w: 18, ms: "425–520ms" }
+        ],
+        curve: "Slow-In 蓄力 → Fast-In 挥砸弧光片 → 35ms Hitstop + 2px 轻震屏",
+        layers: "① 底：挥锤白风刃片 + 冲击环；② 字：珊瑚贴纸「砰！腾出空位」；③ 粒：木锤动画 + 6 颗奶油星碎片",
+        audio: "木锤卡通“咚！”清脆叩击 + 冰裂碎响 + 明显震动 25ms",
+        mode: "A",
+        play(host, stage) {
+          stage.classList.remove("shake-hit"); void stage.offsetWidth; stage.classList.add("shake-hit");
+          host.innerHTML = `
+            <div class="vfx-ring vfx-layer-bg" style="left:50%;top:50%;width:92px;height:92px;border-color:#ee6a59"></div>
+            ${[[-64,-44,"💥"],[66,-42,"✦"],[-58,40,"🧊"],[62,38,"✦"],[0,-60,"🔨"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:50%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*2.8}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:45%">
+              <div class="vfx-backing t3 vfx-layer-bg"></div>
+              <span class="vfx-deco-l vfx-layer-prt">🔨</span>
+              <div class="vfx-label-wrap vfx-layer-txt"><div class="vfx-main-txt" style="font-size:16px;color:#fff">砰！腾出空位</div></div>
+            </div>
+          `;
+        }
+      },
+      {
+        id: "VFX-08", ico: "✨", title: "道具 · 星之棒清整列", sub: "金青星光绸带纵扫 + 逐格连爆",
+        totalMs: "760 ms",
+        phases: [
+          { name: "棒尖聚星", cls: "seg-anti", l: 0, w: 12, ms: "0–90ms" },
+          { name: "绸带自底纵扫", cls: "seg-imp", l: 12, w: 46, ms: "90–440ms" },
+          { name: "4格错峰引爆", cls: "seg-diss", l: 24, w: 54, ms: "180–590ms" },
+          { name: "整列清空贴纸", cls: "seg-fol", l: 74, w: 26, ms: "560–760ms" }
+        ],
+        curve: "单一展直 UV 绸带 Mesh 纵扫整列，4 格按 <code>55ms</code> 错峰弹星",
+        layers: "① 底：金黄-薄荷渐层星光绸带；② 字：宝蓝贴纸「✨ 整列清空！」；③ 粒：沿列分布 8 颗四角星芒",
+        audio: "动森星之棒魔法竖琴滑音 + 4 连短促铃声",
+        mode: "A",
+        play(host) {
+          host.innerHTML = `
+            <div class="vfx-beam vfx-layer-bg"></div>
+            ${[[-26,-95,"⭐"],[28,-55,"✦"],[-30,-10,"✨"],[32,35,"⭐"],[-24,80,"✦"],[24,115,"✨"]].map(([dx,dy,ch]) =>
+              `<div class="vfx-spark vfx-layer-prt" style="left:50%;top:52%;--dx:${dx}px;--dy:${dy}px;--rot:${dx*4}deg">${ch}</div>`
+            ).join("")}
+            <div class="vfx-sticker" style="left:50%;top:41%">
+              <div class="vfx-backing t4 vfx-layer-bg"></div>
+              <span class="vfx-deco-l vfx-layer-prt">✨</span><span class="vfx-deco-r vfx-layer-prt">⭐</span>
+              <div class="vfx-label-wrap vfx-layer-txt"><div class="vfx-main-txt" style="font-size:18px;color:#fff">整列清空！</div></div>
+            </div>
+          `;
+        }
+      }
+    ];
+
+    const stateIdxMap = Object.fromEntries(SCREENS.map(s => [s.id, 0]));
+    let activeMod = "all";
+    let activeVfxId = "VFX-02";
+    let slowMo = false;
+
+    function bindJumpClicks(root) {
+      root.querySelectorAll("[data-jump]").forEach(el => {
+        el.addEventListener("click", (e) => { e.stopPropagation(); openInspect(el.dataset.jump); });
+      });
+    }
+
+    function renderGallery() {
+      const grid = document.getElementById("screenGrid");
+      grid.innerHTML = "";
+      const list = activeMod === "all" ? SCREENS : SCREENS.filter(s => s.mod === activeMod);
+      for (const scr of list) {
+        const sIdx = stateIdxMap[scr.id] || 0;
+        const card = document.createElement("div");
+        card.className = "ux-card";
+        card.innerHTML = `
+          <div class="ux-card-top">
+            <div>
+              <div style="display:flex;align-items:center;gap:7px">
+                <span class="ux-id">${scr.id}</span>
+                <span class="ux-card-title">${scr.name}</span>
+              </div>
+              <div class="ux-card-sub">${scr.sub}</div>
+            </div>
+            <span class="chip ${scr.mod === "modal" ? "coral" : scr.mod === "meta" ? "blue" : scr.mod === "ftue" ? "leaf" : ""}">${scr.modLabel}</span>
+          </div>
+          ${scr.states.length > 1 ? `<div class="state-tabs">${scr.states.map((st, i) => `<button class="st-btn ${i === sIdx ? "active" : ""}" data-si="${i}">${st.label}</button>`).join("")}</div>` : ""}
+          <div class="phone-stage" data-open="${scr.id}">
+            ${scr.states[sIdx].render()}
+            ${SAFE_HTML}
+          </div>
+          <div class="ux-notes">
+            <div><strong>镜头定位：</strong>${scr.lens} ｜ ${scr.bullets[0]}</div>
+            <div class="ux-meta-row">
+              <span class="chip amber">🎨 ${scr.codexPlan}</span>
+              <button class="st-btn" data-inspect="${scr.id}" style="margin-left:auto;background:var(--teal-soft);color:var(--teal-dark)">🔍 构图简报与跳屏</button>
+            </div>
+          </div>
+        `;
+        card.querySelectorAll(".st-btn[data-si]").forEach(btn => {
+          btn.addEventListener("click", () => { stateIdxMap[scr.id] = Number(btn.dataset.si); renderGallery(); });
+        });
+        card.querySelector("[data-inspect]").addEventListener("click", () => openInspect(scr.id));
+        card.querySelector(".phone-stage").addEventListener("dblclick", () => openInspect(scr.id));
+        bindJumpClicks(card);
+        grid.appendChild(card);
+      }
+    }
+
+    function renderVfxStudio() {
+      const trigWrap = document.getElementById("vfxTriggers");
+      trigWrap.innerHTML = VFX_SPECS.map(v => `
+        <button class="vfx-trig ${v.id === activeVfxId ? "active" : ""}" data-vid="${v.id}">
+          <div class="vt-title">${v.ico} ${v.title}</div>
+          <div class="vt-sub">${v.sub} · ${v.totalMs}</div>
+        </button>
+      `).join("");
+      trigWrap.querySelectorAll(".vfx-trig").forEach(btn => btn.addEventListener("click", () => triggerVfx(btn.dataset.vid)));
+
+      document.getElementById("vfxSpecBody").innerHTML = VFX_SPECS.map(v => `
+        <tr>
+          <td><strong>${v.id}</strong></td>
+          <td><strong>${v.ico} ${v.title}</strong></td>
+          <td><span class="chip">${v.totalMs}</span></td>
+          <td>${v.phases.map(p => `<strong>${p.name}</strong>(${p.ms})`).join(" → ")}<div style="margin-top:3px;font-size:11px">曲线：${v.curve}</div></td>
+          <td>${v.layers}</td>
+          <td>${v.audio}</td>
+        </tr>
+      `).join("");
+      triggerVfx(activeVfxId);
+    }
+
+    function triggerVfx(id) {
+      activeVfxId = id;
+      const spec = VFX_SPECS.find(v => v.id === id) || VFX_SPECS[0];
+      document.querySelectorAll(".vfx-trig").forEach(b => b.classList.toggle("active", b.dataset.vid === id));
+      const baseScr = SCREENS.find(s => s.id === (spec.mode === "B" ? "U05" : "U04"));
+      document.getElementById("vfxBaseScene").innerHTML = baseScr.states[0].render();
+      const host = document.getElementById("vfxFxHost");
+      const stage = document.getElementById("vfxPhoneStage");
+      host.innerHTML = "";
+      requestAnimationFrame(() => spec.play(host, stage));
+
+      document.getElementById("vfxDetailBox").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+          <div style="font-size:14.5px;font-weight:900">${spec.ico} ${spec.id} · ${spec.title}</div>
+          <div style="display:flex;gap:6px"><span class="chip">总时长 ${spec.totalMs}</span><button class="st-btn active" id="replayVfxBtn">↻ 再播一次</button></div>
+        </div>
+        <div style="font-size:11.5px;font-weight:700;color:var(--ink-soft);margin-bottom:8px"><strong>缓动与打击节奏：</strong>${spec.curve}</div>
+        ${spec.phases.map(p => `
+          <div class="gantt-row">
+            <span>${p.name}</span>
+            <div class="gantt-track"><div class="gantt-seg ${p.cls}" style="left:${p.l}%;width:${p.w}%">${p.ms}</div></div>
+            <span style="text-align:right;color:var(--ink-soft)">${p.ms}</span>
+          </div>
+        `).join("")}
+        <hr class="dashed-hr" />
+        <div style="font-size:11.5px;color:var(--ink-soft);font-weight:600;display:flex;flex-direction:column;gap:4px">
+          <div><strong style="color:var(--ink)">🧩 3 层工程拆件：</strong>${spec.layers}</div>
+          <div><strong style="color:var(--ink)">🔊 音效与震动：</strong>${spec.audio}</div>
+        </div>
+      `;
+      document.getElementById("replayVfxBtn").addEventListener("click", () => triggerVfx(id));
+    }
+
+    function syncLayerToggles() {
+      const host = document.getElementById("vfxFxHost");
+      host.classList.toggle("hide-bg", !document.getElementById("chkBg").checked);
+      host.classList.toggle("hide-txt", !document.getElementById("chkTxt").checked);
+      host.classList.toggle("hide-prt", !document.getElementById("chkPrt").checked);
+    }
+
+    function renderFlow() {
+      const stage = document.getElementById("flowCanvas");
+      const svg = document.getElementById("flowSvg");
+      const lsvg = document.getElementById("flowLabelsSvg");
+      stage.querySelectorAll(".fnode").forEach(n => n.remove());
+      svg.innerHTML = `<defs>
+        <marker id="m-main" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#34bfb0"/></marker>
+        <marker id="m-meta" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#4e74dc"/></marker>
+        <marker id="m-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#ee6a59"/></marker>
+      </defs>`;
+      lsvg.innerHTML = "";
+      for (const e of FLOW_EDGES) {
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.dataset.from = e.from; g.dataset.to = e.to;
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", e.d); p.setAttribute("class", `f-edge ${e.cls}`);
+        p.setAttribute("marker-end", e.cls === "main" ? "url(#m-main)" : e.cls === "warn" ? "url(#m-warn)" : "url(#m-meta)");
+        g.appendChild(p); svg.appendChild(g);
+
+        const lg = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        lg.dataset.from = e.from; lg.dataset.to = e.to;
+        const mid = e.lp ? { x: e.lp[0], y: e.lp[1] } : p.getPointAtLength(p.getTotalLength() * 0.52);
+        const w = Math.max(52, e.label.length * 10 + 14);
+        const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        r.setAttribute("x", mid.x - w / 2); r.setAttribute("y", mid.y - 10); r.setAttribute("width", w); r.setAttribute("height", 20); r.setAttribute("class", "elbl-bg");
+        lg.appendChild(r);
+        const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        t.setAttribute("x", mid.x); t.setAttribute("y", mid.y); t.setAttribute("class", "elbl-txt"); t.textContent = e.label;
+        lg.appendChild(t); lsvg.appendChild(lg);
+      }
+      for (const scr of SCREENS) {
+        const node = document.createElement("div");
+        node.className = `fnode mod-${scr.mod}${scr.hub ? " hub" : ""}`;
+        node.style.left = `${scr.flowPos.x}px`; node.style.top = `${scr.flowPos.y}px`;
+        node.innerHTML = `<div class="fnode-top"><span class="fnode-id">${scr.id}</span><span class="fnode-tag">${scr.modLabel}</span></div><h4>${scr.name}</h4><p>${scr.sub}</p>`;
+        node.addEventListener("mouseenter", () => {
+          svg.querySelectorAll("g").forEach(g => {
+            const hit = g.dataset.from === scr.id || g.dataset.to === scr.id;
+            g.querySelector("path").classList.toggle("hi", hit);
+            g.querySelector("path").classList.toggle("dim", !hit);
+            g.style.opacity = hit ? "1" : "0.18";
+          });
+          lsvg.querySelectorAll("g").forEach(g => { g.style.opacity = (g.dataset.from === scr.id || g.dataset.to === scr.id) ? "1" : "0.14"; });
+        });
+        node.addEventListener("mouseleave", () => {
+          svg.querySelectorAll("g").forEach(g => { g.querySelector("path").classList.remove("hi", "dim"); g.style.opacity = "1"; });
+          lsvg.querySelectorAll("g").forEach(g => { g.style.opacity = "1"; });
+        });
+        node.addEventListener("click", () => openInspect(scr.id));
+        stage.appendChild(node);
+      }
+    }
+
+    function renderSpecTable() {
+      document.getElementById("specBody").innerHTML = SCREENS.map(s => `
+        <tr>
+          <td><strong>${s.id}</strong></td>
+          <td><strong>${s.name}</strong></td>
+          <td><span class="chip ${s.mod === "modal" ? "coral" : s.mod === "meta" ? "blue" : s.mod === "ftue" ? "leaf" : ""}">${s.lens}</span></td>
+          <td><strong>核心交互：</strong>${s.bullets[0]}<br><strong style="color:var(--teal-dark)">Codex 美术简报：</strong>${s.brief}</td>
+          <td><span class="chip amber">${s.codexPlan}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    function openInspect(id) {
+      const scr = SCREENS.find(s => s.id === id);
+      if (!scr) return;
+      const modal = document.getElementById("inspectModal");
+      const sIdx = stateIdxMap[scr.id] || 0;
+      document.getElementById("modalTitle").textContent = `${scr.id} · ${scr.name}`;
+      document.getElementById("modalSub").textContent = `${scr.modLabel} ｜ 镜头：${scr.lens}`;
+      document.getElementById("modalBullets").innerHTML = scr.bullets.map(b => `<li>${b}</li>`).join("");
+      document.getElementById("modalBrief").textContent = `${scr.brief}（出图排期：${scr.codexPlan}）`;
+      const host = document.getElementById("modalPhoneHost");
+      host.innerHTML = `<div class="phone-stage large">${scr.states[sIdx].render()}${SAFE_HTML}</div>`;
+      bindJumpClicks(host);
+      const stRow = document.getElementById("modalStateTabs");
+      stRow.innerHTML = scr.states.length > 1
+        ? scr.states.map((st, i) => `<button class="st-btn ${i === sIdx ? "active" : ""}" data-msi="${i}">${st.label}</button>`).join("")
+        : "";
+      stRow.querySelectorAll("[data-msi]").forEach(btn => {
+        btn.addEventListener("click", () => { stateIdxMap[scr.id] = Number(btn.dataset.msi); openInspect(scr.id); renderGallery(); });
+      });
+      const jRow = document.getElementById("modalJumps");
+      jRow.innerHTML = scr.jumps.map(jid => {
+        const t = SCREENS.find(x => x.id === jid);
+        return t ? `<button class="jump-chip" data-jump="${jid}">→ ${t.id} ${t.name}</button>` : "";
+      }).join("");
+      bindJumpClicks(jRow);
+      modal.classList.add("open");
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${btn.dataset.view}`));
+        if (btn.dataset.view === "vfx") triggerVfx(activeVfxId);
+      });
+    });
+    document.getElementById("filterRow").querySelectorAll(".f-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.getElementById("filterRow").querySelectorAll(".f-btn").forEach(b => b.classList.toggle("active", b === btn));
+        activeMod = btn.dataset.mod;
+        renderGallery();
+      });
+    });
+    document.getElementById("safeToggleBtn").addEventListener("click", (e) => {
+      const on = document.body.classList.toggle("show-safe");
+      e.target.classList.toggle("on", on);
+      e.target.textContent = on ? "📐 灵动岛 & 微信胶囊：开" : "📐 灵动岛 & 微信胶囊：关";
+    });
+    document.getElementById("playDemoBtn").addEventListener("click", () => openInspect("U02"));
+    document.getElementById("modalCloseBtn").addEventListener("click", () => document.getElementById("inspectModal").classList.remove("open"));
+    document.getElementById("inspectModal").addEventListener("click", (e) => { if (e.target.id === "inspectModal") e.target.classList.remove("open"); });
+    ["chkBg", "chkTxt", "chkPrt"].forEach(id => document.getElementById(id).addEventListener("change", syncLayerToggles));
+    document.getElementById("slowMoBtn").addEventListener("click", (e) => {
+      slowMo = !slowMo;
+      document.documentElement.style.setProperty("--vfx-speed", slowMo ? "0.3" : "1");
+      e.target.textContent = slowMo ? "🐢 0.3× 慢放拆帧" : "⏱ 1.0× 正常速";
+      triggerVfx(activeVfxId);
+    });
+
+    renderGallery();
+    renderVfxStudio();
+    renderFlow();
+    renderSpecTable();
+
+    const initTab = location.hash.replace("#", "");
+    if (initTab && document.getElementById(`view-${initTab}`)) {
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === initTab));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${initTab}`));
+      if (initTab === "vfx") triggerVfx(activeVfxId);
+    }
+  </script>
+</body>
+</html>

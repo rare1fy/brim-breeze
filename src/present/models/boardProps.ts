@@ -320,75 +320,89 @@ export class BoardPropFactory {
     this.clocheKnobGeo = new THREE.SphereGeometry(0.062, 14, 12);
     this.clocheCoinGeo = new THREE.CylinderGeometry(0.195, 0.205, 0.048, 24);
 
-    // 4. Adorable Matte Pastel Strawberry-Cream & Mint-Ribbon Gift Box (zero metallic gloss!)
+    // 4. Tactile ACNH Turquoise & Birch-Wood Beach Ice Cooler bound with 1–3 Natural Hemp Ropes (ZERO pink bows!)
     const bw = 0.98;
-    const bd = 0.80;
-    const bh = 0.46;
-    const rawBody = new RoundedBoxGeometry(bw, bh, bd, 3, 0.07);
-    this.boxBodyGeo = bakeAndMerge([{ geo: rawBody, color: 0xf9c3c2, ao: [-bh / 2, bh / 2, 0.86, 1.0] }]);
+    const bd = 0.78;
+    const bh = 0.42;
+    const rawBody = new RoundedBoxGeometry(bw, bh, bd, 3, 0.068);
+    const rawBottomBand = new RoundedBoxGeometry(bw + 0.024, 0.095, bd + 0.024, 2, 0.032);
+    const rawLatchPlate = new RoundedBoxGeometry(0.28, 0.11, 0.055, 2, 0.022);
+    const rawLatchBar = new RoundedBoxGeometry(0.20, 0.042, 0.075, 2, 0.016);
+    const rawSideGrip = new RoundedBoxGeometry(0.05, 0.07, 0.24, 2, 0.02);
+    this.boxBodyGeo = bakeAndMerge([
+      { geo: rawBody, color: 0x2ba49a, ao: [-bh / 2, bh / 2, 0.84, 1.0] },
+      { geo: rawBottomBand, color: 0xefd8b5, pos: [0, -bh / 2 + 0.055, 0], ao: [-0.05, 0.05, 0.88, 1.0] },
+      { geo: rawLatchPlate, color: 0x20847c, pos: [0, 0.03, bd / 2 + 0.015] },
+      { geo: rawLatchBar, color: 0xfff6e6, pos: [0, 0.025, bd / 2 + 0.035] },
+      { geo: rawSideGrip, color: 0xebd1a7, pos: [-bw / 2 - 0.016, 0.04, 0] },
+      { geo: rawSideGrip, color: 0xebd1a7, pos: [bw / 2 + 0.016, 0.04, 0] },
+    ]);
     rawBody.dispose();
+    rawBottomBand.dispose();
+    rawLatchPlate.dispose();
+    rawLatchBar.dispose();
+    rawSideGrip.dispose();
 
-    const rawLid = new RoundedBoxGeometry(bw + 0.065, 0.12, bd + 0.065, 3, 0.045);
-    const rawTrim = new RoundedBoxGeometry(bw + 0.072, 0.020, bd + 0.072, 2, 0.009);
+    const rawLid = new RoundedBoxGeometry(bw + 0.055, 0.135, bd + 0.055, 3, 0.046);
+    const rawLidInlay = new RoundedBoxGeometry(bw - 0.12, 0.025, bd - 0.14, 2, 0.012);
+    const rawGasket = new RoundedBoxGeometry(bw + 0.062, 0.024, bd + 0.062, 2, 0.01);
     this.boxLidGeo = bakeAndMerge([
-      { geo: rawLid, color: 0xf7efe4, ao: [-0.06, 0.06, 0.92, 1.0] },
-      { geo: rawTrim, color: 0xe48f92, pos: [0, -0.050, 0] },
+      { geo: rawLid, color: 0xf4e2c4, ao: [-0.068, 0.068, 0.90, 1.0] },
+      { geo: rawLidInlay, color: 0xfff8eb, pos: [0, 0.064, 0] },
+      { geo: rawGasket, color: 0x227e77, pos: [0, -0.056, 0] },
     ]);
     rawLid.dispose();
-    rawTrim.dispose();
+    rawLidInlay.dispose();
+    rawGasket.dispose();
 
-    const r0a = new RoundedBoxGeometry(0.125, bh + 0.145, bd + 0.088, 2, 0.035);
-    const r0b = new RoundedBoxGeometry(bw + 0.088, bh + 0.145, 0.125, 2, 0.035);
-    const bowLoop = new THREE.TorusGeometry(0.11, 0.036, 8, 16);
-    const bowKnot = new THREE.SphereGeometry(0.058, 10, 10);
+    // Layer 0 (final hemp rope): Chunky horizontal & center natural braided hemp cord + sailor knot on top!
+    const ropeCross = new RoundedBoxGeometry(bw + 0.095, 0.068, 0.072, 2, 0.028);
+    const ropeFront = new RoundedBoxGeometry(0.072, bh + 0.16, bd + 0.092, 2, 0.028);
+    const knotLoop = new THREE.TorusGeometry(0.072, 0.028, 8, 16);
+    const knotCore = new THREE.SphereGeometry(0.052, 10, 10);
     const l0Parts: PlainPart[] = [
-      { geo: r0a, pos: [0, (bh + 0.115) / 2, 0] },
-      { geo: r0b, pos: [0, (bh + 0.115) / 2, 0] },
-      { geo: bowKnot, pos: [0, bh + 0.145, 0], scale: [1.15, 0.78, 1.15] },
+      { geo: ropeCross, pos: [0, bh + 0.052, 0] },
+      { geo: ropeFront, pos: [0, (bh + 0.10) / 2, 0] },
+      { geo: knotCore, pos: [0, bh + 0.115, 0], scale: [1.35, 0.72, 1.05] },
+      { geo: knotLoop, pos: [-0.072, bh + 0.112, 0], rot: [Math.PI / 2, 0.18, 0.2], scale: [1.05, 0.82, 0.85] },
+      { geo: knotLoop, pos: [0.072, bh + 0.112, 0], rot: [Math.PI / 2, -0.18, -0.2], scale: [1.05, 0.82, 0.85] },
     ];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      l0Parts.push({
-        geo: bowLoop,
-        pos: [Math.cos(a) * 0.082, bh + 0.15, Math.sin(a) * 0.082],
-        rot: [0.35, -a, 0.4],
-        scale: [1.0, 0.68, 0.76],
-      });
-    }
     this.boxLayer0Geo = mergePlainParts(l0Parts);
-    r0a.dispose();
-    r0b.dispose();
-    bowLoop.dispose();
-    bowKnot.dispose();
+    ropeCross.dispose();
+    ropeFront.dispose();
+    knotLoop.dispose();
+    knotCore.dispose();
 
-    const stripGeo = new RoundedBoxGeometry(0.078, bh + 0.152, bd + 0.098, 2, 0.024);
+    // Layer 1 (2nd rope): Twin heavy vertical braided side hemp straps wrapping the cooler left & right
+    const strapGeo = new RoundedBoxGeometry(0.076, bh + 0.168, bd + 0.102, 2, 0.030);
     this.boxLayer1Geo = mergePlainParts([
-      { geo: stripGeo, pos: [-0.26, (bh + 0.115) / 2, 0] },
-      { geo: stripGeo, pos: [0.26, (bh + 0.115) / 2, 0] },
+      { geo: strapGeo, pos: [-0.27, (bh + 0.10) / 2, 0] },
+      { geo: strapGeo, pos: [0.27, (bh + 0.10) / 2, 0] },
     ]);
-    stripGeo.dispose();
+    strapGeo.dispose();
 
-    const bellyGeo = new RoundedBoxGeometry(bw + 0.098, 0.125, bd + 0.098, 2, 0.035);
-    const sealGeo = new THREE.CylinderGeometry(0.12, 0.125, 0.034, 16);
+    // Layer 2 (3rd rope): Thick waist hemp lashing + terracotta marine wood buckle seal
+    const bellyGeo = new RoundedBoxGeometry(bw + 0.106, 0.095, bd + 0.106, 2, 0.036);
+    const sealGeo = new THREE.CylinderGeometry(0.105, 0.112, 0.038, 16);
     this.boxLayer2Geo = bakeAndMerge([
-      { geo: bellyGeo, color: 0xf2c768, pos: [0, bh * 0.48, 0] },
-      { geo: sealGeo, color: 0xe9876c, pos: [0, bh + 0.165, 0] },
+      { geo: bellyGeo, color: 0xc89f69, pos: [0, bh * 0.48, 0] },
+      { geo: sealGeo, color: 0xe68462, pos: [0, bh + 0.142, 0] },
     ]);
     bellyGeo.dispose();
     sealGeo.dispose();
 
-    // Joyful ACNH berry-strawberry & fresh spearmint ribbons
+    // Warm sun-bleached beach hemp rope materials (ZERO pink takeaway ribbons!)
     this.ribbonPinkMat = new THREE.MeshStandardMaterial({
-      color: 0xf2707c,
-      roughness: 0.56,
+      color: 0xdab482,
+      roughness: 0.82,
       metalness: 0.0,
-      envMapIntensity: 0.36,
+      envMapIntensity: 0.22,
     });
     this.ribbonMintMat = new THREE.MeshStandardMaterial({
-      color: 0x5cbf9e,
-      roughness: 0.56,
+      color: 0xc59a66,
+      roughness: 0.84,
       metalness: 0.0,
-      envMapIntensity: 0.36,
+      envMapIntensity: 0.20,
     });
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: this.mats.shadowTex,
@@ -536,7 +550,7 @@ export class BoardPropFactory {
       ctx.stroke();
 
       ctx.fillStyle = '#6b4c3b';
-      ctx.font = '800 66px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = '800 66px "BrimBreezeRounded", "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(Math.max(0, rem)), 64, 67);
@@ -548,28 +562,37 @@ export class BoardPropFactory {
   }
 
   createPackBox(accentHex: string): { root: THREE.Group; lid: THREE.Group } {
+    // Beach-bar chilled serving carrier (wooden coaster caddy + accent stripe + mint leaf, ZERO takeaway bow!)
     const root = new THREE.Group();
-    const boxMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.62 });
-    const ribMat = new THREE.MeshStandardMaterial({
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0xf6e6cc, roughness: 0.68 });
+    const tealMat = new THREE.MeshStandardMaterial({ color: 0x35b3a6, roughness: 0.54 });
+    const accentMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(accentHex),
-      roughness: 0.56,
+      roughness: 0.50,
       metalness: 0.0,
     });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.44, 0.78), boxMat);
-    body.position.y = 0.22;
+    const body = new THREE.Mesh(new RoundedBoxGeometry(0.96, 0.34, 0.76, 2, 0.05), woodMat);
+    body.position.y = 0.18;
     body.castShadow = true;
     root.add(body);
 
+    const band = new THREE.Mesh(new RoundedBoxGeometry(0.99, 0.10, 0.79, 2, 0.025), accentMat);
+    band.position.y = 0.17;
+    root.add(band);
+
     const lid = new THREE.Group();
-    lid.position.y = 0.46;
-    lid.add(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.11, 0.84), boxMat));
-    lid.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.86), ribMat));
-    lid.add(new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.12, 0.12), ribMat));
-    const bow = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), ribMat);
-    bow.scale.set(1.45, 0.68, 1.45);
-    bow.position.y = 0.085;
-    lid.add(bow);
+    lid.position.y = 0.38;
+    lid.add(new THREE.Mesh(new RoundedBoxGeometry(1.02, 0.09, 0.82, 2, 0.03), tealMat));
+    const coasterBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16), woodMat);
+    coasterBadge.position.y = 0.055;
+    lid.add(coasterBadge);
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x5cc97a, roughness: 0.52 });
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), leafMat);
+    leaf.scale.set(1.45, 0.35, 0.82);
+    leaf.position.set(0.03, 0.09, 0);
+    leaf.rotation.z = 0.24;
+    lid.add(leaf);
     root.add(lid);
 
     return { root, lid };

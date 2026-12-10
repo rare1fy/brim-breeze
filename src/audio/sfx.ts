@@ -1,6 +1,6 @@
-// 《微醺甜品室》 Stable Audio 3 ASMR Foley & Spinning Vinyl Turntable Lo-Fi Audio Engine.
+// 《满杯海风》 (Brim & Breeze) ASMR Foley & Spinning Beach Vinyl Turntable Audio Engine.
 // Decodes inline Base64 MP3 samples cleanly with zero external network calls (strict CSP & WeChat Mini-Game safe!),
-// layers natural pitch/gain micro-jitter across multi-take ASMR clips, and drives the seamless 14s vinyl BGM loop!
+// layers natural pitch/gain micro-jitter across multi-take ASMR clips, and drives the seamless vinyl BGM loop!
 
 import { SFX_BASE64 } from '../assets/sfxData';
 import { G } from '../platform/index';
@@ -18,11 +18,15 @@ export class SalonAudio {
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
   private bgmSrc: AudioBufferSourceNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly variantsByPrefix = new Map<string, string[]>();
   private decodingStarted = false;
   private _muted = false;
+  private _bgmVolume = 0.8;
+  private _sfxVolume = 1.0;
+  private _trackIdx = 0;
 
   constructor() {
     for (const key of Object.keys(SFX_BASE64)) {
@@ -40,15 +44,67 @@ export class SalonAudio {
     return this._muted;
   }
 
+  get bgmVolume(): number {
+    return this._bgmVolume;
+  }
+
+  get sfxVolume(): number {
+    return this._sfxVolume;
+  }
+
+  get trackIdx(): number {
+    return this._trackIdx;
+  }
+
+  setBgmVolume(vol: number): void {
+    this._bgmVolume = Math.max(0, Math.min(1, vol));
+    if (this._bgmVolume > 0.01 && this._muted) this._muted = false;
+    if (this.ctx && this.musicBus) {
+      const t = this.ctx.currentTime;
+      this.musicBus.gain.cancelScheduledValues(t);
+      this.musicBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.42 * this._bgmVolume, t, 0.08);
+    }
+  }
+
+  setSfxVolume(vol: number): void {
+    this._sfxVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.sfxBus) {
+      const t = this.ctx.currentTime;
+      this.sfxBus.gain.cancelScheduledValues(t);
+      this.sfxBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.95 * this._sfxVolume, t, 0.05);
+    }
+  }
+
+  setTrack(idx: number): void {
+    this._trackIdx = ((idx % 3) + 3) % 3;
+    const rates = [1.0, 0.92, 1.06];
+    const freqs = [9600, 6200, 11400];
+    if (this.bgmSrc) {
+      try {
+        this.bgmSrc.playbackRate.value = rates[this._trackIdx];
+      } catch {
+        /* ignore */
+      }
+    }
+    if (this.musicFilter && this.ctx) {
+      this.musicFilter.frequency.setTargetAtTime(freqs[this._trackIdx], this.ctx.currentTime, 0.12);
+    }
+  }
+
   set muted(val: boolean) {
     this._muted = val;
     if (this.ctx && this.musicBus) {
       const t = this.ctx.currentTime;
       this.musicBus.gain.cancelScheduledValues(t);
-      this.musicBus.gain.setTargetAtTime(val ? 0.0 : 0.34, t, 0.14);
+      this.musicBus.gain.setTargetAtTime(val ? 0.0 : 0.42 * this._bgmVolume, t, 0.14);
       if (!val && !this.bgmSrc && this.buffers.has('turntable_lofi')) {
         this.startBgmLoop();
       }
+    }
+    if (this.ctx && this.sfxBus) {
+      const t = this.ctx.currentTime;
+      this.sfxBus.gain.cancelScheduledValues(t);
+      this.sfxBus.gain.setTargetAtTime(val ? 0.0 : 0.95 * this._sfxVolume, t, 0.08);
     }
   }
 
@@ -75,15 +131,16 @@ export class SalonAudio {
           comp.connect(this.ctx.destination);
 
           this.sfxBus = this.ctx.createGain();
-          this.sfxBus.gain.value = 0.95;
+          this.sfxBus.gain.value = this._muted ? 0.0 : 0.95 * this._sfxVolume;
           this.sfxBus.connect(this.masterGain);
 
           // Warm vinyl shelf filter on turntable BGM so ASMR foley transients cut cleanly on top
           const lp = this.ctx.createBiquadFilter();
           lp.type = 'lowpass';
-          lp.frequency.value = 9600;
+          lp.frequency.value = [9600, 6200, 11400][this._trackIdx] ?? 9600;
+          this.musicFilter = lp;
           this.musicBus = this.ctx.createGain();
-          this.musicBus.gain.value = this._muted ? 0.0 : 0.34;
+          this.musicBus.gain.value = this._muted ? 0.0 : 0.42 * this._bgmVolume;
           this.musicBus.connect(lp);
           lp.connect(this.masterGain);
         }
@@ -129,6 +186,7 @@ export class SalonAudio {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
+      src.playbackRate.value = [1.0, 0.92, 1.06][this._trackIdx] ?? 1.0;
       const fadeGain = ctx.createGain();
       const t = ctx.currentTime;
       fadeGain.gain.setValueAtTime(0.0001, t);

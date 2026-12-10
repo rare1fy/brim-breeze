@@ -1,8 +1,8 @@
 {
-  "name": "patisserie-pack",
+  "name": "brim-breeze",
   "version": "1.0.0",
   "private": true,
-  "description": "微醺甜品室（Patisserie Pack）：面向女性用户的 3D 鸡尾酒 × 法式蛋糕甜品托盘收纳解谜（Web 单文件 + 微信小游戏双端）",
+  "description": "满杯海风（Brim & Breeze）：3D 海滩吧台特调与点心托盘收纳解谜（Web 单文件 + 微信小游戏双端）",
   "type": "module",
   "scripts": {
     "dev": "vite",

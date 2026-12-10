@@ -33,7 +33,10 @@ import {
   type GiftBox3D,
 } from './models/boardProps';
 import { SkuModelFactory, type SkuMeshInstance } from './models/skus3d';
+import { BeachLobbyScene } from './models/beachLobbyScene';
 import { AmbientSunsetMotes, HoverPreviewLayer, SalonVfx } from './vfx';
+
+export type BackdropStage = 'splash' | 'lobby' | 'gameplay';
 
 interface BoardCellVisual {
   row: number;
@@ -148,6 +151,8 @@ export class SalonBoardView {
   vistaFraction = 0.21;
 
   private readonly studio: SalonStudio;
+  private readonly beachLobby: BeachLobbyScene;
+  private backdropStage: BackdropStage = 'lobby';
   private barRig: BarEnvironmentRig | null = null;
   private musicPlaying = true;
   private dayPhase = 0; // Continuous [0, 4): 0=Sunny -> 1=Sakura Sunset -> 2=Starry Night -> 3=Rainy Mint -> 0
@@ -218,6 +223,7 @@ export class SalonBoardView {
     this.skuFactory = new SkuModelFactory(this.mats);
     this.propFactory = new BoardPropFactory(this.mats);
     this.studio = buildStudioLighting(this.scene, renderer, shadowSize);
+    this.beachLobby = new BeachLobbyScene(this.studio.envMap);
     this.motes = new AmbientSunsetMotes(this.mats.glowTex, 34);
 
     this.scene.add(
@@ -243,6 +249,53 @@ export class SalonBoardView {
   setTitleMode(active: boolean, instant = false): void {
     this.titleMode = active;
     if (instant) this.titleBlend = active ? 1 : 0;
+  }
+
+  setBackdropStage(stage: BackdropStage): void {
+    this.backdropStage = stage;
+    if (stage === 'splash' || stage === 'lobby') {
+      this.beachLobby.setMode(stage);
+      this.beachLobby.resize(this.viewW, this.viewH);
+    }
+  }
+
+  getBackdropStage(): BackdropStage {
+    return this.backdropStage;
+  }
+
+  renderActiveBackdrop(renderer: THREE.WebGLRenderer): boolean {
+    if (this.backdropStage === 'splash' || this.backdropStage === 'lobby') {
+      this.beachLobby.render(renderer);
+      return true;
+    }
+    return false;
+  }
+
+  cellScreenRect(row: number, col: number): [number, number, number, number] | null {
+    const cv = this.cells[row]?.[col];
+    if (!cv) return null;
+    const hw = CELL_STEP_X * 0.48;
+    const hd = CELL_STEP_Z * 0.48;
+    const corners = [
+      new THREE.Vector3(cv.worldPos.x - hw, 0.04, cv.worldPos.z - hd),
+      new THREE.Vector3(cv.worldPos.x + hw, 0.04, cv.worldPos.z - hd),
+      new THREE.Vector3(cv.worldPos.x - hw, 0.04, cv.worldPos.z + hd),
+      new THREE.Vector3(cv.worldPos.x + hw, 0.04, cv.worldPos.z + hd),
+    ];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of corners) {
+      p.project(this.camera);
+      const sx = (p.x * 0.5 + 0.5) * this.viewW;
+      const sy = (-p.y * 0.5 + 0.5) * this.viewH;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    return [minX, minY, Math.max(12, maxX - minX), Math.max(12, maxY - minY)];
   }
 
   setMusicPlaying(playing: boolean): void {
@@ -273,6 +326,7 @@ export class SalonBoardView {
       sampleContinuousWeather(this.weatherState, this.dayPhase);
       this.studio.applyWeather(this.weatherState);
       this.vista.applyWeather(this.weatherState);
+      this.beachLobby.applyWeather(this.weatherState);
       this.motes.setWeatherMix(
         this.weatherState.rainStrength,
         this.weatherState.petalStrength,
@@ -509,6 +563,7 @@ export class SalonBoardView {
     this.vistaFraction = fit.vistaFraction;
     const bandH = Math.max(48, Math.ceil(h * this.vistaFraction) + 22);
     this.vista.resize(w, bandH);
+    this.beachLobby.resize(w, h);
   }
 
   /** Rebuilds the entire 3D Miami beach bar, coasters, trays, gift boxes, cloches, and bottom hand for a snapshot. */
@@ -1603,6 +1658,10 @@ export class SalonBoardView {
     sampleContinuousWeather(this.weatherState, this.dayPhase);
     this.studio.applyWeather(this.weatherState);
     this.vista.applyWeather(this.weatherState);
+    this.beachLobby.applyWeather(this.weatherState);
+    if (this.backdropStage === 'splash' || this.backdropStage === 'lobby') {
+      this.beachLobby.update(cdt);
+    }
     this.motes.setWeatherMix(
       this.weatherState.rainStrength,
       this.weatherState.petalStrength,

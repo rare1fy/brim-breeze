@@ -1,0 +1,6 @@
+Recreate the EXACT breathtaking 9:16 vertical low-angle beach macro scene from `U02_main_lobby_beach_beer.png` as a **100% CLEAN UI-FREE FULL-BLEED BACKGROUND PLATE**, and save it as `BG02_lobby_beach_beer_clean.png`.
+
+CRITICAL REMOVAL INSTRUCTIONS:
+- Keep the EXACT sunlit turquoise sea, palm fronds framing the upper corners, shallow depth-of-field rolling white-foam surf, **chilled clear-glass amber beer bottle with fresh green lime wedge and sparkling condensation droplets planted tilted in the wet golden sand**, **adorable coral sand crab slowly crawling rightward leaving tiny claw footprints**, pink scallop shell, and coral starfish from `U02_main_lobby_beach_beer.png`!
+- **COMPLETELY REMOVE 100% OF ALL UI OVERLAYS, LOGOS, BADGES, AND BUTTONS**: remove the top-left avatar/stars/gear pill, remove the `满杯海风 / Brim & Breeze` driftwood logo, remove all 4 circular left/right wing badges (`排行榜`, `图鉴`, `补给`, `点唱机`), remove the bottom `开始营业` CTA button, `3连胜` tag, and `海岛百关` / `每日特调` pills — seamlessly reconstruct the sunlit blue sky, palm fronds, rolling turquoise waves, and sunlit wet sand behind them!
+- Zero text, zero UI, zero borders, pure full-bleed 9:16 background artwork. Save ONLY `BG02_lobby_beach_beer_clean.png`.

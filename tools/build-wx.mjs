@@ -1,4 +1,4 @@
-// WeChat Mini-Game Builder (dist-wx) for 《微醺甜品室》
+// WeChat Mini-Game Builder (dist-wx) for 《满杯海风》 (Brim & Breeze)
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,12 +35,28 @@ await esbuild.build({
   plugins: [wxPlugin],
 });
 
-const gameJs = `// WeChat Mini-Game Entry for 《微醺甜品室》
+// Copy subsetted rounded Chinese WOFF2 font for WeChat wx.loadFont()
+const fontSrc = path.join(rootDir, 'public/fonts/BrimBreezeRounded-Bold.woff2');
+let fontBytes = 0;
+if (fs.existsSync(fontSrc)) {
+  const fontOutDir = path.join(outDir, 'fonts');
+  fs.mkdirSync(fontOutDir, { recursive: true });
+  const fontDst = path.join(fontOutDir, 'BrimBreezeRounded-Bold.woff2');
+  fs.copyFileSync(fontSrc, fontDst);
+  fontBytes = fs.statSync(fontDst).size;
+}
+
+const gameJs = `// WeChat Mini-Game Entry for 《满杯海风》 (Brim & Breeze)
 if (typeof GameGlobal !== 'undefined' && typeof wx !== 'undefined') {
   if (!GameGlobal.canvas) GameGlobal.canvas = wx.createCanvas();
   if (typeof GameGlobal.Image === 'undefined' && typeof wx.createImage === 'function') {
     GameGlobal.Image = function () { return wx.createImage(); };
     globalThis.Image = GameGlobal.Image;
+  }
+  if (typeof wx.loadFont === 'function') {
+    try {
+      GameGlobal.__BRIM_FONT__ = wx.loadFont('fonts/BrimBreezeRounded-Bold.woff2') || 'BrimBreezeRounded';
+    } catch (e) {}
   }
 }
 require('./game.bundle.js');
@@ -64,11 +80,11 @@ fs.writeFileSync(
   path.join(outDir, 'project.config.json'),
   JSON.stringify(
     {
-      description: '微醺甜品室 微信小游戏包',
+      description: '满杯海风 Brim & Breeze 微信小游戏包',
       compileType: 'game',
       libVersion: '3.4.0',
       appid: 'touristappid',
-      projectname: 'patisserie-pack',
+      projectname: 'brim-breeze',
       setting: {
         urlCheck: false,
         es6: false,
@@ -83,8 +99,10 @@ fs.writeFileSync(
 );
 
 const stat = fs.statSync(path.join(outDir, 'game.bundle.js'));
+const totalBytes = stat.size + fontBytes;
 const kb = (stat.size / 1024).toFixed(1);
-console.log(`[wx] Built dist-wx/game.bundle.js (${kb} KB) — limit 4096 KB`);
-if (stat.size > 4 * 1024 * 1024) {
-  throw new Error(`WeChat main package exceeded 4MB limit (${kb} KB)`);
+const totalKb = (totalBytes / 1024).toFixed(1);
+console.log(`[wx] Built dist-wx/game.bundle.js (${kb} KB) + font (${(fontBytes / 1024).toFixed(1)} KB) = ${totalKb} KB — limit 4096 KB`);
+if (totalBytes > 4 * 1024 * 1024) {
+  throw new Error(`WeChat main package exceeded 4MB limit (${totalKb} KB)`);
 }

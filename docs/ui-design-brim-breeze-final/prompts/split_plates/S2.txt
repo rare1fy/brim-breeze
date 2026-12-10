@@ -1,0 +1,17 @@
+Create a crisp 4:5 vertical UI container panel sheet arranged in an exact invisible **2 columns × 2 rows** grid (4 cleanly separated blank matte-cream containers) and save as `S2_common_panels_blank.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 2×2 GRID LAYOUT (every panel MUST be 100% BLANK inside — ZERO text, ZERO buttons, ZERO icons inside, ZERO drop shadow onto the magenta!):
+- **Top-Left (Col 1, Row 1)**: Large tall matte cream (`#FAF5E4`) organic panel whose top and bottom edges curve gently like soft rolling ocean clouds (matching the main scalloped wave card silhouette of `U07`/`U08`/`U10`), with ultra-faint botanical leaf & shell watermarks near corners. Completely blank interior!
+- **Top-Right (Col 2, Row 1)**: Tall vertical soft rounded pebble-capsule NookPhone body (`#FAF5E4`, matching the exact super-pill silhouette of `U13`), with ONLY the tiny faint beige signal-wave + leaf icon in top-left. Completely blank interior!
+- **Bottom-Left (Col 1, Row 2)**: Square-rounded matte cream Nook Miles stamp card (`#FAF5E4`, matching `U14`), with ultra-faint leaf & shell watermarks and a gentle pale-mint pastel ocean wave band along its very bottom edge. Completely blank interior!
+- **Bottom-Right (Col 2, Row 2)**: Wide puffy hand-curved ACNH organic cloud speech bubble (`#FAF5E4`, gently undulating marshmallow lobes around all sides, matching `U15` rescue cloud). Completely blank interior!
+
+Save ONLY `S2_common_panels_blank.png`.

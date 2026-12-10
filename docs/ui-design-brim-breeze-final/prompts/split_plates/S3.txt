@@ -1,0 +1,29 @@
+Create a crisp 3:4 vertical UI sprite sheet arranged in an exact invisible **3 columns × 4 rows** grid (12 cleanly separated blank cards, ribbons & badges) and save as `S3_cards_waves_badges.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 3×4 GRID LAYOUT (ZERO text or numbers anywhere!):
+- **Row 1 (3 Blank Hand-Squished Pastel-Wave Cards — matching `U07` & `U08`)**:
+  - Col 1: Squished rounded matte cream square-ish card (`#FFFDF5`) with a soft pastel mint-green rolling wave along the bottom 22% (`#A9E0BA`). Completely blank!
+  - Col 2: Squished rounded matte cream square-ish card (`#FFFDF5`) with a soft pastel butter-yellow rolling wave along the bottom 22% (`#FCE08B`). Completely blank!
+  - Col 3: Squished rounded matte cream square-ish card (`#FFFDF5`) with a soft pastel peach-apricot rolling wave along the bottom 22% (`#F8C5A8`). Completely blank!
+- **Row 2 (Boss Wave Card, Selected Candy-Stripe Card & Swallowtail Ribbon)**:
+  - Col 1: Squished rounded matte cream square-ish card (`#FFFDF5`) with a soft pastel sky-blue rolling wave along the bottom 22% (`#9BD0F5`). Completely blank!
+  - Col 2: Squished rounded card filled with pale butter-yellow diagonal candy stripes (`#FFF2B2` / `#FFE684`) and a crisp clean mint-teal rounded outline border (`#34BFB0`, matching active Lv.5 card in `U07`). Completely blank!
+  - Col 3: Wide folded cobalt-royal-blue swallowtail banner ribbon (`#4569D4`, gently arched with folded side tails, matching `U14` victory ribbon). Completely blank!
+- **Row 3 (Coral Badge, Amber Tag & Circular Stamp Medallion)**:
+  - Col 1: Plump slightly organic coral-red circle badge (`#EE6A59` with thin crisp cream-white ring `#FFFDF5`, blank, for counts/notifications).
+  - Col 2: Plump warm amber-orange tilted oval tag pebble (`#F4A926`, blank, matching `提示` tag in `U15`).
+  - Col 3: Circular recessed matte pastel beach-and-sky stamp medallion (`#D9F2EE` sky with tiny white cloud & turquoise wave inside a warm cream circular rim, empty/no star inside, matching `U14` stamp wells).
+- **Row 4 (3 Iconic Reusable Star & Crown Decorators)**:
+  - Col 1: Plump chunky matte butter-yellow 3D rounded five-point star (`#F8C832` with warm soft golden bevel, matching `U14`/`U07`).
+  - Col 2: Matching five-point rounded star in hollow recessed un-filled outline style (soft warm cream-sand fill `#FAF2DA` with clean warm sepia-brown rounded border `#8C6B4E`, matching `U07` Lv.5 empty stars).
+  - Col 3: Cute chunky matte golden crown (`#F7C32E` with rounded tips and tiny warm amber jewel dots, matching `U07`/`U10`).
+
+Save ONLY `S3_cards_waves_badges.png`.

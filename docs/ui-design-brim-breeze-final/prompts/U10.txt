@@ -1,0 +1,33 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U10 海风高分排行榜（微信好友榜 + 沙滩三领奖台 + 吸底自身排名）** and save it as `U10_high_score_leaderboard.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed sunlit tropical beach & turquoise waves behind a gentle scrim (top `0%–11%` clear for Dynamic Island & WeChat capsule).
+
+ORGANIC ACNH BEACH LEADERBOARD PANEL (`y = 12%–94%` — warm, charming, ZERO heavy-metal casino/gacha clutter!):
+1. **Card Shell**: Rolling cloud-wave matte cream card (`#FAF5E4`) with ultra-faint shell & leaf watermarks.
+2. **Header**: Bold warm sepia `"海风高分榜"` + cute tilted gold trophy/shell badge on left, soft cream `"✕"` pebble on right.
+3. **Fused Dual Marshmallow Cloud Tabs**: Left active teal **`微信好友榜`** (white text), right cream **`全服本周榜`**.
+4. **Charming 3-Tier Beach Podium (`#2` Left, `#1` Tall Center, `#3` Right — sitting over a gentle pale-turquoise wave backdrop)**:
+   - Center `#1`: cute flat animal avatar (fox) wearing a **playfully tilted golden crown**, sepia name `"海盐汽水"`, standing on a cozy butter-yellow diagonal candy-stripe sand/wood plinth reading `"24,680"` + `"1"`!
+   - Left `#2`: cute flat cat avatar, `"阿橘"`, soft periwinkle-silver wave plinth reading `"18,420"` + `"2"`.
+   - Right `#3`: cute flat puppy avatar, `"椰子糖"`, warm peach-sand wave plinth reading `"16,950"` + `"3"`.
+5. **Clean Ranking List (`4`–`5`, separated by subtle hairline dashed rules `- - - -`)**:
+   - Row 4: `"4"` · bunny avatar · `"晚风微凉"` (`第18关`) · right bold `"14,120"`
+   - Row 5: `"5"` · bear avatar · `"青柠加冰"` (`第14关`) · right bold `"12,600"`
+6. **Sticky Highlighted "My Rank" Card** (bright warm butter-yellow two-tone diagonal candy-stripe card `#FFF0B3` / `#FFE588` with crisp teal accent edge):
+   - `"第 6 名"` · `"我（第 5 关）"` · bold `"12,480 分"`
+   - Encouraging micro-line underneath: `"再拿 120 分即可超越「青柠加冰」！"`
+7. **Bottom CTA**: Plump upward-arched mint-teal diagonal candy-stripe button **`去冲高分 · 邀好友比拼`**.
+
+Save ONLY the final clean 9:16 PNG as `U10_high_score_leaderboard.png`.

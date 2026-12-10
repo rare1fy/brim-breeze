@@ -1,0 +1,31 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U03A 第 1 关新手引导态（3×3 海滩吧台 · 极简顶栏 + 白手套示范）** and save it as `U03A_ftue_lv1_tutorial.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+STRICT SHIPPING GAMEPLAY BAR-COUNTER HUD RULES:
+- Keep the sunlit/sunset/starry 3D coastal beach-bar wooden board & 3 lower serving trays from the attached game screenshot, replacing 100% of its old brown-outlined 2D UI.
+- Pull a DEEP, GENEROUS terracotta-coral & warm-cream scalloped striped beach-bar awning down from the top edge (`y = 0%–12%`) so its upper half gracefully absorbs the Dynamic Island and its lower right stays wide-open empty awning for the WeChat Mini-Game capsule!
+- **TOP-LEFT ROW 0 (`y = 5.8%–10.6%, x = 3%–44%`) — STRICTLY ONLY TWO CLEAN ELEMENTS (ZERO EXTRA BUTTONS, ZERO DROPDOWN ARROW!)**:
+  1. One chubby tilted matte cream Pause pebble (`⏸`)
+  2. One chubby tilted matte cream static Level plaque (`第 5 关` or `第 1 关` / `第 3 关`) with a tiny break-out mint leaf — **NO dropdown triangle `▾`, NO weather button, NO vinyl button, NO gear button up here!**
+- **BOTTOM DOCK**: 4 organic pear/tumbler matte cream tool pebbles with soft pastel rolling-wave bottoms (`撤回`, `碎盘锤`, `换一批`, `清整列`) resting cleanly above the bottom Home-Indicator safe margin. ZERO `"调参"` button anywhere!
+
+
+SCREEN DETAILS:
+- Preserve ONLY the real sunlit 3D 3×3 wooden beach-bar counter and 3 lower trays from `after_1_title.png` (4 rose cocktails on middle-left tray, 3 berry cakes on middle-right tray, 2 rose cocktails on lower-left tray). Strip 100% of old 2D UI!
+- Deepened striped beach-bar awning (`y = 0%–12%`), **Row 0 left STRICTLY ONLY `⏸` pause pebble + static `第 1 关` pebble (NO dropdown arrow!)**, top-right 100% open awning for WeChat capsule.
+- **Row 1 Goal Card (`y = 12.8%–21.5%`)**: ONE centered upward-arched matte cream banana-cloud card with soft turquoise wave bottom, tropical drink icon peeking upper-left, bold `"吧台出杯  0 / 4"`, and rounded mint candy-stripe progress bar.
+- **Floating ACNH Guide Cloud (`y = 22.8%–31%`, cleanly above the 3×3 board)**: Puffy organic matte cream speech cloud (`#FAF5E4`) with tilted teal tag `"吧台指南"`, crisp sepia text `"把左下「玫瑰特调」拖到发光空格"` / `"相邻同款自动聚拢，满6份自动出杯！"`, and compact warm-beige `"跳过"` pill on the right.
+- **On-Board Guidance**: Center empty wooden slot glows with crisp double mint-teal & butter-yellow rounded border; creamy-white & mint-teal dashed curved arrow arcs gracefully from the lower-left rose-cocktail tray into the center slot, accompanied by a charming chunky white Nintendo ACNH pointing glove!
+- **Bottom 4 Pear/Tumbler Wave Tool Pebbles**: `撤回` (soft dimmed), `碎盘锤` (yellow `+` badge), `换一批` (coral `1` badge), `清整列` (yellow `+` badge).
+
+Save ONLY the final clean 9:16 PNG as `U03A_ftue_lv1_tutorial.png`.

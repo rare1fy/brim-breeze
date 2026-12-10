@@ -1,0 +1,30 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U09 每日特调（动森打卡月历手账）** and save it as `U09_daily_special_calendar.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed warm golden-sunset tropical beach behind a gentle scrim (top `0%–11%` clear for Dynamic Island & WeChat capsule).
+
+ORGANIC ACNH DAILY SPECIAL CALENDAR CARD (`y = 12%–94%`):
+1. **Main Panel**: Cozy wave-edged matte cream stationery card (`#FAF5E4`) with top subtle butter-cream rolling wave header: bold `"每日特调"` on left, `"12月"` tilted olive pebble in middle, soft cream `"✕"` on right.
+2. **Today's Featured Coastal Order Banner** (warm sunset-peach & butter wave rounded card, slightly tilted `-1.5°`):
+   - Large cheerful flat-3D chilled peach cocktail glass breaking slightly over the left rim!
+   - Small coral-orange tag `"12月10日 · 今日限定"`, bold sepia title `"日落蜜桃特调局"`, crisp subtitle `"完成 6 份吧客点单 · 冲榜积分 ×2"`.
+3. **Monthly Milestone Bar**:
+   - Label `"本月打卡进度"` & `"9 / 15 天解锁限定黑胶"`, chunky mint-teal diagonal candy-stripe progress bar dotted with 3 cute milestone reward badges (`7天`, `15天` vinyl icon, `30天` beach umbrella icon).
+4. **Cozy Calendar Grid (Days `1`–`21`, 7 columns × 3 tidy rows of hand-squished mini pebbles)**:
+   - Days `1`–`9`: soft leaf-green stamped pebbles with cute little green ACNH leaf stamps!
+   - **Today `10`**: scaled up slightly, **tilted `-4°`**, glowing flat teal (`#34BFB0`) with white `"10"` and tiny golden crown/star peeking above!
+   - Days `11`–`21`: clean quiet warm-cream pebbles.
+5. **Bottom CTA**: Plump upward-arched mint-teal diagonal candy-stripe button **`开始今日特调`** with a tiny flat tropical drink icon peeking left.
+
+Save ONLY the final clean 9:16 PNG as `U09_daily_special_calendar.png`.

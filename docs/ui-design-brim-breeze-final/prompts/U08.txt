@@ -1,0 +1,29 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U08 吧台图鉴（动森 DIY 手账风 · 特调饮品与甜品收集）** and save it as `U08_bar_collection_book.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed sunlit tropical beach backdrop behind a gentle warm scrim (top `0%–11%` clear for Dynamic Island & WeChat capsule).
+
+ORGANIC ACNH DIY COLLECTION BOOK (`y = 12%–94%`, inspired by `03_diy_workbench_menu.png` & `04_nook_miles_cards.png`):
+1. **Card Shell**: Soft rolling-wave matte cream scrapbook card (`#FAF5E4`) with faint leaf & citrus watermarks.
+2. **Header**: Left bold sepia `"吧台图鉴"` + tilted beige pebble `"6 / 8"`; right soft cream close pebble `"✕"`.
+3. **Fused Dual Cloud Tab Strip**: Left active teal cloud bump **`特调与点心`** (white text), right cream cloud bump **`吧台机关`**.
+4. **2-Column × 4-Row Cozy Pastel-Wave Drink & Dessert Cards** (each a hand-squished rounded cream card with soft matching pastel wave at bottom and cute stylized flat-3D drink/dessert illustration):
+   - Row 1: `"红粉佳人"` (`出杯 48`, rose cocktail) | `"海盐莫吉托"` (`出杯 36`, turquoise iced drink)
+   - Row 2: `"草莓奶油"` (`出杯 42`, strawberry shortcake) | `"焦糖布丁"` (`出杯 29`, caramel pudding)
+   - Row 3: `"蜜桃贝里尼"` (`出杯 18`, peach cocktail) | `"抹茶千层"` (`出杯 12`, green matcha cake)
+   - Row 4 (locked silhouettes): soft warm-sand card with cute drink silhouette `"?"` + `"第6关解锁"` | soft warm-sand card `"?"` + `"第8关解锁"`
+   - First card (`红粉佳人`) is gently selected: tilted `-2°` with soft butter-yellow diagonal candy-stripe highlight!
+5. **Bottom Tasting Note Strip** (soft mint rounded cloud card `#DFF5F2`): cute rose cocktail icon + crisp sepia text `"红粉佳人 · 热带海滩招牌特调，冰镇覆盆子配微咸海风！"`.
+
+Save ONLY the final clean 9:16 PNG as `U08_bar_collection_book.png`.

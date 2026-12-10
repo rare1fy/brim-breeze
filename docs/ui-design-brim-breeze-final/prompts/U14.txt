@@ -1,0 +1,31 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U14 通关结算与冲榜集章卡（拱桥三星 + 好友超越喜报）** and save it as `U14_victory_rank_stamp.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed warm Sakura Sunset 3D beach-bar counter from `after_4_L5_sunset.png` behind a uniform warm scrim (ALL top and bottom gameplay HUD completely removed!).
+
+AUTHENTIC NOOK MILES VICTORY & RANK-UP STAMP CARD (centered `y = 22%–84%`, directly inspired by `04_nook_miles_cards.png`!):
+1. **Card Body**: Crisp matte cream (`#FAF5E4`) square-rounded Nook Miles stamp card with ultra-faint botanical leaf & shell watermark texture!
+2. **Top Folded Swallowtail Ribbon** (`#4E74DC` periwinkle-royal blue): crisp white bold **`第 1 章「海风序曲」制霸`**!
+3. **Headline & Stat Pill**:
+   - Bold warm sepia **`三星完美 · 悠闲打烊`**
+   - Soft warm-sand rounded pill **`得分 2,680 · 18步 · 最高3连击`**
+4. **HERO ARCHED 3-STAR STAMP WELLS (staggered arch rhythm — NOT a stiff straight line!)**:
+   - 3 circular recessed stamp wells arranged in a joyful arch: left star well slightly lower, **center star well noticeably larger and higher**, right star well slightly lower — all 3 stamped with plump matte butter-yellow golden stars!
+5. **Leaderboard Rank-Up Celebration Strip** (soft mint rounded pill `#DFF5F2` with tiny golden trophy icon):
+   - Crisp teal-dark text: **`超越好友「青柠加冰」· 升至第 5 名！`**
+6. **Dashed hairline divider `- - - -` + Bottom Action Pills**:
+   - Left warm-beige pebble: **`重玩`**
+   - Right wide arched mint-teal candy-stripe CTA: **`下一关 · 第 6 关`**
+
+Save ONLY the final clean 9:16 PNG as `U14_victory_rank_stamp.png`.

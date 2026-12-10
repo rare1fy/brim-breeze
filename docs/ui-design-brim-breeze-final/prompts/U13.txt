@@ -1,0 +1,30 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U13 营业暂停与系统设置（无描边软鹅卵石狸端机 · 零 GM）** and save it as `U13_pause_settings_nookphone.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+
+BACKGROUND: Softly dimmed sunlit 3D beach-bar counter from `after_3_L5_sunny.png` behind a uniform translucent warm scrim (ALL old top/bottom HUD completely removed!).
+
+AUTHENTIC BORDERLESS SOFT-PEBBLE NOOKPHONE (`02_nookphone_main_ui.png`, centered `y = 11%–92%`, gently convex soft soap-bar silhouette in pure matte `#F7F3E6`, ZERO thick colored outer border, ZERO GM tuning parameters!):
+1. **Top Faint Status Bar**: Faint warm-tan signal wave + tiny leaf glyph on left, faint `"14:52"` centered, soft warm-beige close pebble `"✕"` on right.
+2. **Title**: Bold sepia `"营业暂停"` + quiet subtitle `"第 5 关 · 海风序曲"` + subtle dashed divider `- - - -`.
+3. **Clean Player-Only Audio & Feel Controls** (generous comfortable spacing, NOT cramped!):
+   - `"背景音乐"` (`80%`) — chunky rounded mint-teal diagonal candy-stripe slider track + chubby matte cream circular knob
+   - `"倒酒与出杯音效"` (`100%`) — chunky mint-teal slider track + cream circular knob
+   - `"触感震动反馈"` — crisp flat teal toggle pill **`开启`**
+   - `"海岛光影模式"` — flat warm-beige pill **`随关自动`**
+4. **Bottom Actions inside NookPhone**:
+   - Full-width plump upward-arched mint-teal candy-stripe primary CTA: **`继续营业`**
+   - Twin warm-beige pebble pills side-by-side: **`重开本关`** & **`返回大厅`**
+   - Quiet dashed warm-beige pill underneath: **`重看第1关新手引导`**
+
+Save ONLY the final clean 9:16 PNG as `U13_pause_settings_nookphone.png`.

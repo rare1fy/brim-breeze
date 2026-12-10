@@ -1,0 +1,53 @@
+{
+  "schema_version": "5.0.0-nb3-native-reuse",
+  "title_cn": "满杯海风",
+  "title_en": "Brim & Breeze",
+  "decomposition_method": "Art Center API -> Nano Banana 3 Native Layer Decomposition (full-canvas registered RGBA layers; 100% 3D scene backgrounds excluded; cross-screen shared UI deduplicated to single canonical donor screen)",
+  "env_var": "ART_CENTER_API_KEY",
+  "background_policy": "ALL scene backgrounds (U01 sea/sand, U02 low-angle beach beer & crab, U03A-U06 beach bar counter, U07-U15 ocean/sunset/starry backdrops) are rendered in LIVE 3D. Discard background layer from every NB3 native split.",
+  "safe_area_norm": {
+    "notch_band_y": [0.0, 0.055],
+    "wechat_capsule_rect": [0.68, 0.055, 0.30, 0.06],
+    "home_indicator_band_y": [0.97, 1.0]
+  },
+  "shared_reuse_pool": [
+    { "id": "logo_brim_breeze_driftwood", "donor": "U01", "reused_in": ["U01", "U02"], "note": "品牌漂流木主标，开屏与主界面复用" },
+    { "id": "cta_primary_teal_arched", "donor": "U02", "reused_in": ["U02", "U07", "U09", "U10", "U11", "U13", "U14", "U15"], "slice": "9-slice", "note": "全游青绿斜纹主按钮（8屏复用）" },
+    { "id": "pill_secondary_cream", "donor": "U02", "reused_in": ["U02", "U03A", "U07", "U13", "U14"], "slice": "9-slice", "note": "暖沙次按钮/轻量胶囊（5屏复用）" },
+    { "id": "wing_circle_base", "donor": "U02", "reused_in": ["U02"], "instances": 4, "note": "IAA 左右两翼圆形底座（同屏复用4次）" },
+    { "id": "badge_coral_dot", "donor": "U02", "reused_in": ["U02", "U04", "U05", "U06", "U09"], "note": "珊瑚红计数/红点/连胜角标（5屏复用）" },
+    { "id": "icon_trophy_shell", "donor": "U02", "reused_in": ["U02", "U10", "U14"], "note": "贝壳金奖杯（主界面/排行榜/通关喜报复用）" },
+    { "id": "icon_vinyl_disc", "donor": "U02", "reused_in": ["U02", "U09", "U11"], "note": "黑胶唱片图标（主界面/每日里程碑/点唱机复用）" },
+    { "id": "icon_supply_bag", "donor": "U02", "reused_in": ["U02", "U07"], "note": "星袋/补给袋图标（主界面与百关星数复用）" },
+    { "id": "awning_top_strip", "donor": "U04", "reused_in": ["U03A", "U04", "U05", "U06"], "slice": "tile-x", "note": "顶部加深条纹雨棚（4个局内屏横向平铺复用）" },
+    { "id": "btn_pause_pebble", "donor": "U04", "reused_in": ["U03A", "U04", "U05", "U06"], "note": "左上暂停按钮（4个局内屏复用）" },
+    { "id": "badge_level_plaque", "donor": "U04", "reused_in": ["U03A", "U04", "U05", "U06"], "slice": "3-slice", "note": "左上静态关数牌（4个局内屏复用，动态写关数）" },
+    { "id": "tool_pebble_4x_and_icons", "donor": "U04", "reused_in": ["U03A", "U04", "U05", "U06", "U15"], "note": "底部4枚海浪道具底座 + 撤回/锤子/换一批/魔棒图标（全局部与挽救弹窗复用）" },
+    { "id": "panel_cloud_wave_cream", "donor": "U07", "reused_in": ["U07", "U08", "U09", "U10", "U11"], "slice": "9-slice", "note": "动森波浪云朵手账大卡（5大外围系统共用同一底板！）" },
+    { "id": "btn_close_x", "donor": "U07", "reused_in": ["U07", "U08", "U09", "U10", "U11", "U13"], "note": "奶油关闭按钮×（6屏复用）" },
+    { "id": "tab_cloud_active_and_idle", "donor": "U07", "reused_in": ["U07", "U08", "U10"], "slice": "9-slice", "note": "融云标签激活/未选态（百关/图鉴/排行榜复用）" },
+    { "id": "card_wave_4colors_and_active", "donor": "U07", "reused_in": ["U04", "U05", "U07", "U08", "U10"], "slice": "9-slice", "note": "薄荷/明黄/蜜桃/海蓝波浪卡底 + 明黄斜纹高亮底（100关/图鉴/目标卡/吸底卡复用）" },
+    { "id": "icons_star_crown_check_leaf", "donor": "U07", "reused_in": ["U02", "U04", "U07", "U09", "U10", "U11", "U14"], "note": "实心星/空心星/皇冠/绿勾/动森叶章全局微件复用" },
+    { "id": "sku_portraits_6x", "donor": "U08", "reused_in": ["U04", "U05", "U08", "U09"], "note": "特调与点心立绘（图鉴/点单目标/每日特调复用）" },
+    { "id": "toggle_switch_kit", "donor": "U11", "reused_in": ["U11", "U13"], "note": "开关控件（点唱机与设置复用）" },
+    { "id": "slider_candy_kit", "donor": "U13", "reused_in": ["U01", "U09", "U13"], "slice": "3-slice", "note": "斜纹进度/音量条三件套（开屏/打卡/设置复用）" },
+    { "id": "panel_cloud_speech", "donor": "U15", "reused_in": ["U03A", "U06", "U15"], "slice": "9-slice", "note": "动森云朵气泡框（引导/道具提示/满盘挽救复用）" }
+  ],
+  "nb3_native_split_jobs": [
+    { "screen": "U01", "file": "screens/U01_splash_loading.png", "discard": ["3D_sea_beach_bg"], "extract_unique": ["logo_brim_breeze_driftwood", "loading_panel_cream", "icon_crab_slider"], "reuse_from_others": ["slider_candy_kit(U13)"] },
+    { "screen": "U02", "file": "screens/U02_main_lobby_beach_beer.png", "discard": ["3D_beach_beer_crab_bg", "logo(reuse U01)"], "extract_unique": ["top_player_star_bar", "icon_gear_settings", "wing_circle_base", "icon_trophy_shell", "icon_book_leaf", "icon_supply_bag", "icon_vinyl_disc", "cta_primary_teal_arched", "badge_coral_dot", "pill_secondary_cream"], "reuse_from_others": ["logo_brim_breeze_driftwood(U01)"] },
+    { "screen": "U03A", "file": "screens/U03A_ftue_lv1_tutorial.png", "discard": ["3D_bar_counter_bg", "top_and_bottom_hud(reuse U04)"], "extract_unique": ["slot_glow_frame", "drag_dashed_arc", "icon_hand_glove"], "reuse_from_others": ["awning/pause/level/tools(U04)", "panel_cloud_speech(U15)", "pill_secondary_cream(U02)"] },
+    { "screen": "U04", "file": "screens/U04_gameplay_mode_A.png", "discard": ["3D_bar_counter_bg"], "extract_unique": ["awning_top_strip", "btn_pause_pebble", "badge_level_plaque", "icon_cooler_prop", "tool_pebble_mint", "tool_pebble_peach", "tool_pebble_yellow", "tool_pebble_sky", "icon_tool_undo", "icon_tool_hammer", "icon_tool_reroll", "icon_tool_wand"], "reuse_from_others": ["card_wave_mint/sky(U07)", "badge_coral_dot(U02)"] },
+    { "screen": "U05", "file": "screens/U05_gameplay_mode_B.png", "discard": ["3D_bar_counter_bg", "top_and_bottom_hud(reuse U04)"], "extract_unique": ["order_bridge_blue_pill", "order_progress_dots"], "reuse_from_others": ["awning/pause/level/tools(U04)", "card_wave_peach/yellow(U07)", "sku_portraits(U08)"] },
+    { "screen": "U06", "file": "screens/U06_gameplay_tool_combo.png", "discard": ["3D_sunset_bar_bg", "top_and_bottom_hud(reuse U04)", "combo_sticker(direct VFX)"], "extract_unique": ["board_target_dashed_ring", "tool_active_coral_ring"], "reuse_from_others": ["awning/pause/level/tools(U04)", "panel_cloud_speech(U15)", "vfx_sticker_combo2(VFX)"] },
+    { "screen": "U07", "file": "screens/U07_level_map_100.png", "discard": ["3D_beach_bar_bg"], "extract_unique": ["panel_cloud_wave_cream", "btn_close_x", "tab_cloud_active_teal", "tab_cloud_idle_cream", "pill_olive_badge", "card_wave_mint", "card_wave_yellow", "card_wave_peach", "card_wave_sky", "card_current_yellow_stripe", "icon_star_filled", "icon_star_empty", "icon_crown_gold", "icon_check_green", "icon_leaf_mint"], "reuse_from_others": ["cta_primary_teal_arched(U02)", "pill_secondary_cream(U02)", "icon_supply_bag(U02)"] },
+    { "screen": "U08", "file": "screens/U08_bar_collection_book.png", "discard": ["3D_beach_bar_bg", "panel/close/tabs/cards(reuse U07)"], "extract_unique": ["sku_rose_martini", "sku_blue_mojito", "sku_berry_cake", "sku_caramel_pudding", "sku_peach_bellini", "sku_matcha_mousse", "icon_silhouette_locked", "tasting_note_mint_strip"], "reuse_from_others": ["panel_cloud_wave_cream/btn_close_x/tabs/card_waves(U07)"] },
+    { "screen": "U09", "file": "screens/U09_daily_special_calendar.png", "discard": ["3D_sunset_beach_bg", "panel/close/cta(reuse U07/U02)"], "extract_unique": ["daily_featured_banner_bg", "icon_gift_7d", "icon_umbrella_30d", "calendar_day_stamped", "calendar_day_today"], "reuse_from_others": ["panel_cloud_wave_cream/btn_close_x/crown/leaf(U07)", "icon_vinyl_disc/cta_primary_teal_arched(U02)", "slider_candy_kit(U13)"] },
+    { "screen": "U10", "file": "screens/U10_high_score_leaderboard.png", "discard": ["3D_beach_bg", "panel/close/tabs/cta/trophy/crown(reuse U07/U02)"], "extract_unique": ["podium_gold_1", "podium_silver_2", "podium_bronze_3", "avatar_fox", "avatar_cat", "avatar_dog", "avatar_bunny", "avatar_bear"], "reuse_from_others": ["panel_cloud_wave_cream/btn_close_x/tabs/card_current_yellow_stripe/crown(U07)", "icon_trophy_shell/cta_primary_teal_arched(U02)"] },
+    { "screen": "U11", "file": "screens/U11_ambience_vinyl_jukebox.png", "discard": ["3D_sunset_bar_bg", "panel/close/cta/check/vinyl(reuse U07/U02)"], "extract_unique": ["weather_thumb_sunny", "weather_thumb_sunset", "weather_thumb_starry", "weather_thumb_rain", "vinyl_player_mint_strip", "toggle_on_teal", "toggle_off_beige"], "reuse_from_others": ["panel_cloud_wave_cream/btn_close_x/check(U07)", "icon_vinyl_disc/cta_primary_teal_arched(U02)"] },
+    { "screen": "U13", "file": "screens/U13_pause_settings_nookphone.png", "discard": ["3D_gameplay_blur_bg", "close/toggle/cta/pills(reuse U07/U11/U02)"], "extract_unique": ["panel_nookphone_pebble", "slider_track_cream", "slider_fill_teal_stripe", "slider_knob_cream"], "reuse_from_others": ["btn_close_x(U07)", "toggle_on_teal(U11)", "cta_primary_teal_arched/pill_secondary_cream(U02)"] },
+    { "screen": "U14", "file": "screens/U14_victory_rank_stamp.png", "discard": ["3D_sunset_bar_bg", "stars/trophy/cta/pill(reuse U07/U02)"], "extract_unique": ["panel_nook_miles_card", "ribbon_blue_swallowtail", "stamp_well_sea", "stamp_well_sunset", "stamp_well_hills", "rank_up_mint_strip"], "reuse_from_others": ["icon_star_filled(U07)", "icon_trophy_shell/cta_primary_teal_arched/pill_secondary_cream(U02)"] },
+    { "screen": "U15", "file": "screens/U15_board_full_rescue.png", "discard": ["3D_starry_bar_bg", "cta_teal/undo/hammer(reuse U02/U04)"], "extract_unique": ["panel_cloud_speech", "badge_amber_tag", "btn_cta_yellow_stripe"], "reuse_from_others": ["cta_primary_teal_arched(U02)", "icon_tool_undo/icon_tool_hammer(U04)"] },
+    { "screen": "VFX", "file": "screens/VFX_stickers_elements_sheet.png", "status": "DONE_DIRECT_LOSSLESS", "note": "纯净米色底，已直接从原图无损去底切出 16 枚透明 PNG/WebP（合计仅 126KB WebP），无需调 API 消耗额度", "extracted_dir": "sliced_assets/vfx/" }
+  ]
+}

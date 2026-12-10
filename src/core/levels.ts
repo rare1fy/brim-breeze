@@ -1,9 +1,9 @@
-// 100-Level Commercial Puzzle Campaign (《微醺甜品室》 / Patisserie Pack).
+// 100-Level Commercial Puzzle Campaign (《满杯海风》 / Brim & Breeze).
 // Strictly follows the classic puzzle sawtooth cadence across 20 themed 5-level chapters:
 //   Pos 1: 简单 (Easy) -> Pos 2: 简单 (Easy) -> Pos 3: 中等 (Medium) -> Pos 4: 困难 (Hard) -> Pos 5: 极难 (Super Hard Boss)
 // Features 24 verified single-component board silhouettes, 5 rotating pacing archetypes (Domino Openers,
-// Order Combos, Ribbon Sweeps, Cloche Expansions, 3-Wave Boss Citadels), and calibrated 1-3 Star par targets.
-// Layout codes: -9 = carved void, 0 = open empty slot, -2/-3/-4 = 1/2/3-layer ribbon gift box, >0 = pack-charge glass cloche lock.
+// Order Combos, Cooler Sweeps, Cloche Expansions, 3-Wave Boss Citadels), and calibrated 1-3 Star par targets.
+// Layout codes: -9 = carved void, 0 = open empty slot, -2/-3/-4 = 1/2/3-layer hemp-rope beach cooler, >0 = pack-charge glass cloche lock.
 
 import type { SkuId } from './skus';
 import { SKU_LIST } from './skus';
@@ -45,33 +45,33 @@ export const CHAPTER_THEMES: readonly string[] = [
 ];
 
 const TIER_SUFFIXES: Record<DifficultyTier, readonly string[]> = {
-  easy: ['双响微风', '悠闲午茶', '甜香小憩', '海盐舒芙蕾', '清爽小调', '日光松饼'],
-  medium: ['礼盒花园', '缎带圆舞', '海湾木桥', '茶歇连击', '香草阶梯', '玻璃扩桌'],
-  hard: ['多层谜盒', '暗香迷廊', '高定甜塔', '回廊巧思', '星光叠影', '风铃试炼'],
-  super_hard: ['甜品大考', '主厨臻选', '黄金满贯', '极难盛宴', '星辰巅峰', '终极茶会'],
+  easy: ['双响微风', '悠闲特调', '海风小憩', '海盐舒芙蕾', '清爽小调', '日光特饮'],
+  medium: ['冰桶派对', '麻绳解扣', '海湾木桥', '吧台连击', '香草阶梯', '玻璃扩桌'],
+  hard: ['多层冰桶', '暗香迷廊', '高定特调', '回廊巧思', '星光叠影', '风铃试炼'],
+  super_hard: ['吧台大考', '主调臻选', '黄金满贯', '极难盛宴', '星辰巅峰', '终极海风'],
 };
 
 const ARCHETYPE_TIPS: Record<LevelArchetype, readonly string[]> = {
-  tutorial: ['将下方托盘拖到相邻空格，同款会自动吸附凑满 6 个打包装箱！'],
+  tutorial: ['将下方托盘拖到相邻空格，同款会自动聚拢凑满 6 份自动出杯！'],
   domino: [
-    '开局双响彩蛋！把第一盘双色托盘放到中心空位，一子引爆双箱连击！',
+    '开局双响彩蛋！把第一盘双色托盘放到中心空位，一子引爆双杯连击！',
     '爽快多米诺开局：先触发中央双响连锁，再顺势收割剩余订单～',
   ],
   order: [
-    '轻松舒缓节奏：多留中央空位作中转，很容易触发一盘双响连锁！',
-    '把接近满 6 个的托盘集中放在相邻格，畅享丝滑满箱手感',
+    '轻松舒缓节奏：多留中央空位作中转，很容易触发一盘双杯连锁！',
+    '把接近满 6 份的托盘集中放在相邻格，畅享丝滑出杯手感',
   ],
   ribbon_sweep: [
-    '礼盒大扫除！贴着粉丝带礼盒四周满 6 打包，一层层拆开解锁大空间',
-    '优先围绕中央礼盒群凑 6 打包，一次满箱可同时震开相邻多座礼盒！',
+    '冰桶大扫除！贴着麻绳冰桶四周满 6 出杯，一层层解绳腾出大空间',
+    '优先围绕中央冰桶群凑 6 出杯，一次满杯可同时震开相邻多座冰桶！',
   ],
   cloche_expand: [
-    '先紧后松扩桌局！尽快完成前几次打包揭开玻璃罩，桌面豁然开朗',
+    '先紧后松扩桌局！尽快完成前几次出杯揭开玻璃罩，吧台豁然开朗',
     '玻璃罩数字归零自动扩桌，前期先把同款集中摆放避免占满空间',
   ],
   boss: [
-    '每 5 关极难 Boss！先破薄盒、开玻璃罩腾空间，善用撤回与三件道具！',
-    '主厨终极大考：开局稳住 2 个以上中转空位，配合魔法棒与连消冲刺！',
+    '每 5 关极难 Boss！先解冰桶、开玻璃罩腾空间，善用撤回与三件道具！',
+    '吧台终极大考：开局稳住 2 个以上中转空位，配合清整列与连消冲刺！',
   ],
 };
 

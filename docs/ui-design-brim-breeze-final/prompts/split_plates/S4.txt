@@ -1,0 +1,29 @@
+Create a crisp 3:4 vertical gameplay HUD sprite sheet arranged in an exact invisible **3 columns × 4 rows** grid (12 cleanly separated gameplay HUD sprites) and save as `S4_gameplay_hud_kit.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 3×4 GRID LAYOUT (ZERO Chinese or English text or numbers anywhere!):
+- **Row 1 (Top Bar Awning & Minimal Row-0 Pebbles)**:
+  - Col 1: Clean seamless horizontal segment of scalloped beach-bar awning fabric showing 4 alternating vertical terracotta-coral (`#E28368`) and warm cream (`#FAF3E2`) stripes ending in soft rounded scallops at bottom (flat front view, cleanly bounded).
+  - Col 2: Chubby hand-squished matte cream pebble (`#FAF5E4`) containing two bold rounded vertical sepia pause bars (`⏸`, matching `U04`/`U05`).
+  - Col 3: Blank chubby hand-squished horizontal matte cream level plaque (`#FAF5E4`) with a cute flat mint-green leaf poking slightly out of its top-right corner (blank interior, matching `第 5 关` plaque in `U04` with text removed!).
+- **Row 2 (3 Pear/Tumbler Wave Tool Pebbles — Blank, matching bottom dock in `U04`/`U05`)**:
+  - Col 1: Plump pear/tumbler shaped matte cream pebble card (`#FFFDF5`) with a soft pastel mint-green wave band along its bottom (`#AEE2C2`). Completely blank!
+  - Col 2: Matching pear/tumbler matte cream pebble card with a soft pastel coral-peach wave band along its bottom (`#F7C2AE`). Completely blank!
+  - Col 3: Matching pear/tumbler matte cream pebble card with a soft pastel butter-yellow wave band along its bottom (`#F9DE86`). Completely blank!
+- **Row 3 (4th Tool Pebble + Undo & Hammer Icons)**:
+  - Col 1: Matching pear/tumbler matte cream pebble card with a soft pastel sky-blue wave band along its bottom (`#A4D4F4`). Completely blank!
+  - Col 2: Crisp stylized curved U-turn undo arrow icon in warm matte olive-brown (`#8C7051` / `#A88B68`, matching `撤回` icon in `U04`).
+  - Col 3: Crisp stylized chunky ACNH wooden beach mallet / hammer icon (warm honey-wood handle + soft rounded terracotta-tan mallet head, matching `碎盘锤` icon in `U04`/`U06`).
+- **Row 4 (Reroll, Star Wand & FTUE Pointing Glove Icons)**:
+  - Col 1: Crisp stylized dual circular turquoise-mint refresh arrows icon (`#38BFA8`, matching `换一批` icon in `U04`).
+  - Col 2: Crisp stylized golden ACNH star wand icon (warm wooden stick topped with plump butter-yellow star and 3 tiny motion ticks, matching `清整列` icon in `U04`).
+  - Col 3: Friendly stylized crisp white cartoon pointing hand/glove icon with soft warm cream shading and clean sepia detail lines (matching the tutorial drag hand in `U03A`).
+
+Save ONLY `S4_gameplay_hud_kit.png`.

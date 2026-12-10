@@ -1,0 +1,18 @@
+Create a crisp 4:3 horizontal UI hero sprite sheet arranged in an exact invisible **2 columns × 2 rows** grid (4 cleanly separated hero UI graphics) and save as `S7_logo_and_podiums.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+EXCEPTION FOR CELL (1,1) ONLY: Cell (1,1) IS the brand game logo emblem, so it MUST render the exact crisp Chinese & English brand title **`满杯海风`** and **`Brim & Breeze`**! Cells (2,1), (1,2), and (2,2) MUST remain 100% BLANK with ZERO text or numbers!
+
+EXACT 2×2 GRID LAYOUT:
+- **Top-Left (Col 1, Row 1)**: The exact hero hand-carved driftwood & tropical badge logo from `U01`/`U02`: arched warm carved driftwood plaque reading bold golden-cream rounded Chinese **`满杯海风`** with crisp sepia shadow, turquoise sea-foam ribbon below reading **`Brim & Breeze`**, tiny coral starfish/shell & palm-leaf accents tucked neatly onto the wood ends (compact self-contained emblem!).
+- **Top-Right (Col 2, Row 1)**: Blank tall #1 leaderboard podium plinth in butter-yellow two-tone diagonal candy stripes (`#FCE48C` / `#F8D568`) with soft rounded top edge (matching center podium in `U10`, 100% blank!).
+- **Bottom-Left (Col 1, Row 2)**: Blank medium #2 leaderboard podium plinth in soft periwinkle-lavender pastel wave (`#C9D4F8` / `#B4C4F4`) with soft rounded top edge (matching left podium in `U10`, 100% blank!).
+- **Bottom-Right (Col 2, Row 2)**: Blank compact #3 leaderboard podium plinth in warm peach-apricot pastel wave (`#FBD4BE` / `#F6BEA0`) with soft rounded top edge (matching right podium in `U10`, 100% blank!).
+
+Save ONLY `S7_logo_and_podiums.png`.

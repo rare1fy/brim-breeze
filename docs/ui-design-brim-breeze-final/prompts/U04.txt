@@ -1,0 +1,32 @@
+Generate a full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT for **U04 核心局内模式 A+（海滩吧台出杯 + 开冰箱 · 极简顶栏终版）** and save it as `U04_gameplay_mode_A.png`.
+
+GLOBAL ART DIRECTION & SHIPPING STANDARDS (GAME: 《满杯海风》 / Brim & Breeze):
+1. Pure full-bleed 9:16 vertical mobile IN-GAME SCREENSHOT (calm, joyful first-party Nintendo-quality capture; NOT a promo poster, NO phone bezel/frame, NO fake iOS status bar text, NO fake WeChat capsule drawn on screen, NO sparkles/fireworks/lens flare, NO pink ribbon bows in UI, NO dark brown outline borders, NO glossy plastic bevels).
+2. Authentic Nintendo *Animal Crossing: New Horizons* organic flat-matte UI grammar — study the attached real Nintendo references and feel FREE to craft lively, charming, hand-squished organic shapes (bowed banana-clouds, playful ±2°–4° micro-tilts, break-out icons, fused marshmallow cloud tabs, soft pastel wave/hill horizons inside cards, gentle two-tone diagonal candy stripes on active elements). NEVER stiff generic web CSS boxes!
+3. Palette: gender-neutral coastal matte cream (`#FAF5E4` / `#FFFDF5`), fresh sea-mint teal (`#34BFB0`), warm sand-olive (`#B3A43F`), sunlit butter-yellow (`#F6C93B`), coastal periwinkle blue (`#4E74DC`), palm-leaf green (`#68BF5B`), warm sepia-brown rounded ink (`#654C39`), coral-red (`#EE6A59`) ONLY for tiny badges/active rings.
+4. MOBILE NOTCH + WECHAT MINI-GAME SAFE AREA (100% STRICT):
+   - Top `y = 0%–5.4%` (Dynamic Island / Notch band): 100% FREE OF INTERACTIVE UI!
+   - Top-right `x = 68%–98%, y = 0%–11.5%` (WeChat Mini-Game Capsule zone): 100% EMPTY OF ALL GAME BUTTONS / ICONS!
+   - Bottom `y = 97%–100%`: clean breathing margin for Home Indicator.
+5. LAYER-DECOMPOSITION READY: every UI container, card, badge, and icon has clean opaque flat-matte silhouettes and clear separation for subsequent Art Center API layer splitting.
+6. ALL Simplified Chinese text must be 100% accurate, sharp, clean, rounded, zero garbled glyphs. NEVER mention any real-world island place names or GM/debug buttons like "调参".
+
+STRICT SHIPPING GAMEPLAY BAR-COUNTER HUD RULES:
+- Keep the sunlit/sunset/starry 3D coastal beach-bar wooden board & 3 lower serving trays from the attached game screenshot, replacing 100% of its old brown-outlined 2D UI.
+- Pull a DEEP, GENEROUS terracotta-coral & warm-cream scalloped striped beach-bar awning down from the top edge (`y = 0%–12%`) so its upper half gracefully absorbs the Dynamic Island and its lower right stays wide-open empty awning for the WeChat Mini-Game capsule!
+- **TOP-LEFT ROW 0 (`y = 5.8%–10.6%, x = 3%–44%`) — STRICTLY ONLY TWO CLEAN ELEMENTS (ZERO EXTRA BUTTONS, ZERO DROPDOWN ARROW!)**:
+  1. One chubby tilted matte cream Pause pebble (`⏸`)
+  2. One chubby tilted matte cream static Level plaque (`第 5 关` or `第 1 关` / `第 3 关`) with a tiny break-out mint leaf — **NO dropdown triangle `▾`, NO weather button, NO vinyl button, NO gear button up here!**
+- **BOTTOM DOCK**: 4 organic pear/tumbler matte cream tool pebbles with soft pastel rolling-wave bottoms (`撤回`, `碎盘锤`, `换一批`, `清整列`) resting cleanly above the bottom Home-Indicator safe margin. ZERO `"调参"` button anywhere!
+
+
+SCREEN DETAILS:
+- Real sunlit 3D 4×3 beach-bar counter from `after_3_L5_sunny.png` — **IMPORTANT THEME UPGRADE**: restyle the 3 center wrapped boxes on the board into **charming turquoise-and-wood coastal beach ice-cooler chests tied with natural hemp rope** (matching a breezy tropical beach bar, ZERO pink delivery gift boxes!).
+- Deepened generous coral-and-cream scalloped beach-bar awning (`y = 0%–12%`).
+- **Top-Left Row 0 (`y = 5.8%–10.6%`) — STRICTLY ONLY `⏸` pause pebble + static `第 5 关` pebble (NO dropdown arrow, NO weather/vinyl/gear buttons up here!)**. Top-right `68%–98%` 100% open empty awning for WeChat capsule!
+- **Row 1 Twin Organic Goal Cards (`y = 12.8%–22.5%`, hanging cleanly beneath the scalloped awning valance, well above the 3D vinyl player)**:
+  1. Left card (`-2°` tilt, matte cream `#FAF5E4` with soft turquoise ocean-wave bottom): cheerful flat chilled tropical cocktail glass with tiny umbrella & lime breaking over upper-left edge, `"吧台出杯"` + bold `"8 / 14"`, chunky mint-teal diagonal candy-stripe progress bar with 3 tiny golden star milestones!
+  2. Right card (`+3°` tilt, matte cream `#FAF5E4` with soft warm sand-gold wave bottom): cute flat turquoise-and-wood hemp-tied beach ice-cooler chest breaking over top edge, `"开冰箱"` + bold `"1 / 3"`, 3 crisp circular stamp dots (`● ○ ○`: first mint-teal with white checkmark, two soft beige).
+- **CLEAN BREATHING LOWER AREA (NO permanent bottom speech bubble! NO `"调参"` button!)**: Leave the warm sunlit wooden deck space between the 3 serving hand trays and the bottom 4 pear-shaped wave-bottomed tool pebbles (`撤回`, `碎盘锤 2`, `换一批 2`, `清整列 1`) completely clean and airy!
+
+Save ONLY the final clean 9:16 PNG as `U04_gameplay_mode_A.png`.

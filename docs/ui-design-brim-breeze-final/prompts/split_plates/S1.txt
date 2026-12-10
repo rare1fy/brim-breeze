@@ -1,0 +1,29 @@
+Create a crisp 3:4 vertical UI sprite sheet (`1200x1600` aspect) arranged in an exact invisible **3 columns × 4 rows** grid (12 cleanly separated atomic sprites) and save as `S1_common_buttons_tabs.png`.
+
+STRICT CHROMA-KEY UI SPRITE SHEET PRODUCTION RULES (FOR AUTOMATED ENGINE SLICING):
+1. Background MUST be 100% FLAT UNIFORM SOLID PURE MAGENTA `#FF00FF` (RGB 255, 0, 255) across the ENTIRE canvas! ZERO gradients, ZERO grid lines, ZERO dividing borders, ZERO drop shadows cast onto the magenta background, ZERO glow halos, ZERO ambient occlusion onto the magenta!
+2. Style MUST match the attached approved 《满杯海风》 (Brim & Breeze) Nintendo *Animal Crossing: New Horizons* organic flat-matte UI screens 1:1 (exact same cream `#FAF5E4`, mint-teal `#34BFB0`, sand-olive `#B3A43F`, butter-yellow `#F6C93B`, cobalt-blue `#4E74DC`, coral-red `#EE6A59`, warm sepia `#654C39`, NO dark brown outlines, NO glossy bevels).
+3. **100% BLANK / TEXT-FREE PLATES**: Do NOT render ANY Chinese or English text, numbers, labels, captions, cell numbers, or titles anywhere on the sheet (except the single `×` icon or `⏸` icon where explicitly requested)! Every container/button/card/tab must be pristine blank so the game engine renders live dynamic text at runtime!
+4. **STRICT REGULAR NON-OVERLAPPING GRID ALIGNMENT**: Place each sprite centered cleanly inside its exact invisible equal-sized grid cell with generous pure `#FF00FF` magenta padding on all 4 sides (every sprite occupies ~68%–78% of its grid cell width/height and NEVER crosses cell boundaries or touches neighboring sprites!).
+5. Keep every sprite completely opaque with crisp anti-aliased silhouettes and ZERO magenta color inside any sprite!
+
+
+EXACT 3×4 GRID LAYOUT (row by row, left to right — ZERO text, ZERO cell dividers!):
+- **Row 1 (3 Primary/Secondary Blank Reusable Pill Buttons)**:
+  - Col 1: Upward-arched plump mint-teal diagonal candy-stripe CTA button (`#34BFB0` with lighter `#49D0C1` diagonal stripes, blank, matching `继续营业`/`下一关` button in `U13`/`U09`).
+  - Col 2: Hand-squished warm sand-beige organic pebble button (`#F2E5C6`, blank, matching `返回大厅`/`重开本关` button in `U07`/`U13`).
+  - Col 3: Plump butter-yellow diagonal candy-stripe organic pill button (`#F8CE46` with lighter `#FFDF72` diagonal stripes, blank, matching `敲开空位` in `U15`).
+- **Row 2 (3 Reusable Tab & Counter Pebbles)**:
+  - Col 1: Active mint-teal organic marshmallow cloud tab (`#34BFB0` gentle subtle wave bump silhouette, blank, matching active tab in `U07`/`U08`/`U10`).
+  - Col 2: Idle warm cream organic marshmallow cloud tab (`#FFFBF0` gentle wave bump silhouette with ultra-soft inner cream tint, blank).
+  - Col 3: Chubby olive-gold organic pebble badge (`#B3A43F`, blank, matching `12/300` / `12月` badge in `U07`/`U09`).
+- **Row 3 (Close Button & Toggle Switches)**:
+  - Col 1: Squished matte cream round-pebble close button (`#F7EED8`) with a bold warm sepia rounded `×` mark centered inside (matching `U07`/`U13`).
+  - Col 2: Flat ACNH pill toggle switch in ON state (mint-teal track `#2BC0AF` with round cream knob `#FFFDF5` on right, blank/no text, matching `U11`).
+  - Col 3: Flat ACNH pill toggle switch in OFF state (soft warm sand track `#E6D9BC` with round cream knob `#FFFDF5` on left, blank/no text).
+- **Row 4 (3-Part Reusable Candy-Stripe Slider / Progress Bar Kit)**:
+  - Col 1: Horizontal matte sand-beige capsule track (`#EDE1C7`, wide pill bar, blank, matching slider track in `U13`).
+  - Col 2: Horizontal mint-teal two-tone diagonal candy-stripe capsule fill bar (`#34BFB0` / `#52D4C6`, wide pill bar, blank, matching `U09`/`U13`).
+  - Col 3: Plump matte warm cream circular slider thumb knob (`#FFFDF5` with soft subtle warm edge ring `#E8DCBE`, matching `U13`).
+
+Save ONLY `S1_common_buttons_tabs.png`.
