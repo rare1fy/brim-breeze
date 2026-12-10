@@ -3,6 +3,7 @@ out/
 dist/
 dist-wx/
 .vite/
+art-ref/
 *.log
 .DS_Store
 Thumbs.db
