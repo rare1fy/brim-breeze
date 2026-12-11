@@ -24,6 +24,7 @@ import {
   type UiScreenId,
 } from './present/ui/hud';
 import type { NarratorMood, NarratorTheme } from './present/ui/narratorOverlay';
+import { clearOpticalMiddleCache } from './present/ui/spriteKit';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
 const SAVE_KEY = 'brim_breeze_v1';
@@ -227,6 +228,7 @@ function bootstrap(): void {
       document.fonts.ready,
     ]).then(() => {
       fontReady = true;
+      clearOpticalMiddleCache();
       hud.markDirty();
     });
   }
@@ -528,7 +530,7 @@ function bootstrap(): void {
       hud.intro.skipToDone();
       postfx.setBackdropFocus(0);
     } else {
-      hud.intro.start(effective, initialBoxes, useModeB, curW, curH);
+      hud.startIntro(effective, initialBoxes, useModeB);
     }
 
     syncBackdropStage();
@@ -565,7 +567,7 @@ function bootstrap(): void {
     const useModeB0 =
       !(lv0.id === 1 && !save.tutorialDone) &&
       (lv0.archetype === 'order' || (initialBoxes === 0 && lv0.quotas.length >= 2 && lv0.id > 1));
-    hud.intro.start(lv0, initialBoxes, useModeB0, curW, curH);
+    hud.startIntro(lv0, initialBoxes, useModeB0);
   }
 
   const findDefaultToolTarget = (tool: ToolId): { row: number; col: number } | null => {
@@ -782,8 +784,9 @@ function bootstrap(): void {
     hud.markDirty();
   };
 
-  const setSliderFromX = (which: 'bgm' | 'sfx', x: number, geom: { left: number; width: number }) => {
-    const val = Math.max(0, Math.min(1, (x - geom.left) / Math.max(1, geom.width)));
+  const setSliderFromX = (which: 'bgm' | 'sfx', cssX: number, geom: { left: number; width: number }) => {
+    const uiX = hud.toUiX(cssX);
+    const val = Math.max(0, Math.min(1, (uiX - geom.left) / Math.max(1, geom.width)));
     if (which === 'bgm') {
       audio.setBgmVolume(val);
       boardView.setMusicPlaying(!audio.muted && val > 0.01);
@@ -1233,7 +1236,7 @@ function bootstrap(): void {
       if (pendingOutcome) return;
       // Tap anywhere during opening hold smoothly accelerates right into the fly-to-HUD payoff!
       if (hud.intro.isBlockingBoardInput()) {
-        hud.intro.accelerateToFly((it) => hud.resolveIntroGoalTarget(it), curW, curH);
+        hud.accelerateIntroToFly();
         hud.markDirty();
         return;
       }
@@ -1732,11 +1735,11 @@ function bootstrap(): void {
             hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
             curH * (curH < 720 ? 0.165 : 0.175),
           );
-          hud.vfx.spawnPinnedComboDemo(curW * 0.50, vistaY, curW);
+          hud.spawnPinnedComboDemo(curW * 0.50, vistaY);
           // Also showcase a sleek Plan A fly-to-goal +100 arc zipping cleanly up toward the left goal card!
           const c00 = boardView.getCellScreenPos(0, 0) ?? [curW * 0.25, curH * 0.36];
           const gPt = hud.getGoalChipScreenPos('peach_bellini') ?? [curW * 0.28, 76];
-          hud.vfx.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1], curW);
+          hud.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1]);
           break;
         }
         case 'U07':
@@ -1831,7 +1834,7 @@ function bootstrap(): void {
       openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)), undefined, false, false);
       goalDisplayOverride = goalMode;
       applyWeatherMood('sunny', true);
-      hud.intro.jumpForQa(stage, (it) => hud.resolveIntroGoalTarget(it), curW, curH);
+      hud.jumpIntroForQa(stage);
       hud.markDirty();
       return { level: engine.getLevel().id, tier: hud.intro.tier, phase: hud.intro.phase, blur: hud.intro.getBackdropState().blur01 };
     },

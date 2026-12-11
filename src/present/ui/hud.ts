@@ -128,8 +128,12 @@ export class SalonHud {
   private lastStarTrackGeom: { x: number; y: number; w: number } | null = null;
   private width = 412;
   private height = 732;
+  private uiScale = 1;
+  private uiW = 412;
+  private uiH = 732;
   private dpr = 1;
   private safe: SafeArea = { top: 0, bottom: 0, left: 0, right: 0 };
+  private uiSafe: SafeArea = { top: 0, bottom: 0, left: 0, right: 0 };
   private hits: HitRegion[] = [];
   private dirty = true;
   private lastBreezeTick = 0;
@@ -181,6 +185,23 @@ export class SalonHud {
     return this.kit.isReady();
   }
 
+  toUiX(cssX: number): number {
+    return cssX / this.uiScale;
+  }
+
+  toUiY(cssY: number): number {
+    return cssY / this.uiScale;
+  }
+
+  private toUiPt(pt: [number, number]): [number, number] {
+    return [pt[0] / this.uiScale, pt[1] / this.uiScale];
+  }
+
+  private toUiRect(rc: [number, number, number, number]): [number, number, number, number] {
+    const inv = 1 / this.uiScale;
+    return [rc[0] * inv, rc[1] * inv, rc[2] * inv, rc[3] * inv];
+  }
+
   spawnVfx(
     kind: VfxEventKind,
     x: number,
@@ -189,7 +210,40 @@ export class SalonHud {
     targetPt?: [number, number] | null,
     opts?: SpawnVfxOptions,
   ): void {
-    this.vfx.spawn(kind, x, y, this.width, scoreText, targetPt, opts);
+    const uiTarget = targetPt ? this.toUiPt(targetPt) : targetPt;
+    this.vfx.spawn(kind, x / this.uiScale, y / this.uiScale, this.uiW, scoreText, uiTarget, opts);
+    this.dirty = true;
+  }
+
+  spawnPinnedComboDemo(cssX: number, cssY: number): void {
+    this.vfx.spawnPinnedComboDemo(cssX / this.uiScale, cssY / this.uiScale, this.uiW);
+    this.dirty = true;
+  }
+
+  spawnPinnedFlyArcDemo(fromCssX: number, fromCssY: number, toCssX: number, toCssY: number): void {
+    this.vfx.spawnPinnedFlyArcDemo(
+      fromCssX / this.uiScale,
+      fromCssY / this.uiScale,
+      toCssX / this.uiScale,
+      toCssY / this.uiScale,
+      this.uiW,
+    );
+    this.dirty = true;
+  }
+
+  startIntro(level: LevelDef, initialBoxes: number, useModeB: boolean): void {
+    this.intro.start(level, initialBoxes, useModeB, this.uiW, this.uiH);
+    this.dirty = true;
+  }
+
+  accelerateIntroToFly(): boolean {
+    const ok = this.intro.accelerateToFly((it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH);
+    if (ok) this.dirty = true;
+    return ok;
+  }
+
+  jumpIntroForQa(stage: 'showcase' | 'fly'): void {
+    this.intro.jumpForQa(stage, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH);
     this.dirty = true;
   }
 
@@ -203,10 +257,10 @@ export class SalonHud {
     }
   }
 
-  /** Resolves the exact live top-HUD destination coordinate for an opening goal comet token! */
+  /** Resolves the exact live top-HUD destination coordinate (in UI logical space) for an opening goal comet token! */
   resolveIntroGoalTarget(item: IntroGoalItem): [number, number] {
     if (item.kind === 'cooler') {
-      return this.coolerGoalCenter ?? [this.width * 0.80, Math.max(36, this.safe.top + 30)];
+      return this.coolerGoalCenter ?? [this.uiW * 0.80, Math.max(36, this.uiSafe.top + 30)];
     }
     if (item.kind === 'sku' && item.sku) {
       return this.goalChipCenters[item.sku] ?? this.primaryGoalCenter;
@@ -228,7 +282,7 @@ export class SalonHud {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
 
     if (st.screen === 'gameplay') {
-      if (this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.width, this.height)) {
+      if (this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH)) {
         this.dirty = true;
       }
       if (this.narrator.update(cdt)) {
@@ -333,8 +387,19 @@ export class SalonHud {
   resize(w: number, h: number, dpr: number, safe: SafeArea): void {
     this.width = w;
     this.height = h;
+    // Unified Canvas-Scaler: phones 350..425 CSS px stay 1:1, while larger 9:16 portrait viewports
+    // (540x960, 720x1280, 1080x1920) & narrow viewports (<350) scale cleanly as ONE rigid UI group!
+    this.uiScale = w > 425 ? w / 390 : w < 350 ? w / 360 : 1.0;
+    this.uiW = w / this.uiScale;
+    this.uiH = h / this.uiScale;
     this.dpr = Math.min(2, Math.max(1, dpr));
     this.safe = safe;
+    this.uiSafe = {
+      top: safe.top / this.uiScale,
+      bottom: safe.bottom / this.uiScale,
+      left: safe.left / this.uiScale,
+      right: safe.right / this.uiScale,
+    };
     const cw = Math.max(2, Math.round(w * this.dpr));
     const ch = Math.max(2, Math.round(h * this.dpr));
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
@@ -350,7 +415,9 @@ export class SalonHud {
     this.dirty = true;
   }
 
-  hitTest(x: number, y: number): HitRegion | null {
+  hitTest(cssX: number, cssY: number): HitRegion | null {
+    const x = cssX / this.uiScale;
+    const y = cssY / this.uiScale;
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const r = this.hits[i];
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r;
@@ -359,19 +426,29 @@ export class SalonHud {
   }
 
   getHits(): readonly HitRegion[] {
-    return this.hits;
+    if (this.uiScale === 1) return this.hits;
+    const s = this.uiScale;
+    return this.hits.map((r) => ({
+      ...r,
+      x: r.x * s,
+      y: r.y * s,
+      w: r.w * s,
+      h: r.h * s,
+    }));
   }
 
   getGoalChipScreenPos(sku: SkuId): [number, number] | null {
-    return this.goalChipCenters[sku] ?? this.primaryGoalCenter;
+    const pt = this.goalChipCenters[sku] ?? this.primaryGoalCenter;
+    return [pt[0] * this.uiScale, pt[1] * this.uiScale];
   }
 
   getCoolerGoalScreenPos(): [number, number] | null {
-    return this.coolerGoalCenter ?? this.primaryGoalCenter;
+    const pt = this.coolerGoalCenter ?? this.primaryGoalCenter;
+    return [pt[0] * this.uiScale, pt[1] * this.uiScale];
   }
 
   getGoalHudBottomY(): number {
-    return this.goalHudBottomY;
+    return this.goalHudBottomY * this.uiScale;
   }
 
   renderIfNeeded(state: HudRenderState): void {
@@ -411,15 +488,15 @@ export class SalonHud {
 
   private draw(st: HudRenderState): void {
     const ctx = this.ctx;
-    const W = this.width;
-    const H = this.height;
+    const W = this.uiW;
+    const H = this.uiH;
     this.hits = [];
     this.goalChipCenters = {};
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.setTransform(this.dpr * this.uiScale, 0, 0, this.dpr * this.uiScale, 0, 0);
 
     // 1. Standalone full-screen meta views over live 3D Beach Lobby/Splash scene
     if (
@@ -431,7 +508,7 @@ export class SalonHud {
       st.screen === 'leaderboard' ||
       st.screen === 'jukebox'
     ) {
-      drawMetaScreen(ctx, W, H, this.safe, this.kit, this.toMetaState(st), this.hits);
+      drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, this.toMetaState(st), this.hits);
       ctx.restore();
       return;
     }
@@ -448,7 +525,14 @@ export class SalonHud {
       ctx.save();
       ctx.strokeStyle = `rgba(242, 108, 92, ${p * (0.28 + 0.36 * wave)})`;
       ctx.lineWidth = 7;
-      roundRectPath(ctx, 8, Math.max(8, this.safe.top + 6), W - 16, H - Math.max(16, this.safe.top + this.safe.bottom + 12), 26);
+      roundRectPath(
+        ctx,
+        8,
+        Math.max(8, this.uiSafe.top + 6),
+        W - 16,
+        H - Math.max(16, this.uiSafe.top + this.uiSafe.bottom + 12),
+        26,
+      );
       ctx.stroke();
       ctx.restore();
     }
@@ -465,7 +549,7 @@ export class SalonHud {
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
     if (isModalOverGameplay) {
-      drawMetaScreen(ctx, W, H, this.safe, this.kit, this.toMetaState(st), this.hits);
+      drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, this.toMetaState(st), this.hits);
     }
 
     // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out (ZERO hard pop!)
@@ -478,12 +562,12 @@ export class SalonHud {
       const tw = Math.min(W * 0.80, 290);
       const th = 40;
       const tx = (W - tw) * 0.5;
-      const ty = Math.max(this.safe.top + 88, H * 0.24) + liftY;
+      const ty = Math.max(this.uiSafe.top + 88, H * 0.24) + liftY;
       ctx.translate(W * 0.5, ty + th * 0.5);
       ctx.scale(sc, sc);
       ctx.translate(-W * 0.5, -(ty + th * 0.5));
       this.kit.drawNineSlice(ctx, 'strip_tasting_mint', tx, ty, tw, th, 0.14, 0.24);
-      drawRoundedText(ctx, st.bannerToast.text, W * 0.5, ty + th * 0.51, {
+      drawRoundedText(ctx, st.bannerToast.text, W * 0.5, ty + th * 0.488, {
         weight: 800,
         size: 13.5,
         color: '#4f3828',
@@ -560,7 +644,7 @@ export class SalonHud {
     );
 
     // ── 1-3. Open-Sky Floating Island Top HUD (100% Bespoke Hand-Painted NB3 Sprites, Locked Native Aspect Ratios) ──
-    const rowY = Math.max(8, this.safe.top + 6);
+    const rowY = Math.max(8, this.uiSafe.top + 6);
     const maxBarW = Math.min(W - padX * 2, 412);
     const barLeft = (W - maxBarW) * 0.5;
     const lvText = st.level.id === 999 ? '每日特调' : `第${st.level.id}关`;
@@ -583,7 +667,7 @@ export class SalonHud {
     // ── 4. Active Tool Board Targeting Ring (U06, smoothly faded!) ──
     const toolRect = st.toolTargetRect ?? this.lastToolTargetRect;
     if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && toolRect) {
-      const [rx, ry, rw, rh] = toolRect;
+      const [rx, ry, rw, rh] = this.toUiRect(toolRect);
       const pad = 10 + Math.sin(st.clock * 7.0) * 2.5;
       this.kit.draw(
         ctx,
@@ -599,13 +683,13 @@ export class SalonHud {
     // ── 5. Subtle Idle Hint Arc (smoothly faded in/out!) ──
     const idleH = st.idleHint ?? this.lastIdleHint;
     if (!hideInteractiveChrome && idleH && this.idleHintAlpha > 0.01) {
-      this.drawDragArcGuide(ctx, idleH.fromPt, idleH.toPt, st.clock, 0.72 * this.idleHintAlpha);
+      this.drawDragArcGuide(ctx, this.toUiPt(idleH.fromPt), this.toUiPt(idleH.toPt), st.clock, 0.72 * this.idleHintAlpha);
     }
 
     // ── 6. Subtle Low-Space Pulse Ring on last empty cell (smoothly faded!) ──
     const lowPt = st.lowSpaceCellPt ?? this.lastLowSpacePt;
     if (!hideInteractiveChrome && lowPt && this.lowSpaceAlpha > 0.01) {
-      const [lx, ly] = lowPt;
+      const [lx, ly] = this.toUiPt(lowPt);
       const pulse = 0.5 + 0.5 * Math.sin(st.clock * 5.2);
       ctx.save();
       ctx.strokeStyle = `rgba(242, 118, 98, ${(0.35 + pulse * 0.45) * this.lowSpaceAlpha})`;
@@ -627,7 +711,7 @@ export class SalonHud {
     const btnH = Math.min(isShort ? 64 : 74, btnW * (254 / 334));
     const drawBtnW = btnH * (334 / 254);
     const dockSoften = this.intro.getBackdropState().dockSoften01;
-    const dockY = H - this.safe.bottom - btnH - Math.max(8, H * 0.012) + dockSoften * 10;
+    const dockY = H - this.uiSafe.bottom - btnH - Math.max(8, H * 0.012) + dockSoften * 10;
 
     // U06 Active Tool Hint Cloud cleanly positioned above the 4 bottom pebbles with smooth slide/fade!
     const shownTool = st.activeTool ?? this.lastActiveTool;
@@ -641,19 +725,21 @@ export class SalonHud {
       ctx.globalAlpha = this.toolHintAlpha;
       this.kit.draw(ctx, 'tool_hint_cloud_blank', hintX, hintY, hintW, hintH);
 
+      // Measured coral pill tab inside tool_hint_cloud_blank: cx=0.155, cy=0.305, tilt=-0.115 rad
       const isHammer = shownTool === 'smash';
       ctx.save();
-      ctx.translate(hintX + hintW * 0.152, hintY + hintH * 0.21);
-      ctx.rotate(-0.08);
-      drawRoundedText(ctx, isHammer ? '碎盘锤' : '清整列', 0, 0.5, {
+      ctx.translate(hintX + hintW * 0.155, hintY + hintH * 0.305);
+      ctx.rotate(-0.115);
+      drawRoundedText(ctx, isHammer ? '碎盘锤' : '清整列', 0, 0, {
         weight: 900,
-        size: Math.max(11, hintH * 0.165),
+        size: Math.max(10.8, hintH * 0.175),
         color: '#fffef8',
+        maxWidth: hintW * 0.18,
       });
       ctx.restore();
 
       const copy = isHammer ? '点选要敲开的冰桶或托盘 · 再点取消' : '点选要清空的整列 · 再点取消';
-      drawRoundedText(ctx, copy, W * 0.5, hintY + hintH * 0.62, {
+      drawRoundedText(ctx, copy, W * 0.5, hintY + hintH * 0.625, {
         weight: 800,
         size: Math.max(12, Math.min(14, hintW * 0.039)),
         color: '#5a3d29',
@@ -732,8 +818,8 @@ export class SalonHud {
         }
 
         const icSize = Math.min(drawBtnW * 0.46, btnH * 0.48);
-        this.kit.drawContain(ctx, t.icon, btnCx, by + btnH * 0.36, icSize, icSize);
-        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.76, {
+        this.kit.drawContain(ctx, t.icon, btnCx, by + btnH * 0.34, icSize, icSize);
+        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.725, {
           weight: 900,
           size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
           color: '#5a3d29',
@@ -761,7 +847,7 @@ export class SalonHud {
             ctx.strokeStyle = '#fff9ea';
             ctx.lineWidth = 2;
             ctx.stroke();
-            drawRoundedText(ctx, String(t.count), 0, 0.5, {
+            drawRoundedText(ctx, String(t.count), 0, 0, {
               weight: 900,
               size: 12,
               color: '#fffef8',
@@ -774,7 +860,7 @@ export class SalonHud {
             ctx.strokeStyle = '#fff9ea';
             ctx.lineWidth = 2;
             ctx.stroke();
-            drawRoundedText(ctx, '+', 0, 0.5, { weight: 900, size: 14, color: '#fffef8' });
+            drawRoundedText(ctx, '+', 0, 0, { weight: 900, size: 14, color: '#fffef8' });
           }
           ctx.restore();
         }
@@ -911,19 +997,25 @@ export class SalonHud {
     });
     hits.push({ id: 'open_pause', x: barLeft - 4, y: rowY - 2, w: pauseW + 8, h: rowH + 4 });
 
-    // 2. Escalated Bespoke NB3 Level Pebble (aligns 100% with U07: Cream Leaf / Coral Double-Leaf / Royal-Blue Crown!)
+    // 2. Escalated Bespoke NB3 Level Pebble (strictly grouped with exact measured capsule centers!)
     const lvX = barLeft + pauseW + 4.5 * s;
     const isSuperHard = st.level.difficulty === 'super_hard';
     const isHard = st.level.difficulty === 'hard';
-    const plaqueId: BrimSpriteId = isSuperHard
-      ? 'intro_plaque_super_blue'
+    const plaqueMeta = isSuperHard
+      ? { id: 'intro_plaque_super_blue' as BrimSpriteId, cx: 0.467, cy: 0.607, bodyHFrac: 0.745, textPadX: 0.22 }
       : isHard
-        ? 'intro_plaque_hard_coral'
-        : 'hud_bplus_level_pebble';
-    const lvH = (isSuperHard ? 35.5 : isHard ? 33.5 : 35) * s;
-    const lvW = Math.min(72 * s, lvH * this.kit.aspect(plaqueId));
+        ? { id: 'intro_plaque_hard_coral' as BrimSpriteId, cx: 0.487, cy: 0.512, bodyHFrac: 0.925, textPadX: 0.22 }
+        : { id: 'hud_bplus_level_pebble' as BrimSpriteId, cx: 0.498, cy: 0.513, bodyHFrac: 0.942, textPadX: 0.16 };
+    const plaqueAsp = this.kit.aspect(plaqueMeta.id);
+    const targetBodyH = 30.5 * s;
+    const rawLvH = targetBodyH / plaqueMeta.bodyHFrac;
+    // Preserve 100% native sprite aspect ratio (ZERO horizontal squashing!)
+    const lvW = Math.min(72 * s, rawLvH * plaqueAsp);
+    const lvH = lvW / plaqueAsp;
+    const bodyH = lvH * plaqueMeta.bodyHFrac;
     const lvCx = lvX + lvW * 0.5;
-    const lvCy = cy - (isSuperHard ? 3.0 : 1.5) * s + bob1;
+    // Align the visual pill body's midline with `cy` so protruding ornaments (crown!) rise cleanly above the row!
+    const lvCy = cy - (plaqueMeta.cy - 0.5) * lvH + bob1;
     const plaqueIntroPop =
       (isHard || isSuperHard) && this.intro.phase === 'enter'
         ? 0.82 + 0.18 * easeOutBack(Math.min(1, this.intro.totalT / 0.34), 1.8)
@@ -935,14 +1027,20 @@ export class SalonHud {
     ctx.translate(lvCx, lvCy);
     ctx.rotate(0.032);
     ctx.scale(plaqueIntroPop, plaqueIntroPop);
-    this.kit.draw(ctx, plaqueId, -lvW * 0.5, -lvH * 0.5, lvW, lvH);
+    this.kit.draw(ctx, plaqueMeta.id, -lvW * 0.5, -lvH * 0.5, lvW, lvH);
     ctx.shadowColor = 'transparent';
-    drawRoundedText(ctx, lvText, isSuperHard ? -4.5 * s : -2.5 * s, isSuperHard ? 4.2 * s : 2.2 * s, {
-      weight: 900,
-      size: 12.8 * s,
-      color: isHard || isSuperHard ? '#fffef8' : '#5a3d29',
-      maxWidth: lvW - 14 * s,
-    });
+    drawRoundedText(
+      ctx,
+      lvText,
+      (plaqueMeta.cx - 0.5) * lvW,
+      (plaqueMeta.cy - 0.5) * lvH,
+      {
+        weight: 900,
+        size: Math.max(11.2, Math.min(13.2 * s, bodyH * 0.44)),
+        color: isHard || isSuperHard ? '#fffef8' : '#5a3d29',
+        maxWidth: lvW * (1 - plaqueMeta.textPadX),
+      },
+    );
     ctx.restore();
 
     const goalsStartX = lvX + lvW + 10 * s;
@@ -1307,7 +1405,7 @@ export class SalonHud {
     const tut = st.tutorial;
     if (!tut) return;
     if (tut.targetRect) {
-      const [rx, ry, rw, rh] = tut.targetRect;
+      const [rx, ry, rw, rh] = this.toUiRect(tut.targetRect);
       const pulse = 1 + Math.sin(tut.clock * 5.2) * 0.035;
       const pad = 8;
       const fw = (rw + pad * 2) * pulse;
@@ -1315,7 +1413,7 @@ export class SalonHud {
       this.kit.draw(ctx, 'ftue_slot_glow_frame', rx + rw * 0.5 - fw * 0.5, ry + rh * 0.5 - fh * 0.5, fw, fh, alpha);
     }
     if (tut.fromPt && tut.toPt) {
-      this.drawDragArcGuide(ctx, tut.fromPt, tut.toPt, tut.clock, alpha);
+      this.drawDragArcGuide(ctx, this.toUiPt(tut.fromPt), this.toUiPt(tut.toPt), tut.clock, alpha);
     }
   }
 

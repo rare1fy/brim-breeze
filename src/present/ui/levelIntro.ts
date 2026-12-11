@@ -8,6 +8,7 @@ import type { DifficultyTier, LevelDef } from '../../core/types';
 import {
   drawRoundedText,
   roundRectPath,
+  setRoundedFont,
   SKU_NB3_SPRITE,
   type BrimSpriteId,
   type BrimSpriteKit,
@@ -816,26 +817,23 @@ export class LevelIntroController {
     }
   }
 
-  /** Draws a clean tilted full-width two-tone ACNH diagonal candy-striped sweep band (infinite Retina sharpness!). */
-  private drawFullWidthCandyBand(
+  /** Draws a clean tilted full-width two-tone ACNH diagonal candy-striped sweep band in the caller's local group! */
+  private drawCandyBandLocal(
     ctx: CanvasRenderingContext2D,
     W: number,
-    cy: number,
     bandH: number,
-    angleRad: number,
     baseColor: string,
     stripeColor: string,
     slideOffsetX: number,
     stitched: boolean,
   ): void {
-    const overscanW = W + 140;
+    const overscanW = W + 160;
     const stripePeriod = 34;
     const stripeW = 16;
     const scroll = (this.clock * 22) % stripePeriod;
 
     ctx.save();
-    ctx.translate(W * 0.5 + slideOffsetX, cy);
-    ctx.rotate(angleRad);
+    ctx.translate(slideOffsetX, 0);
 
     // Subtle soft paper-shadow beneath the flat graphic band
     ctx.shadowColor = 'rgba(54, 38, 28, 0.16)';
@@ -880,7 +878,7 @@ export class LevelIntroController {
     ctx.restore();
   }
 
-  /** Draws one pure-ACNH Nook Miles+ Goal Card (cream peanut or yellow diagonal-striped + circular horizon + crisp icon + flat sepia text). */
+  /** Draws one pure-ACNH Nook Miles+ Goal Card — 100% rigid grouped ratios of (cardW, cardH)! */
   private drawGoalStampCard(
     ctx: CanvasRenderingContext2D,
     it: IntroGoalItem,
@@ -891,7 +889,6 @@ export class LevelIntroController {
     tiltRad: number,
     popProgress: number,
     cardSprite: 'intro_card_pebble_cream' | 'intro_card_pebble_yellow',
-    s: number,
     kit: BrimSpriteKit,
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
@@ -914,7 +911,7 @@ export class LevelIntroController {
     const u = clamp01(popProgress);
     const pop = easeOutBack(u, 1.75);
     const jw = jellyWave(u, 2.2, 4.8);
-    const bob = this.phase === 'hold' ? Math.sin(this.clock * 2.8 + (it.key.length % 3)) * 2.8 * s : 0;
+    const bob = this.phase === 'hold' ? Math.sin(this.clock * 2.8 + (it.key.length % 3)) * cardH * 0.014 : 0;
     const sx = (0.35 + 0.65 * pop) * (1 + jw * 0.08) * flyCardScale;
     const sy = (0.35 + 0.65 * pop) * (1 - jw * 0.09) * flyCardScale;
 
@@ -931,29 +928,28 @@ export class LevelIntroController {
     kit.draw(ctx, cardSprite, -cardW * 0.5, -cardH * 0.5, cardW, cardH);
     ctx.shadowColor = 'transparent';
 
-    // Inner Nook Miles+ Circular Horizon Window (exact Nintendo Switch 11_nook_miles_plus_cards grammar!)
-    const circR = Math.min(cardW * 0.39, cardH * 0.27);
-    const circY = -cardH * 0.145;
+    // Inner Nook Miles+ Circular Horizon Window (strict ratios of cardW/cardH!)
+    const circR = Math.min(cardW * 0.385, cardH * 0.275);
+    const circY = -cardH * 0.15;
     this.drawHorizonCircle(ctx, 0, circY, circR, it.horizonTheme, cardSprite === 'intro_card_pebble_yellow');
 
-    // Crisp oversized goal emblem inside the horizon circle
-    const iconSz = circR * 1.48;
-    this.drawGoalEmblem(ctx, it, 0, circY - 1 * s, iconSz, kit, skuIcons);
+    // Crisp oversized goal emblem centered cleanly inside the horizon circle
+    const iconSz = circR * 1.46;
+    this.drawGoalEmblem(ctx, it, 0, circY, iconSz, kit, skuIcons);
 
-    // Pure flat solid sepia-brown rounded count & label (ZERO cartoon outline!)
-    const countY = cardH * 0.215;
-    drawRoundedText(ctx, `×${it.count}`, 0, countY, {
+    // Pure flat solid sepia-brown rounded count & label strictly scaled to cardH (100% locked to card!)
+    drawRoundedText(ctx, `×${it.count}`, 0, cardH * 0.205, {
       weight: 900,
-      size: 25 * s,
+      size: cardH * 0.142,
       color: '#5a3d29',
       strokeColor: cardSprite === 'intro_card_pebble_yellow' ? '#fffdf5' : undefined,
-      strokeWidth: cardSprite === 'intro_card_pebble_yellow' ? 3.5 : 0,
+      strokeWidth: cardSprite === 'intro_card_pebble_yellow' ? 3.2 : 0,
     });
-    drawRoundedText(ctx, it.label, 0, cardH * 0.365, {
+    drawRoundedText(ctx, it.label, 0, cardH * 0.362, {
       weight: 800,
-      size: 13.5 * s,
+      size: cardH * 0.080,
       color: '#6b4d38',
-      maxWidth: cardW - 18,
+      maxWidth: cardW * 0.84,
     });
 
     ctx.restore();
@@ -1046,7 +1042,7 @@ export class LevelIntroController {
     }
   }
 
-  // ── TIER 1: Normal / Medium Level Goal Showcase (V3 Pure ACNH Sea-Mint Ribbon + Peanut Pebble Cards) ──
+  // ── TIER 1: Normal / Medium Level Goal Showcase (Grouped Sea-Mint Ribbon + Peanut Pebble Cards!) ──
   private drawNormalShowcase(
     ctx: CanvasRenderingContext2D,
     W: number,
@@ -1058,12 +1054,12 @@ export class LevelIntroController {
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
     const cx = W * 0.5;
-    const ribbonY = H * 0.305 + exitLiftY;
+    const ribbonY = H * 0.30 + exitLiftY;
     const ribU = clamp01((this.totalT - 0.02) / 0.30);
     const ribPop = easeOutBack(ribU, 1.55);
 
-    // 1. Curved Sea-Mint Diagonal-Striped Ribbon (`本局目标`)
-    const ribW = Math.min(W * 0.74, 290 * s);
+    // 1. Curved Sea-Mint Diagonal-Striped Ribbon + `"本局目标"` locked to exact measured ribbon body center (mid_cy = 0.350)!
+    const ribW = Math.min(W * 0.72, 276 * s);
     const ribH = ribW / kit.aspect('intro_ribbon_mint');
     ctx.save();
     ctx.translate(cx, ribbonY);
@@ -1073,24 +1069,24 @@ export class LevelIntroController {
     ctx.shadowOffsetY = 3;
     kit.draw(ctx, 'intro_ribbon_mint', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
     ctx.shadowColor = 'transparent';
-    drawRoundedText(ctx, '本局目标', 0, -2.5 * s, {
+    drawRoundedText(ctx, '本局目标', 0, (0.350 - 0.5) * ribH, {
       weight: 900,
-      size: 22 * s,
+      size: ribH * 0.30,
       color: '#fffef8',
     });
     ctx.restore();
 
     // 2. Twin (or Single) Organic Cream Nook Miles+ Peanut-Pebble Goal Cards
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 154 * s : 138 * s, W * (n === 1 ? 0.42 : 0.365));
+    const cardW = Math.min(n === 1 ? 148 * s : 134 * s, W * (n === 1 ? 0.41 : 0.36));
     const cardH = cardW / kit.aspect('intro_card_pebble_cream');
-    const cardY = ribbonY + ribH * 0.5 + cardH * 0.5 + 16 * s;
-    const gap = 18 * s;
+    const cardY = ribbonY + ribH * 0.42 + cardH * 0.5 + 14 * s;
+    const gap = Math.min(18 * s, W * 0.045);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
       const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.055 : 0.055;
+      const tilt = n === 1 ? -0.025 : i === 0 ? -0.052 : 0.052;
       const cardU = clamp01((this.totalT - (0.10 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,
@@ -1102,20 +1098,19 @@ export class LevelIntroController {
         tilt,
         cardU,
         'intro_card_pebble_cream',
-        s,
         kit,
         skuIcons,
       );
     }
 
-    // 3. Minimal crisp ACNH 4-point diamond sparkles gently twinkling around the showcase
+    // 3. Minimal crisp ACNH 4-point diamond sparkles anchored relative to card group
     const tw = 0.68 + 0.32 * Math.sin(this.clock * 5.4);
-    drawFourPointDiamond(ctx, cx - cardW * 0.96, cardY + cardH * 0.32, 11 * s * tw, '#fffdf5', 0, 0.92);
-    drawFourPointDiamond(ctx, cx + cardW * 0.94, cardY - cardH * 0.36, 12 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, cx + cardW * 1.06, cardY - cardH * 0.16, 7.5 * s * tw, '#f6c93b', 0, 0.90);
+    drawFourPointDiamond(ctx, cx - cardW * 0.96, cardY + cardH * 0.32, 10.5 * s * tw, '#fffdf5', 0, 0.92);
+    drawFourPointDiamond(ctx, cx + cardW * 0.96, cardY - cardH * 0.34, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, cx + cardW * 1.08, cardY - cardH * 0.14, 7.2 * s * tw, '#f6c93b', 0, 0.90);
   }
 
-  // ── TIER 2: Hard Level Opening (V3 Pure ACNH Full-Width Coral Candy-Stripe Sweep + Double-Leaf Cloud Seal!) ──
+  // ── TIER 2: Hard Level Opening (100% Unified Component Group — Band + Seal + Tag + Headline + Sub-Pill!) ──
   private drawHardShowcase(
     ctx: CanvasRenderingContext2D,
     W: number,
@@ -1127,63 +1122,74 @@ export class LevelIntroController {
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
     const cx = W * 0.5;
-    const bandCy = H * 0.435 + exitLiftY;
-    const bandH = 148 * s * exitScale;
-    const angle = -0.052; // Lively -3° Nintendo sweep tilt!
+    const bandCy = H * 0.425 + exitLiftY;
+    const bandH = 144 * s;
+    const angle = -0.048; // Shared unified tilt for the entire Hard header group!
 
-    // 1. Full-width Coral-Red Candy-Striped Sweep Band sliding briskly across from right -> center!
     const sweepU = clamp01(this.totalT / 0.30);
     const slideX = (1 - easeOutQuart(sweepU)) * (W * 0.95);
-    this.drawFullWidthCandyBand(ctx, W, bandCy, bandH, angle, '#ee6a59', '#f47e6e', slideX, true);
-
-    // 2. Flat Pure-White Headline (`困难关卡`) + Cream Sub-Pill inside the sweep band
     const textU = clamp01((this.totalT - 0.06) / 0.26);
     const textPop = easeOutBack(textU, 1.45);
+    const sealU = clamp01((this.totalT - 0.14) / 0.30);
+
+    // 1. Unified Header Group (Band + Headline + Sub-Pill + Double-Leaf Cloud + "难度提升" Tag + Sparkles!)
     ctx.save();
-    ctx.translate(cx + slideX * 0.22, bandCy);
+    ctx.translate(cx, bandCy);
     ctx.rotate(angle);
-    ctx.scale((0.65 + 0.35 * textPop) * exitScale, (0.65 + 0.35 * textPop) * exitScale);
+    ctx.scale(exitScale, exitScale);
+
+    // 1a. Full-width Coral-Red Candy-Striped Sweep Band
+    this.drawCandyBandLocal(ctx, W, bandH, '#ee6a59', '#f47e6e', slideX, true);
+
+    // 1b. Flat Pure-White Headline (`困难关卡`) + Auto-Fitted Cream Sub-Pill locked inside bandH!
+    ctx.save();
+    ctx.translate(slideX * 0.22, 0);
+    ctx.scale(0.65 + 0.35 * textPop, 0.65 + 0.35 * textPop);
     ctx.globalAlpha *= Math.min(1, textU / 0.35);
 
-    drawRoundedText(ctx, '困难关卡', 0, -14 * s, {
+    const headSize = bandH * 0.275;
+    drawRoundedText(ctx, '困难关卡', 0, -bandH * 0.11, {
       weight: 900,
-      size: 40 * s,
+      size: headSize,
       color: '#fffef8',
     });
 
-    // Clean flat matte-cream sub-pill
-    const pillW = Math.min(W * 0.62, 224 * s);
-    const pillH = 31 * s;
-    roundRectPath(ctx, -pillW * 0.5, 16 * s, pillW, pillH, pillH * 0.5);
+    const subSize = bandH * 0.102;
+    const pillH = bandH * 0.215;
+    setRoundedFont(ctx, 800, subSize);
+    const measuredSubW = ctx.measureText(this.subtitle).width;
+    const pillW = Math.min(W * 0.72, Math.max(158 * s, measuredSubW + 34 * s));
+    const pillY = bandH * 0.215;
+    roundRectPath(ctx, -pillW * 0.5, pillY - pillH * 0.5, pillW, pillH, pillH * 0.5);
     ctx.fillStyle = '#faf5e4';
     ctx.fill();
-    drawRoundedText(ctx, this.subtitle, 0, 16 * s + pillH * 0.52, {
+    drawRoundedText(ctx, this.subtitle, 0, pillY, {
       weight: 800,
-      size: 14.5 * s,
+      size: subSize,
       color: '#5a3d29',
-      maxWidth: pillW - 20,
+      maxWidth: pillW - 18,
     });
 
-    // Crisp flat 4-point diamond sparkles flanking the headline
+    // Flanking ACNH diamond sparkles anchored strictly to bandH (never drifts on wide/narrow screens!)
     const tw = 0.72 + 0.28 * Math.sin(this.clock * 6.0);
-    drawFourPointDiamond(ctx, -W * 0.34, 18 * s, 11 * s * tw, '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, -W * 0.38, -24 * s, 7.5 * s, '#ffe16b', 0, 0.92);
-    drawFourPointDiamond(ctx, W * 0.34, -22 * s, 12 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, W * 0.38, 12 * s, 7.5 * s * tw, '#ffe16b', 0, 0.92);
+    const spX = Math.max(pillW * 0.56, headSize * 2.45);
+    drawFourPointDiamond(ctx, -spX, bandH * 0.12, 10.5 * s * tw, '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, -spX - 18 * s, -bandH * 0.18, 7.2 * s, '#ffe16b', 0, 0.92);
+    drawFourPointDiamond(ctx, spX, -bandH * 0.15, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, spX + 18 * s, bandH * 0.10, 7.2 * s * tw, '#ffe16b', 0, 0.92);
     ctx.restore();
 
-    // 3. Top-Center Double-Leaf Cloud Seal + Tilted Coral `难度提升` Tag (stamping down with jelly rebound!)
-    const sealU = clamp01((this.totalT - 0.14) / 0.30);
+    // 1c. Top-Center Double-Leaf Cloud Seal + Tilted Coral `难度提升` Tag grouped right onto band top rim!
     if (sealU > 0) {
       const sealPop = easeOutBack(sealU, 2.0);
       const jw = jellyWave(sealU, 2.4, 4.6);
-      const sealW = 92 * s * exitScale;
+      const sealW = bandH * 0.62;
       const sealH = sealW / kit.aspect('intro_seal_double_leaf');
-      const sealX = cx;
-      const sealY = bandCy - bandH * 0.56 - (1 - easeOutCubic(sealU)) * 26 * s;
+      const sealY = -bandH * 0.52 - (1 - easeOutCubic(sealU)) * 24 * s;
 
       ctx.save();
-      ctx.translate(sealX, sealY);
+      ctx.translate(0, sealY);
+      ctx.rotate(-angle * 0.45); // Slight organic counter-settle while staying anchored to band rim!
       ctx.scale((0.35 + 0.65 * sealPop) * (1 + jw * 0.12), (0.35 + 0.65 * sealPop) * (1 - jw * 0.13));
       ctx.shadowColor = 'rgba(72, 46, 30, 0.16)';
       ctx.shadowBlur = 10;
@@ -1191,52 +1197,53 @@ export class LevelIntroController {
       kit.draw(ctx, 'intro_seal_double_leaf', -sealW * 0.5, -sealH * 0.5, sealW, sealH);
       ctx.shadowColor = 'transparent';
 
-      // Tilted coral "难度提升" pill tag tucked playfully on upper-right of the cloud seal
-      const tagW = 72 * s;
-      const tagH = 26 * s;
+      // Coral "难度提升" pill tag — text locked 100% dead-center inside `intro_tag_coral`!
+      const tagH = sealH * 0.32;
+      const tagW = tagH * 2.85;
       ctx.save();
-      ctx.translate(sealW * 0.34, -sealH * 0.36);
-      ctx.rotate(0.14);
+      ctx.translate(sealW * 0.42, -sealH * 0.34);
+      ctx.rotate(0.11);
       kit.drawPill(ctx, 'intro_tag_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.32);
-      drawRoundedText(ctx, '难度提升', 0, 0.5, {
+      drawRoundedText(ctx, '难度提升', 0, (0.494 - 0.5) * tagH, {
         weight: 900,
-        size: 12 * s,
+        size: tagH * 0.48,
         color: '#fffef8',
       });
       ctx.restore();
       ctx.restore();
     }
 
-    // 4. Twin Cream Nook Miles+ Goal Stamp Cards popping cleanly beneath the coral sweep band
+    ctx.restore();
+
+    // 2. Twin Cream Nook Miles+ Goal Stamp Cards popping cleanly beneath the coral sweep band
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 142 * s : 126 * s, W * 0.34);
+    const cardW = Math.min(n === 1 ? 140 * s : 124 * s, W * 0.34);
     const cardH = cardW / kit.aspect('intro_card_pebble_cream');
-    const cardY = bandCy + bandH * 0.5 + cardH * 0.40 + 8 * s;
-    const gap = 16 * s;
+    const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.40 + 8 * s;
+    const gap = Math.min(16 * s, W * 0.042);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
       const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.055 : 0.055;
+      const tilt = n === 1 ? -0.025 : i === 0 ? -0.052 : 0.052;
       const cardU = clamp01((this.totalT - (0.20 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,
         it,
         cx + offsetX,
-        cardY + (i === 0 ? 6 * s : -4 * s),
+        cardY + (i === 0 ? 5 * s : -3 * s),
         cardW * exitScale,
         cardH * exitScale,
         tilt,
         cardU,
         'intro_card_pebble_cream',
-        s,
         kit,
         skuIcons,
       );
     }
   }
 
-  // ── TIER 3: Super Hard / Chapter Boss Opening (V3 Pure ACNH Yellow + Royal-Blue Dual Sweep + Flat Crown!) ──
+  // ── TIER 3: Super Hard / Chapter Boss Opening (100% Unified Component Group!) ──
   private drawSuperHardShowcase(
     ctx: CanvasRenderingContext2D,
     W: number,
@@ -1248,42 +1255,50 @@ export class LevelIntroController {
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
     const cx = W * 0.5;
-    const bandCy = H * 0.415 + exitLiftY;
-    const bandH = 152 * s * exitScale;
-    const angle = -0.052; // Lively -3° Nintendo sweep tilt!
+    const bandCy = H * 0.405 + exitLiftY;
+    const bandH = 152 * s;
+    const angle = -0.048; // Shared unified tilt for the entire Super Hard header group!
 
-    // 1. Layer A: Broad Full-Width Butter-Yellow Diagonal-Striped Sweep Band (sliding from left -> center!)
     const yelU = clamp01(this.totalT / 0.30);
     const yelSlideX = -(1 - easeOutQuart(yelU)) * (W * 0.95);
-    this.drawFullWidthCandyBand(ctx, W, bandCy, bandH, angle, '#f6c93b', '#fbe178', yelSlideX, false);
-
-    // 2. Layer B: Top-Center Flat-Gold Crown Cloud Medallion + Coral `极难` Tag (stamping down!)
+    const blueU = clamp01((this.totalT - 0.06) / 0.32);
     const sealU = clamp01((this.totalT - 0.16) / 0.30);
+
+    // 1. Unified Header Group (Yellow Band + Crown Seal + Royal-Blue Ribbon + `"极难挑战"` + `"极难"` Tag + Sub-Pill!)
+    ctx.save();
+    ctx.translate(cx, bandCy);
+    ctx.rotate(angle);
+    ctx.scale(exitScale, exitScale);
+
+    // 1a. Broad Full-Width Butter-Yellow Diagonal-Striped Sweep Band
+    this.drawCandyBandLocal(ctx, W, bandH, '#f6c93b', '#fbe178', yelSlideX, false);
+
+    // 1b. Top-Center Flat-Gold Crown Cloud Medallion anchored directly to band top rim!
+    const sealW = bandH * 0.64;
+    const sealH = sealW / kit.aspect('intro_seal_crown');
+    const sealY = -bandH * 0.56 - (sealU > 0 ? (1 - easeOutCubic(sealU)) * 28 * s : 28 * s);
     if (sealU > 0) {
       const sealPop = easeOutBack(sealU, 2.1);
       const jw = jellyWave(sealU, 2.5, 4.5);
-      const sealW = 102 * s * exitScale;
-      const sealH = sealW / kit.aspect('intro_seal_crown');
-      const sealX = cx;
-      const sealY = bandCy - bandH * 0.58 - (1 - easeOutCubic(sealU)) * 32 * s;
 
-      // Subtle concentric static-breathing halo behind the crown cloud during hold
-      const haloR = sealW * (0.64 + 0.04 * Math.sin(this.clock * 4.2));
+      // Subtle concentric static-breathing halo behind the crown cloud
+      const haloR = sealW * (0.62 + 0.04 * Math.sin(this.clock * 4.2));
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 253, 245, 0.48)';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(sealX, sealY, haloR, 0, Math.PI * 2);
+      ctx.arc(0, sealY, haloR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(255, 253, 245, 0.24)';
       ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.arc(sealX, sealY, haloR + 14 * s, 0, Math.PI * 2);
+      ctx.arc(0, sealY, haloR + 13 * s, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
       ctx.save();
-      ctx.translate(sealX, sealY);
+      ctx.translate(0, sealY);
+      ctx.rotate(-angle * 0.45);
       ctx.scale((0.32 + 0.68 * sealPop) * (1 + jw * 0.14), (0.32 + 0.68 * sealPop) * (1 - jw * 0.14));
       ctx.shadowColor = 'rgba(40, 56, 110, 0.22)';
       ctx.shadowBlur = 12;
@@ -1293,94 +1308,97 @@ export class LevelIntroController {
       ctx.restore();
     }
 
-    // 3. Layer C: Royal-Blue Curved Hero Ribbon (`极难挑战`) counter-sweeping from right -> center!
-    const blueU = clamp01((this.totalT - 0.06) / 0.32);
+    // 1c. Royal-Blue Curved Hero Ribbon + `"极难挑战"` locked to EXACT measured ribbon center (mid_cy = 0.347)!
     if (blueU > 0) {
       const blueSlideX = (1 - easeOutQuart(blueU)) * (W * 0.72);
       const bluePop = easeOutBack(blueU, 1.55);
-      const ribW = Math.min(W * 0.88, 344 * s);
+      const ribW = Math.min(W * 0.84, 326 * s);
       const ribH = ribW / kit.aspect('intro_ribbon_blue');
+      const ribCenterY = -bandH * 0.01;
 
       ctx.save();
-      ctx.translate(cx + blueSlideX, bandCy - 6 * s);
-      ctx.rotate(angle * 0.75);
-      ctx.scale((0.62 + 0.38 * bluePop) * exitScale, (0.70 + 0.30 * bluePop) * exitScale);
+      ctx.translate(blueSlideX, ribCenterY);
+      ctx.scale(0.62 + 0.38 * bluePop, 0.70 + 0.30 * bluePop);
       ctx.shadowColor = 'rgba(42, 62, 126, 0.24)';
       ctx.shadowBlur = 14;
       ctx.shadowOffsetY = 4;
       kit.draw(ctx, 'intro_ribbon_blue', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
       ctx.shadowColor = 'transparent';
 
-      drawRoundedText(ctx, '极难挑战', 0, -3 * s, {
+      // Exact optical alignment inside the arched blue ribbon body (mid_cy = 0.347, mid_h = 0.648)!
+      drawRoundedText(ctx, '极难挑战', 0, (0.347 - 0.5) * ribH, {
         weight: 900,
-        size: 36 * s,
+        size: ribH * 0.355,
         color: '#fffef8',
       });
 
-      // Cute coral "极难" tag perched at upper-right of the royal-blue ribbon
-      const tagW = 58 * s;
-      const tagH = 26 * s;
+      // Coral `"极难"` mini tag seated cleanly on the upper-right shoulder (zero collision with headline!)
+      const tagH = ribH * 0.275;
+      const tagW = tagH * 2.28;
       ctx.save();
-      ctx.translate(ribW * 0.22, -ribH * 0.44);
-      ctx.rotate(0.06);
+      ctx.translate(ribW * 0.255, -ribH * 0.49);
+      ctx.rotate(0.08);
       kit.drawPill(ctx, 'intro_tag_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.35);
-      drawRoundedText(ctx, '极难', 0, 0.5, {
+      drawRoundedText(ctx, '极难', 0, (0.494 - 0.5) * tagH, {
         weight: 900,
-        size: 13.5 * s,
+        size: tagH * 0.53,
         color: '#fffef8',
       });
       ctx.restore();
       ctx.restore();
 
-      // Cream Chapter Exam sub-pill nestled neatly on the lower yellow stripe
-      const pillW = Math.min(W * 0.54, 198 * s);
-      const pillH = 31 * s;
+      // Auto-fitted Cream Chapter Exam sub-pill nestled cleanly on the lower yellow stripe!
+      const subSize = bandH * 0.098;
+      const pillH = bandH * 0.205;
+      setRoundedFont(ctx, 900, subSize);
+      const measuredSubW = ctx.measureText(this.subtitle).width;
+      const pillW = Math.min(W * 0.68, Math.max(154 * s, measuredSubW + 34 * s));
+      const pillY = bandH * 0.335;
       ctx.save();
-      ctx.translate(cx + yelSlideX * 0.18, bandCy + bandH * 0.34);
-      ctx.rotate(angle);
-      ctx.scale(exitScale, exitScale);
+      ctx.translate(yelSlideX * 0.18, pillY);
       ctx.globalAlpha *= clamp01((this.totalT - 0.14) / 0.22);
       roundRectPath(ctx, -pillW * 0.5, -pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fillStyle = '#faf5e4';
       ctx.fill();
-      drawRoundedText(ctx, this.subtitle, 0, 0.5, {
+      drawRoundedText(ctx, this.subtitle, 0, 0, {
         weight: 900,
-        size: 14.5 * s,
+        size: subSize,
         color: '#5a3d29',
-        maxWidth: pillW - 20,
+        maxWidth: pillW - 18,
       });
       ctx.restore();
     }
 
-    // Twinkling ACNH 4-point diamond sparkles around the grand banner
+    // Twinkling ACNH 4-point diamond sparkles anchored relative to bandH
     const tw = 0.7 + 0.3 * Math.sin(this.clock * 6.4);
-    drawFourPointDiamond(ctx, cx - W * 0.37, bandCy - bandH * 0.55, 10 * s * tw, '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, cx + W * 0.19, bandCy - bandH * 0.92, 13 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, cx + W * 0.39, bandCy - bandH * 0.40, 10 * s * tw, '#fffdf5', 0, 0.92);
+    drawFourPointDiamond(ctx, -bandH * 0.94, -bandH * 0.56, 9.5 * s * tw, '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, bandH * 0.52, -bandH * 0.86, 12 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, bandH * 1.02, -bandH * 0.36, 9.5 * s * tw, '#fffdf5', 0, 0.92);
 
-    // 4. Two Prominent Butter-Yellow Diagonal-Striped Nook Miles+ Goal Cards!
+    ctx.restore();
+
+    // 2. Two Prominent Butter-Yellow Diagonal-Striped Nook Miles+ Goal Cards!
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 146 * s : 132 * s, W * 0.355);
+    const cardW = Math.min(n === 1 ? 142 * s : 128 * s, W * 0.35);
     const cardH = cardW / kit.aspect('intro_card_pebble_yellow');
-    const cardY = bandCy + bandH * 0.5 + cardH * 0.48 + 14 * s;
-    const gap = 18 * s;
+    const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.46 + 12 * s;
+    const gap = Math.min(18 * s, W * 0.045);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
       const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.06 : 0.06;
+      const tilt = n === 1 ? -0.025 : i === 0 ? -0.056 : 0.056;
       const cardU = clamp01((this.totalT - (0.24 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,
         it,
         cx + offsetX,
-        cardY + (i === 0 ? 4 * s : 10 * s),
+        cardY + (i === 0 ? 4 * s : 9 * s),
         cardW * exitScale,
         cardH * exitScale,
         tilt,
         cardU,
         'intro_card_pebble_yellow',
-        s,
         kit,
         skuIcons,
       );

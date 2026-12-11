@@ -286,7 +286,7 @@ function drawToggleSwitch(
   if (t > 0.985 && kit.get('toggle_switch_on_teal')) {
     kit.draw(ctx, 'toggle_switch_on_teal', x, y, w, h);
     if (showText) {
-      drawRoundedText(ctx, '开启', x + w * 0.28, y + h * 0.51, {
+      drawRoundedText(ctx, '开启', x + w * 0.28, y + h * 0.50, {
         weight: 800,
         size: Math.max(10, h * 0.39),
         color: '#fffef8',
@@ -317,7 +317,7 @@ function drawToggleSwitch(
   ctx.fill();
   ctx.restore();
   if (showText) {
-    drawRoundedText(ctx, on ? '开启' : '关闭', on ? x + w * 0.34 : x + w * 0.66, y + h * 0.51, {
+    drawRoundedText(ctx, on ? '开启' : '关闭', on ? x + w * 0.33 : x + w * 0.67, y + h * 0.50, {
       weight: 800,
       size: Math.max(10, h * 0.44),
       color: on ? '#fffef8' : '#7a5c44',
@@ -544,8 +544,8 @@ function drawU02Lobby(
     const cy = y + wingS * 0.5;
     st.motion.withButtonTransform(ctx, id, cx, cy, () => {
       kit.draw(ctx, 'wing_circle_base', x, y, wingS, wingS);
-      kit.drawContain(ctx, icon, cx, y + wingS * 0.40, wingS * 0.56, wingS * 0.48);
-      drawRoundedText(ctx, label, cx, y + wingS * 0.78, {
+      kit.drawContain(ctx, icon, cx, y + wingS * 0.38, wingS * 0.54, wingS * 0.46);
+      drawRoundedText(ctx, label, cx, y + wingS * 0.75, {
         weight: 800,
         size: Math.max(11.5, wingS * 0.185),
         color: '#5c3f2b',
@@ -572,7 +572,7 @@ function drawU02Lobby(
           ctx.strokeStyle = '#fff9ea';
           ctx.lineWidth = 2;
           ctx.stroke();
-          drawRoundedText(ctx, badge.text, 0, 0.5, { weight: 800, size: 11, color: '#fffef8' });
+          drawRoundedText(ctx, badge.text, 0, 0, { weight: 800, size: 11, color: '#fffef8' });
         } else {
           roundRectPath(ctx, -22, -11, 44, 22, 11);
           ctx.fillStyle = '#ffe06b';
@@ -580,7 +580,7 @@ function drawU02Lobby(
           ctx.strokeStyle = '#fff9e4';
           ctx.lineWidth = 2;
           ctx.stroke();
-          drawRoundedText(ctx, badge.text, 0, 0.5, { weight: 800, size: 11, color: '#6b4728' });
+          drawRoundedText(ctx, badge.text, 0, 0, { weight: 800, size: 11, color: '#6b4728' });
         }
         ctx.restore();
       }
@@ -623,7 +623,7 @@ function drawU02Lobby(
     const curLv = highestUnlockedLevel(st.completedIds);
     const chIdx = Math.min(CHAPTER_THEMES.length - 1, Math.floor((curLv - 1) / 5));
     const chName = CHAPTER_THEMES[chIdx] ?? '海风序曲';
-    drawRoundedText(ctx, '开始营业', W * 0.5, ctaY + ctaH * 0.39, {
+    drawRoundedText(ctx, '开始营业', W * 0.5, ctaY + ctaH * 0.355, {
       weight: 900,
       size: Math.max(23, Math.min(29, ctaH * 0.34)),
       color: '#fffef8',
@@ -631,7 +631,7 @@ function drawU02Lobby(
       shadowBlur: 5,
       shadowY: 2,
     });
-    drawRoundedText(ctx, `第 ${curLv} 关 · ${chName}`, W * 0.5, ctaY + ctaH * 0.75, {
+    drawRoundedText(ctx, `第 ${curLv} 关 · ${chName}`, W * 0.5, ctaY + ctaH * 0.695, {
       weight: 700,
       size: Math.max(12, Math.min(14, ctaH * 0.165)),
       color: '#e8fff9',
@@ -650,7 +650,8 @@ function drawU02Lobby(
     ctx.translate(tagX + tagW * 0.5, tagY + tagH * 0.5);
     ctx.rotate(0.11 + sway);
     kit.drawPill(ctx, 'tag_streak_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.30);
-    drawRoundedText(ctx, `🔥 ${st.streak}连胜`, 0, 1, {
+    // tag_streak_coral measured face core_cy = 0.446 -> -0.054 * tagH
+    drawRoundedText(ctx, `🔥 ${st.streak}连胜`, 0, -tagH * 0.054, {
       weight: 800,
       size: 13.5,
       color: '#fffdf7',
@@ -658,10 +659,10 @@ function drawU02Lobby(
     ctx.restore();
   }
 
-  // Left secondary cream pill: 海岛百关 X/100 (Q-bouncy press!)
+  // Left secondary cream pill: 海岛百关 X/100 (measured core_cy = 0.453!)
   st.motion.withButtonTransform(ctx, 'open_levels', dockX + subW * 0.5, subY + subH * 0.5, () => {
     kit.drawPill(ctx, 'pill_secondary_cream', dockX, subY, subW, subH, 0.34);
-    drawRoundedText(ctx, `海岛百关 ${st.completedIds.size}/${TOTAL_LEVELS}`, dockX + subW * 0.5, subY + subH * 0.51, {
+    drawRoundedText(ctx, `海岛百关 ${st.completedIds.size}/${TOTAL_LEVELS}`, dockX + subW * 0.5, subY + subH * 0.456, {
       weight: 800,
       size: Math.max(12.5, Math.min(14.5, subW * 0.092)),
       color: '#5b3f2b',
@@ -669,11 +670,11 @@ function drawU02Lobby(
   });
   hits.push({ id: 'open_levels', x: dockX, y: subY, w: subW, h: subH });
 
-  // Right secondary yellow-cream pill: 每日特调 ×2 (Q-bouncy press!)
+  // Right secondary yellow-cream pill: 每日特调 ×2 (measured core_cy = 0.506!)
   const rPillX = dockX + subW + subGap;
   st.motion.withButtonTransform(ctx, 'open_daily', rPillX + subW * 0.5, subY + subH * 0.5, () => {
     kit.drawPill(ctx, 'btn_cta_yellow_stripe', rPillX, subY, subW, subH, 0.34);
-    drawRoundedText(ctx, '每日特调 ×2', rPillX + subW * 0.5, subY + subH * 0.51, {
+    drawRoundedText(ctx, '每日特调 ×2', rPillX + subW * 0.5, subY + subH * 0.505, {
       weight: 800,
       size: Math.max(13, Math.min(15, subW * 0.095)),
       color: '#5b3f2b',
@@ -735,7 +736,7 @@ function drawU07LevelMap(
   const progW = m.w * 0.165;
   const progH = Math.max(22, m.h * 0.042);
   kit.drawPill(ctx, 'pill_setting_value_beige', progX, hdrY - progH * 0.5, progW, progH, 0.34);
-  drawRoundedText(ctx, `${st.completedIds.size}/${TOTAL_LEVELS}`, progX + progW * 0.5, hdrY + 0.5, {
+  drawRoundedText(ctx, `${st.completedIds.size}/${TOTAL_LEVELS}`, progX + progW * 0.5, hdrY, {
     weight: 800,
     size: Math.max(10.5, m.w * 0.031),
     color: '#674933',
@@ -747,7 +748,7 @@ function drawU07LevelMap(
   const starH = Math.max(24, m.h * 0.045);
   kit.drawPill(ctx, 'pill_olive_badge', starX, hdrY - starH * 0.5, starW, starH, 0.34);
   kit.drawContain(ctx, 'icon_supply_bag', starX + 6, hdrY - 2, starH * 0.92, starH * 0.92);
-  drawRoundedText(ctx, `${st.totalStars}/300`, starX + starW * 0.58, hdrY + 0.5, {
+  drawRoundedText(ctx, `${st.totalStars}/300`, starX + starW * 0.58, hdrY - starH * 0.018, {
     weight: 800,
     size: Math.max(10.5, m.w * 0.030),
     color: '#fffef6',
@@ -889,10 +890,10 @@ function drawU07LevelMap(
     hits.push({ id: 'select_level', x: slotX, y: cy, w: cardW, h: cardH, payload: lvId });
   }
 
-  // Bottom action buttons: 返回大厅 + 每日特调·双倍积分 (aspect-safe 3-slice pills!)
+  // Bottom action buttons: 返回大厅 + 每日特调·双倍积分 (measured pill body centers!)
   const backW = gridW * 0.34;
   kit.drawPill(ctx, 'pill_secondary_cream', gridX, botBarY, backW, botBarH, 0.34);
-  drawRoundedText(ctx, '返回大厅', gridX + backW * 0.5, botBarY + botBarH * 0.51, {
+  drawRoundedText(ctx, '返回大厅', gridX + backW * 0.5, botBarY + botBarH * 0.458, {
     weight: 800,
     size: Math.max(13, m.w * 0.036),
     color: '#5b3f2b',
@@ -902,8 +903,8 @@ function drawU07LevelMap(
   const dailyX = gridX + backW + 8;
   const dailyW = gridW - backW - 8;
   kit.drawPill(ctx, 'cta_primary_teal_arched', dailyX, botBarY, dailyW, botBarH, 0.28);
-  kit.drawContain(ctx, 'icon_leaf_mint', dailyX + 20, botBarY + botBarH * 0.50, 18, 18);
-  drawRoundedText(ctx, '每日特调 · 双倍积分', dailyX + dailyW * 0.54, botBarY + botBarH * 0.51, {
+  kit.drawContain(ctx, 'icon_leaf_mint', dailyX + 20, botBarY + botBarH * 0.46, 18, 18);
+  drawRoundedText(ctx, '每日特调 · 双倍积分', dailyX + dailyW * 0.54, botBarY + botBarH * 0.46, {
     weight: 900,
     size: Math.max(12.5, Math.min(15.5, dailyW * 0.080)),
     color: '#fffef8',
@@ -1013,7 +1014,7 @@ function drawU08CollectionBook(
         const py = cy + cardH * 0.56;
         kit.drawPill(ctx, 'pill_olive_badge', px, py, pillW, pillH, 0.34);
         const count = st.skuServedCounts[sku.id] ?? 0;
-        drawRoundedText(ctx, `出杯 ${count}`, px + pillW * 0.5, py + pillH * 0.52, {
+        drawRoundedText(ctx, `出杯 ${count}`, px + pillW * 0.5, py + pillH * 0.482, {
           weight: 800,
           size: Math.max(10, pillH * 0.50),
           color: '#fffef8',
@@ -1138,7 +1139,7 @@ function drawU09DailySpecial(
   const monthNum = now.getMonth() + 1;
   const dayNum = Math.max(1, Math.min(21, now.getDate()));
   kit.drawPill(ctx, 'pill_olive_badge', monthBadgeX, hdrY - 14, 62, 28, 0.34);
-  drawRoundedText(ctx, `${monthNum}月`, monthBadgeX + 31, hdrY + 1, {
+  drawRoundedText(ctx, `${monthNum}月`, monthBadgeX + 31, hdrY - 0.5, {
     weight: 900,
     size: 14,
     color: '#fffef6',
@@ -1209,7 +1210,7 @@ function drawU09DailySpecial(
     const mx = banX + innerW * ms.frac;
     kit.drawContain(ctx, ms.icon, mx, barY - 11, 30, 30);
     kit.drawPill(ctx, 'pill_olive_badge', mx - 17, barY + 6, 34, 16, 0.34);
-    drawRoundedText(ctx, ms.label, mx, barY + 14.5, { weight: 800, size: 9.5, color: '#fffef8' });
+    drawRoundedText(ctx, ms.label, mx, barY + 13.7, { weight: 800, size: 9.5, color: '#fffef8' });
   }
 
   // 3×7 Calendar Grid (Days 1..21) — aspect-locked tiles + authentic leaf stamp on stamped days!
@@ -1257,8 +1258,8 @@ function drawU09DailySpecial(
   const ctaW = innerW * 0.84;
   const ctaX = m.x + (m.w - ctaW) * 0.5;
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
-  kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 22, ctaY + ctaH * 0.46, ctaH * 0.82, ctaH * 0.86);
-  drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日特调' : '开始今日特调', m.x + m.w * 0.53, ctaY + ctaH * 0.51, {
+  kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 22, ctaY + ctaH * 0.45, ctaH * 0.82, ctaH * 0.86);
+  drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日特调' : '开始今日特调', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(16, ctaH * 0.36),
     color: '#fffef8',
@@ -1338,9 +1339,9 @@ function drawU10Leaderboard(
   // Avatars seated snugly atop each podium tier (#2 left, #1 center, #3 right)
   const avBase = Math.max(54, innerW * 0.19);
   const top3 = [
-    { row: rivals[1], cx: podX + innerW * 0.19, ay: podY + podH * 0.05, sy: podY + podH * 0.42, rank: '2', avS: avBase },
-    { row: rivals[0], cx: podX + innerW * 0.50, ay: podY - podH * 0.14, sy: podY + podH * 0.28, rank: '1', avS: avBase * 1.18 },
-    { row: rivals[2], cx: podX + innerW * 0.81, ay: podY + podH * 0.12, sy: podY + podH * 0.48, rank: '3', avS: avBase * 0.96 },
+    { row: rivals[1], cx: podX + innerW * 0.19, ay: podY + podH * 0.05, sy: podY + podH * 0.39, rank: '2', avS: avBase },
+    { row: rivals[0], cx: podX + innerW * 0.50, ay: podY - podH * 0.14, sy: podY + podH * 0.25, rank: '1', avS: avBase * 1.18 },
+    { row: rivals[2], cx: podX + innerW * 0.81, ay: podY + podH * 0.12, sy: podY + podH * 0.44, rank: '3', avS: avBase * 0.96 },
   ];
   for (const t of top3) {
     kit.drawContain(ctx, t.row.avatar, t.cx, t.ay, t.avS, t.avS);
@@ -1349,7 +1350,7 @@ function drawU10Leaderboard(
   for (const t of top3) {
     drawRoundedText(ctx, t.row.name, t.cx, t.sy, { weight: 800, size: Math.max(11.5, innerW * 0.036), color: '#5a3d29' });
     drawRoundedText(ctx, fmtNum(t.row.score), t.cx, t.sy + 14, { weight: 800, size: Math.max(11, innerW * 0.034), color: '#6b4d37' });
-    drawRoundedText(ctx, t.rank, t.cx, t.sy + 33, { weight: 900, size: Math.max(19, podH * 0.21), color: '#7a522a' });
+    drawRoundedText(ctx, t.rank, t.cx, t.sy + 31, { weight: 900, size: Math.max(19, podH * 0.21), color: '#7a522a' });
   }
 
   // Sticky Yellow-Stripe Player Rank Bar & Bottom CTA anchored cleanly at bottom
@@ -1414,7 +1415,7 @@ function drawU10Leaderboard(
   const ctaW = innerW * 0.84;
   const ctaX = m.x + (m.w - ctaW) * 0.5;
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
-  drawRoundedText(ctx, '去冲高分 · 立即开局', m.x + m.w * 0.5, ctaY + ctaH * 0.51, {
+  drawRoundedText(ctx, '去冲高分 · 立即开局', m.x + m.w * 0.5, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(15.5, ctaH * 0.35),
     color: '#fffef8',
@@ -1555,7 +1556,7 @@ function drawU11Jukebox(
   ctx.fillStyle = st.muted ? '#b89f85' : '#2ebca7';
   ctx.fill();
   ctx.restore();
-  drawRoundedText(ctx, st.muted ? '已静音' : '播放中 ♪', textCx, statY + statH * 0.52, {
+  drawRoundedText(ctx, st.muted ? '已静音' : '播放中 ♪', textCx, statY + statH * 0.50, {
     weight: 800,
     size: 10,
     color: '#fffef8',
@@ -1593,7 +1594,7 @@ function drawU11Jukebox(
   hits.push({ id: 'toggle_auto_weather', x: swX - 10, y: togY, w: swW + 20, h: togH });
 
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
-  drawRoundedText(ctx, '应用到海滩', m.x + m.w * 0.5, ctaY + ctaH * 0.51, {
+  drawRoundedText(ctx, '应用到海滩', m.x + m.w * 0.5, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(16, ctaH * 0.36),
     color: '#fffef8',
@@ -1779,7 +1780,7 @@ function drawU13PauseNookPhone(
   const ctaH = Math.min(phH * 0.102, innerW * (351 / 1172) * 1.06);
   st.motion.withButtonTransform(ctx, 'close_modal', W * 0.5, ctaY + ctaH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', phX + padX, ctaY, innerW, ctaH, 0.28);
-    drawRoundedText(ctx, fromGameplay ? '继续营业' : '保存并返回', W * 0.5, ctaY + ctaH * 0.51, {
+    drawRoundedText(ctx, fromGameplay ? '继续营业' : '保存并返回', W * 0.5, ctaY + ctaH * 0.46, {
       weight: 900,
       size: Math.max(17, ctaH * 0.37),
       color: '#fffef8',
@@ -1795,7 +1796,7 @@ function drawU13PauseNookPhone(
     const tw = (innerW - gap) * 0.5;
     st.motion.withButtonTransform(ctx, 'restart_level', phX + padX + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', phX + padX, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.51, {
+      drawRoundedText(ctx, '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -1806,7 +1807,7 @@ function drawU13PauseNookPhone(
     const rx = phX + padX + tw + gap;
     st.motion.withButtonTransform(ctx, 'go_lobby', rx + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', rx, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, '返回大厅', rx + tw * 0.5, twinY + twinH * 0.51, {
+      drawRoundedText(ctx, '返回大厅', rx + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -1816,7 +1817,7 @@ function drawU13PauseNookPhone(
   }
 
   // Bottom Link centered directly inside panel_nookphone_pebble's NATIVE baked dashed well
-  const tutCy = phY + phH * 0.896;
+  const tutCy = phY + phH * 0.912;
   const tutW = innerW * 0.86;
   const tutH = phH * 0.068;
   drawRoundedText(ctx, '重看第1关新手引导', W * 0.5, tutCy, {
@@ -1885,12 +1886,12 @@ function drawU14VictoryCard(
 
   kit.draw(ctx, 'panel_nook_miles_card', cX, cY, cW, cH);
 
-  // Center chapter title directly inside panel_nook_miles_card's NATIVE curved cobalt ribbon!
+  // Center chapter title directly inside panel_nook_miles_card's NATIVE curved cobalt ribbon (measured mid_cy=0.0704)!
   const chNum = Math.floor((st.level.id - 1) / 5) + 1;
   const chName = CHAPTER_THEMES[Math.min(CHAPTER_THEMES.length - 1, chNum - 1)] ?? '海风序曲';
   const isChapterBoss = st.level.id % 5 === 0;
   const ribCopy = isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
-  drawRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.088, {
+  drawRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, {
     weight: 900,
     size: Math.max(14, cW * 0.047),
     color: '#fffef8',
@@ -1904,7 +1905,7 @@ function drawU14VictoryCard(
       : st.lastEarnedStars === 2
         ? '两星通关 · 清爽出杯'
         : '顺利打烊 · 再接再厉';
-  drawRoundedText(ctx, headline, W * 0.5, cY + cH * 0.205, {
+  drawRoundedText(ctx, headline, W * 0.5, cY + cH * 0.198, {
     weight: 900,
     size: Math.max(19, cW * 0.062),
     color: '#5a3d29',
@@ -1918,7 +1919,7 @@ function drawU14VictoryCard(
   const finishPopT = Math.max(0, Math.min(1, (st.winAnimT - 0.92) / 0.34));
   const scorePopSc = finishPopT > 0 && finishPopT < 1 ? 1 + Math.max(0, jellyWave(finishPopT, 2.0, 4.5)) * 0.14 : 1;
   ctx.save();
-  ctx.translate(W * 0.5, cY + cH * 0.282);
+  ctx.translate(W * 0.5, cY + cH * 0.270);
   ctx.scale(scorePopSc, scorePopSc);
   drawRoundedText(
     ctx,
@@ -1990,7 +1991,7 @@ function drawU14VictoryCard(
     ? `超越好友「${rankInfo.overtakenName}」· 升至第 ${rankInfo.rank} 名！`
     : `海风总分 ${fmtNum(st.totalScore)} · 稳居第 ${rankInfo.rank} 名！`;
   kit.drawContain(ctx, 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
-  drawRoundedText(ctx, rankCopy, stripX + 38, stripCy + 1, {
+  drawRoundedText(ctx, rankCopy, stripX + 38, stripCy, {
     weight: 800,
     size: Math.max(11.5, cW * 0.035),
     color: '#4f3828',
@@ -2012,7 +2013,7 @@ function drawU14VictoryCard(
   ctx.globalAlpha = ctaAlpha;
   st.motion.withButtonTransform(ctx, 'restart_level', stripX + repW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
-    drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.51, {
+    drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.495, {
       weight: 800,
       size: Math.max(14.5, btnH * 0.33),
       color: '#5a3d29',
@@ -2026,7 +2027,7 @@ function drawU14VictoryCard(
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
     const nextLabel = st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
-    drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.51, {
+    drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),
       color: '#fffef8',
@@ -2083,7 +2084,7 @@ function drawU15RescueModal(
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 2;
   ctx.fill();
-  drawRoundedText(ctx, '提示', 0, 1, { weight: 900, size: Math.max(15, cW * 0.046), color: '#fffef8' });
+  drawRoundedText(ctx, '提示', 0, 0, { weight: 900, size: Math.max(15, cW * 0.046), color: '#fffef8' });
   ctx.restore();
 
   const title = st.snap.lossReason === 'out_of_deals' ? '发牌已全部用完' : '吧台空位已满';
@@ -2140,8 +2141,8 @@ function drawU15RescueModal(
 
   st.motion.withButtonTransform(ctx, 'rescue_undo', boxX + btnW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', boxX, btnY, btnW, btnH, 0.30);
-    kit.drawContain(ctx, 'icon_tool_undo', boxX + 22, btnY + btnH * 0.5, 22, 22);
-    drawRoundedText(ctx, '撤回一步', boxX + btnW * 0.59, btnY + btnH * 0.51, {
+    kit.drawContain(ctx, 'icon_tool_undo', boxX + 22, btnY + btnH * 0.46, 22, 22);
+    drawRoundedText(ctx, '撤回一步', boxX + btnW * 0.59, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(13.5, btnH * 0.33),
       color: '#fffef8',
@@ -2152,8 +2153,8 @@ function drawU15RescueModal(
   const rx = boxX + btnW + gap;
   st.motion.withButtonTransform(ctx, 'rescue_smash', rx + btnW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'btn_cta_yellow_stripe', rx, btnY, btnW, btnH, 0.30);
-    kit.drawContain(ctx, 'icon_tool_hammer', rx + 22, btnY + btnH * 0.5, 25, 25);
-    drawRoundedText(ctx, '敲开空位', rx + btnW * 0.59, btnY + btnH * 0.51, {
+    kit.drawContain(ctx, 'icon_tool_hammer', rx + 22, btnY + btnH * 0.50, 25, 25);
+    drawRoundedText(ctx, '敲开空位', rx + btnW * 0.59, btnY + btnH * 0.505, {
       weight: 900,
       size: Math.max(13.5, btnH * 0.33),
       color: '#5a3d29',

@@ -141,6 +141,37 @@ export interface TextOpts {
   maxWidth?: number;
 }
 
+const opticalMiddleCache = new Map<string, number>();
+
+/** Clears cached font-metric optical offsets once BrimBreezeRounded webfont finishes loading. */
+export function clearOpticalMiddleCache(): void {
+  opticalMiddleCache.clear();
+}
+
+/** Computes consistent optical vertical centering offset for CJK + digit text under `textBaseline = 'middle'`. */
+function getOpticalMiddleOffset(ctx: CanvasRenderingContext2D, fontSizePx: number): number {
+  const key = ctx.font;
+  const cached = opticalMiddleCache.get(key);
+  if (cached !== undefined) return cached;
+  let off = 0;
+  try {
+    const m = ctx.measureText('第5关中');
+    if (
+      typeof m.actualBoundingBoxAscent === 'number' &&
+      typeof m.actualBoundingBoxDescent === 'number' &&
+      m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 1
+    ) {
+      off = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) * 0.5;
+      // Guard against buggy legacy implementations returning extreme values
+      if (!Number.isFinite(off) || Math.abs(off) > Math.max(8, fontSizePx * 0.35)) off = 0;
+    }
+  } catch {
+    off = 0;
+  }
+  opticalMiddleCache.set(key, off);
+  return off;
+}
+
 export function drawRoundedText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -150,8 +181,10 @@ export function drawRoundedText(
 ): void {
   ctx.save();
   setRoundedFont(ctx, opts.weight ?? 800, opts.size);
+  const baseline = opts.baseline ?? 'middle';
   ctx.textAlign = opts.align ?? 'center';
-  ctx.textBaseline = opts.baseline ?? 'middle';
+  ctx.textBaseline = baseline;
+  const drawY = baseline === 'middle' ? y + getOpticalMiddleOffset(ctx, opts.size) : y;
   if (opts.shadowColor) {
     ctx.shadowColor = opts.shadowColor;
     ctx.shadowBlur = opts.shadowBlur ?? 4;
@@ -162,12 +195,12 @@ export function drawRoundedText(
     ctx.lineCap = 'round';
     ctx.strokeStyle = opts.strokeColor;
     ctx.lineWidth = opts.strokeWidth!;
-    if (opts.maxWidth) ctx.strokeText(text, x, y, opts.maxWidth);
-    else ctx.strokeText(text, x, y);
+    if (opts.maxWidth) ctx.strokeText(text, x, drawY, opts.maxWidth);
+    else ctx.strokeText(text, x, drawY);
   }
   ctx.fillStyle = opts.color;
-  if (opts.maxWidth) ctx.fillText(text, x, y, opts.maxWidth);
-  else ctx.fillText(text, x, y);
+  if (opts.maxWidth) ctx.fillText(text, x, drawY, opts.maxWidth);
+  else ctx.fillText(text, x, drawY);
   ctx.restore();
 }
 

@@ -545,8 +545,9 @@ export class BrimVfxOverlay {
       kit.drawPill(ctx, a.pillSprite, -pillW * 0.5, -pillH * 0.5, pillW, pillH, 0.28);
       ctx.shadowColor = 'transparent';
 
-      kit.drawContain(ctx, a.iconId, -pillW * 0.5 + 16 * a.scale, 0, 17 * a.scale, 17 * a.scale);
-      drawRoundedText(ctx, a.label, 8 * a.scale, 0.5, {
+      const faceY = a.pillSprite === 'btn_cta_yellow_stripe' ? 0 : -pillH * 0.042;
+      kit.drawContain(ctx, a.iconId, -pillW * 0.5 + 16 * a.scale, faceY, 17 * a.scale, 17 * a.scale);
+      drawRoundedText(ctx, a.label, 8 * a.scale, faceY, {
         weight: 900,
         size: 13 * a.scale,
         color: a.textColor,

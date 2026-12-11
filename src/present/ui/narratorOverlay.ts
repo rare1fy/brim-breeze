@@ -361,20 +361,20 @@ export class NarratorOverlayController {
       ctx.restore();
     }
 
-    // Crisp live BrimBreezeRounded Chinese copy (1–2 wrapped lines + smooth typewriter!)
+    // Crisp live BrimBreezeRounded Chinese copy (1–2 wrapped lines cleanly centered ABOVE the pastel wave!)
     const textPadL = 13 * s;
-    const textPadR = msg.canSkip ? 14 * s : 14 * s;
+    const textPadR = 14 * s;
     const maxTextW = Math.max(110, bubbleW - textPadL - textPadR);
-    const fontSize = Math.max(11.8, Math.min(13.6, (isShort ? 12.2 : 13.0) * s));
+    const fontSize = Math.max(11.4, Math.min(13.2, bubbleH * 0.205));
 
     ctx.save();
     setRoundedFont(ctx, 800, fontSize);
     const fullLines = wrapTwoLines(ctx, msg.text, maxTextW);
     const shownCount = Math.floor(this.revealedChars);
     let rem = shownCount;
-    const lineGap = fontSize * 1.36;
-    const textCenterY = bubbleY + bubbleH * 0.45;
-    const startY = fullLines.length === 2 ? textCenterY - lineGap * 0.48 : textCenterY;
+    const lineGap = fontSize * 1.38;
+    const textCenterY = bubbleY + bubbleH * 0.415;
+    const startY = fullLines.length === 2 ? textCenterY - lineGap * 0.50 : textCenterY;
 
     for (let li = 0; li < fullLines.length; li++) {
       const lineChars = Array.from(fullLines[li]);
@@ -392,21 +392,21 @@ export class NarratorOverlayController {
     }
     ctx.restore();
 
-    // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder of the bubble
+    // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder (locked to measured mid_cy=0.453!)
     if (msg.canSkip) {
       const skipW = 48 * s;
       const skipH = 23 * s;
       const sx = bubbleX + bubbleW - skipW + 4 * s;
-      const sy = bubbleY - skipH * 0.46;
+      const sy = bubbleY - skipH * 0.44;
       ctx.save();
       ctx.shadowColor = 'rgba(72, 48, 28, 0.14)';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 2;
       kit.drawPill(ctx, 'pill_secondary_cream', sx, sy, skipW, skipH, 0.34);
       ctx.shadowColor = 'transparent';
-      drawRoundedText(ctx, '跳过', sx + skipW * 0.5, sy + skipH * 0.52, {
+      drawRoundedText(ctx, '跳过', sx + skipW * 0.5, sy + skipH * 0.46, {
         weight: 800,
-        size: 11.5 * s,
+        size: skipH * 0.50,
         color: '#5a3d29',
       });
       ctx.restore();
@@ -426,7 +426,7 @@ export class NarratorOverlayController {
 
     ctx.restore();
 
-    // ── 2. Expressive 店长阿柴 Circular Portrait Medallion + Tilted Name Tag (alive breathing + swap pop!) ──
+    // ── 2. Expressive 店长阿柴 Circular Portrait Medallion + Locked Speaker Name Tag (ONE unified group!) ──
     const breatheY = Math.sin(this.clock * 2.8) * 1.8 * s;
     const headTilt = Math.sin(this.clock * 2.1) * 0.038 + swapWave * 0.12;
     const avScaleX = (0.42 + 0.58 * enterE) * (1 + swapWave * 0.12) * (1 - exitE * 0.12);
@@ -434,6 +434,8 @@ export class NarratorOverlayController {
 
     ctx.save();
     ctx.translate(avatarCx, avatarCy + breatheY);
+
+    ctx.save();
     ctx.rotate(headTilt);
     ctx.scale(avScaleX, avScaleY);
     ctx.shadowColor = 'rgba(42, 78, 102, 0.22)';
@@ -441,7 +443,6 @@ export class NarratorOverlayController {
     ctx.shadowOffsetY = 3.5;
 
     if (this.swapT < 1 && this.prevMood !== msg.mood) {
-      // Smooth cross-dissolve between expressions on live swap!
       kit.drawContain(ctx, MOOD_SPRITE[this.prevMood], 0, 0, avatarSz, avatarSz, 0, 1 - this.swapT);
       kit.drawContain(ctx, MOOD_SPRITE[msg.mood], 0, 0, avatarSz, avatarSz, 0, this.swapT);
     } else {
@@ -449,12 +450,12 @@ export class NarratorOverlayController {
     }
     ctx.restore();
 
-    // Tilted ACNH speaker name tag anchored cleanly at the lower rim of 阿柴's portrait
+    // Tilted ACNH speaker name tag anchored strictly to avatarSz (100% rigid group!)
     const speaker = msg.speaker ?? '店长阿柴';
-    const tagW = 62 * s;
-    const tagH = 20 * s;
+    const tagH = avatarSz * 0.275;
+    const tagW = avatarSz * 0.86;
     ctx.save();
-    ctx.translate(avatarCx, avatarCy + avatarSz * 0.43 + breatheY * 0.45);
+    ctx.translate(0, avatarSz * 0.44);
     ctx.rotate(-0.045);
     ctx.scale(0.5 + 0.5 * enterE, 0.5 + 0.5 * enterE);
     ctx.shadowColor = 'rgba(42, 78, 102, 0.18)';
@@ -467,12 +468,13 @@ export class NarratorOverlayController {
     ctx.strokeStyle = '#fffdf5';
     ctx.lineWidth = 2.0;
     ctx.stroke();
-    drawRoundedText(ctx, speaker, 0, 0.5, {
+    drawRoundedText(ctx, speaker, 0, 0, {
       weight: 900,
-      size: 11 * s,
+      size: tagH * 0.54,
       color: '#fffef8',
-      maxWidth: tagW - 10,
+      maxWidth: tagW - 8,
     });
+    ctx.restore();
     ctx.restore();
 
     ctx.restore();
