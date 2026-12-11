@@ -2240,19 +2240,19 @@ export function buildSculptedCrabCarapaceGeo(): THREE.BufferGeometry {
 export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): THREE.BufferGeometry {
   const segs = 16;
   const radSegs = 14;
-  // Two bold, plump, symmetrically opposing curved pincer jaws facing each other across a crisp open V-notch!
+  // Compact palm root -> TWO BIG, LONG, WIDE-SWEEPING OPPOSING CURVED PINCER BLADES (huge crisp crescent claw mouth!)
   const pts: THREE.Vector3[] = isInnerJaw
     ? [
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(-side * 0.044, 0.040, 0.008),
-        new THREE.Vector3(-side * 0.042, 0.096, 0.016),
-        new THREE.Vector3(-side * 0.006, 0.130, 0.022),
+        new THREE.Vector3(-side * 0.074, 0.058, 0.010),
+        new THREE.Vector3(-side * 0.080, 0.148, 0.018),
+        new THREE.Vector3(-side * 0.018, 0.208, 0.026),
       ]
     : [
-        new THREE.Vector3(side * 0.028, 0.032, 0.012),
-        new THREE.Vector3(side * 0.094, 0.082, 0.022),
-        new THREE.Vector3(side * 0.100, 0.144, 0.030),
-        new THREE.Vector3(side * 0.056, 0.180, 0.036),
+        new THREE.Vector3(side * 0.018, 0.022, 0.010),
+        new THREE.Vector3(side * 0.118, 0.090, 0.020),
+        new THREE.Vector3(side * 0.134, 0.192, 0.030),
+        new THREE.Vector3(side * 0.068, 0.256, 0.038),
       ];
 
   const curve = new THREE.CatmullRomCurve3(pts);
@@ -2272,20 +2272,20 @@ export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): TH
     const N = frames.normals[ci];
     const B = frames.binormals[ci];
 
-    // Plump thick muscular base tapering smoothly to a cute rounded glossy coral-peach pincer tip!
+    // Sleek sculpted curved pincer blades (tapered gracefully so the wide open crescent claw mouth dominates!)
     let rMajor: number;
     let rMinor: number;
     if (isStart || isEnd) {
       rMajor = 0.002;
       rMinor = 0.002;
     } else if (isInnerJaw) {
-      const env = (1 - Math.pow(t, 1.50)) * 0.042 + 0.017;
-      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.26);
-      rMinor = rMajor * 0.88;
+      const env = (1 - Math.pow(t, 1.45)) * 0.032 + 0.012;
+      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.24);
+      rMinor = rMajor * 0.80;
     } else {
-      const env = (1 - Math.pow(t, 1.50)) * 0.050 + 0.019;
-      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.26);
-      rMinor = rMajor * 0.88;
+      const env = (1 - Math.pow(t, 1.45)) * 0.038 + 0.013;
+      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.24);
+      rMinor = rMajor * 0.80;
     }
 
     for (let j = 0; j <= radSegs; j++) {

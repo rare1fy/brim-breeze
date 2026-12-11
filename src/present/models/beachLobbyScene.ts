@@ -1436,41 +1436,41 @@ export class BeachLobbyScene {
 
       const armCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.082, 0.024, 0.042),
-        new THREE.Vector3(side * 0.148, 0.088, 0.068),
+        new THREE.Vector3(side * 0.076, 0.020, 0.038),
+        new THREE.Vector3(side * 0.136, 0.076, 0.062),
       ]);
-      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.044, 0.042, 10, 10), jointMat);
+      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.038, 0.034, 10, 10), jointMat);
       armMesh.castShadow = true;
       shoulder.add(armMesh);
 
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), limbMat);
-      elbow.position.set(side * 0.094, 0.034, 0.048);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), limbMat);
+      elbow.position.set(side * 0.088, 0.030, 0.044);
       shoulder.add(elbow);
 
       const clawHead = new THREE.Group();
-      clawHead.position.set(side * 0.146, 0.086, 0.066);
-      // Generous cute chibi ACNH crab pincers held outward-upward so both big two-jaw claws pop cleanly on mobile!
-      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.32 : -0.36);
-      clawHead.scale.setScalar(side < 0 ? 1.52 : 1.44);
+      clawHead.position.set(side * 0.134, 0.074, 0.060);
+      // Compact wrist/palm + BIG wide-sweeping two-blade pincer jaws!
+      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.34 : -0.38);
+      clawHead.scale.setScalar(side < 0 ? 1.22 : 1.16);
       shoulder.add(clawHead);
 
-      // 1. Plump rounded coral claw palm joining both opposing pincer fingers seamlessly!
-      const palmGeo = new THREE.SphereGeometry(0.072, 14, 12);
-      palmGeo.scale(1.18, 1.06, 0.92);
+      // 1. Compact neat rounded coral palm base so the BIG sweeping pincer blades dominate the silhouette!
+      const palmGeo = new THREE.SphereGeometry(0.054, 14, 12);
+      palmGeo.scale(1.06, 0.92, 0.84);
       const palmMesh = new THREE.Mesh(palmGeo, limbMat);
-      palmMesh.position.set(side * 0.022, 0.044, 0.014);
+      palmMesh.position.set(side * 0.014, 0.030, 0.010);
       palmMesh.castShadow = true;
       clawHead.add(palmMesh);
 
-      // 2. Sculpted curved OUTER pincer finger
+      // 2. Sculpted BIG curved OUTER pincer blade
       const outerGeo = buildSculptedCrabPincerGeo(side, false);
       const outerMesh = new THREE.Mesh(outerGeo, clawMat);
       outerMesh.castShadow = true;
       clawHead.add(outerMesh);
 
-      // 3. Sculpted opposing curved INNER pincer finger (articulated snapping jaw forming crisp symmetric V-mouth!)
+      // 3. Sculpted BIG opposing curved INNER pincer blade (wide dramatic crescent claw opening!)
       const thumb = new THREE.Group();
-      thumb.position.set(side * 0.002, 0.056, 0.014);
+      thumb.position.set(-side * 0.008, 0.044, 0.012);
       const innerGeo = buildSculptedCrabPincerGeo(side, true);
       const innerMesh = new THREE.Mesh(innerGeo, clawMat);
       innerMesh.castShadow = true;
