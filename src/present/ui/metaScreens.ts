@@ -16,6 +16,12 @@ import {
   type BrimSpriteId,
   type BrimSpriteKit,
 } from './spriteKit';
+import {
+  easeOutBack,
+  easeOutQuart,
+  jellyWave,
+  type UiMotionController,
+} from './uiMotion';
 
 export type UiScreenId =
   | 'splash'
@@ -74,6 +80,7 @@ export interface MetaRenderState {
   canUndo: boolean;
   bannerToast: { text: string; alpha: number } | null;
   skuIcons: Record<SkuId, HTMLCanvasElement> | null;
+  motion: UiMotionController;
 }
 
 export const VINYL_TRACKS: readonly string[] = [
@@ -231,6 +238,34 @@ function drawStripedProgress(
   ctx.restore();
 }
 
+/** Draws a gentle periodic diagonal gloss sheen inside a rounded pill CTA! */
+function drawCtaSheen(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  clock: number,
+  period = 3.6,
+): void {
+  const phase = (clock % period) / period;
+  if (phase > 0.26) return;
+  const u = phase / 0.26;
+  const sweepX = x - w * 0.3 + u * (w * 1.6);
+  ctx.save();
+  roundRectPath(ctx, x + 2, y + 2, w - 4, h - 4, h * 0.48);
+  ctx.clip();
+  ctx.translate(sweepX, y + h * 0.5);
+  ctx.rotate(0.32);
+  const grad = ctx.createLinearGradient(-24, 0, 24, 0);
+  grad.addColorStop(0, 'rgba(255, 255, 248, 0.0)');
+  grad.addColorStop(0.5, 'rgba(255, 255, 248, 0.28)');
+  grad.addColorStop(1, 'rgba(255, 255, 248, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(-24, -h * 1.2, 48, h * 2.4);
+  ctx.restore();
+}
+
 function drawToggleSwitch(
   ctx: CanvasRenderingContext2D,
   kit: BrimSpriteKit,
@@ -238,10 +273,12 @@ function drawToggleSwitch(
   y: number,
   w: number,
   h: number,
-  on: boolean,
+  onOrFrac: boolean | number,
   showText = false,
 ): void {
-  if (on && kit.get('toggle_switch_on_teal')) {
+  const t = typeof onOrFrac === 'number' ? Math.max(0, Math.min(1, onOrFrac)) : onOrFrac ? 1 : 0;
+  const on = t >= 0.5;
+  if (t > 0.985 && kit.get('toggle_switch_on_teal')) {
     kit.draw(ctx, 'toggle_switch_on_teal', x, y, w, h);
     if (showText) {
       drawRoundedText(ctx, '开启', x + w * 0.28, y + h * 0.51, {
@@ -254,16 +291,24 @@ function drawToggleSwitch(
   }
   ctx.save();
   roundRectPath(ctx, x, y, w, h, h * 0.5);
-  ctx.fillStyle = on ? '#2ebca7' : '#d8c5a8';
+  // Smooth color interpolation between warm sand (#d8c5a8) and island teal (#2ebca7)
+  const r = Math.round(216 + (46 - 216) * t);
+  const g = Math.round(197 + (188 - 197) * t);
+  const b = Math.round(168 + (167 - 168) * t);
+  ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
   ctx.fill();
   const knobR = h * 0.38;
-  const kx = on ? x + w - h * 0.5 : x + h * 0.5;
+  const kx = x + h * 0.5 + (w - h) * t;
+  // Subtle marshmallow stretch mid-slide!
+  const midStretch = Math.sin(t * Math.PI) * 0.14;
+  ctx.translate(kx, y + h * 0.5);
+  ctx.scale(1 + midStretch, 1 - midStretch * 0.55);
   ctx.fillStyle = '#fffdf7';
   ctx.shadowColor = 'rgba(72, 50, 32, 0.22)';
   ctx.shadowBlur = 4;
   ctx.shadowOffsetY = 1.5;
   ctx.beginPath();
-  ctx.arc(kx, y + h * 0.5, knobR, 0, Math.PI * 2);
+  ctx.arc(0, 0, knobR, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   if (showText) {
@@ -285,39 +330,47 @@ export function drawMetaScreen(
   st: MetaRenderState,
   hits: HitRegion[],
 ): void {
-  switch (st.screen) {
-    case 'splash':
-      drawU01Splash(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'lobby':
-      drawU02Lobby(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'levels':
-      drawU07LevelMap(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'book':
-      drawU08CollectionBook(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'daily':
-      drawU09DailySpecial(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'leaderboard':
-      drawU10Leaderboard(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'jukebox':
-      drawU11Jukebox(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'pause':
-      drawU13PauseNookPhone(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'victory':
-      drawU14VictoryCard(ctx, W, H, safe, kit, st, hits);
-      break;
-    case 'rescue':
-      drawU15RescueModal(ctx, W, H, safe, kit, st, hits);
-      break;
-    default:
-      break;
+  const isCloudModal =
+    st.screen === 'levels' ||
+    st.screen === 'book' ||
+    st.screen === 'daily' ||
+    st.screen === 'leaderboard' ||
+    st.screen === 'jukebox';
+
+  if (isCloudModal) {
+    const ent = st.motion.getModalEntrance();
+    drawModalScrim(ctx, W, H, 0.28 * ent.alpha);
+    ctx.save();
+    ctx.globalAlpha = ent.alpha;
+    ctx.translate(W * 0.5, H * 0.5 + ent.offsetY);
+    ctx.scale(ent.scaleX, ent.scaleY);
+    ctx.translate(-W * 0.5, -H * 0.5);
+    if (st.screen === 'levels') drawU07LevelMap(ctx, W, H, safe, kit, st, hits);
+    else if (st.screen === 'book') drawU08CollectionBook(ctx, W, H, safe, kit, st, hits);
+    else if (st.screen === 'daily') drawU09DailySpecial(ctx, W, H, safe, kit, st, hits);
+    else if (st.screen === 'leaderboard') drawU10Leaderboard(ctx, W, H, safe, kit, st, hits);
+    else if (st.screen === 'jukebox') drawU11Jukebox(ctx, W, H, safe, kit, st, hits);
+    ctx.restore();
+  } else {
+    switch (st.screen) {
+      case 'splash':
+        drawU01Splash(ctx, W, H, safe, kit, st, hits);
+        break;
+      case 'lobby':
+        drawU02Lobby(ctx, W, H, safe, kit, st, hits);
+        break;
+      case 'pause':
+        drawU13PauseNookPhone(ctx, W, H, safe, kit, st, hits);
+        break;
+      case 'victory':
+        drawU14VictoryCard(ctx, W, H, safe, kit, st, hits);
+        break;
+      case 'rescue':
+        drawU15RescueModal(ctx, W, H, safe, kit, st, hits);
+        break;
+      default:
+        break;
+    }
   }
 
   // Optional friendly floating toast pill (e.g. supply claimed!)
@@ -436,22 +489,24 @@ function drawU02Lobby(
     maxWidth: barW - avSize - 8,
   });
 
-  // Settings gear circle pebble right beside player bar
+  // Settings gear circle pebble right beside player bar (with Q-bouncy press squish!)
   const gearS = barH * 0.86;
   const gearX = padX + barW + 6;
   const gearY = topY + (barH - gearS) * 0.5;
-  kit.draw(ctx, 'btn_gear_circle_base', gearX, gearY, gearS, gearS);
-  kit.drawContain(ctx, 'icon_gear_settings', gearX + gearS * 0.5, gearY + gearS * 0.5, gearS * 0.56, gearS * 0.56);
+  st.motion.withButtonTransform(ctx, 'open_pause', gearX + gearS * 0.5, gearY + gearS * 0.5, () => {
+    kit.draw(ctx, 'btn_gear_circle_base', gearX, gearY, gearS, gearS);
+    kit.drawContain(ctx, 'icon_gear_settings', gearX + gearS * 0.5, gearY + gearS * 0.5, gearS * 0.56, gearS * 0.56);
+  });
   hits.push({ id: 'open_pause', x: gearX - 4, y: gearY - 4, w: gearS + 8, h: gearS + 8 });
 
-  // 2. Centered Floating Driftwood Brand Logo (higher so 3D beer bottle & crab breathe in center!)
+  // 2. Centered Floating Driftwood Brand Logo (gentle sea-breeze float + tiny joyful breath!)
   const isShort = W / Math.max(1, H) > 0.51;
   const logoW = Math.min(W * (isShort ? 0.58 : 0.64), 258);
   const logoH = logoW / Math.max(1, kit.aspect('logo_brim_breeze_driftwood'));
-  const logoY = topY + barH + logoH * 0.5 + Math.max(6, H * 0.012) + Math.sin(st.clock * 1.7) * 2.5;
+  const logoY = topY + barH + logoH * 0.5 + Math.max(6, H * 0.012) + Math.sin(st.clock * 1.7) * 2.8;
   kit.drawFitWidth(ctx, 'logo_brim_breeze_driftwood', W * 0.5, logoY, logoW, 0.5);
 
-  // 3. Four IAA Floating Wing Badges (Left: 排行榜 / 图鉴; Right: 补给 / 点唱机)
+  // 3. Four IAA Floating Wing Badges (staggered gentle breeze bob + Q-bouncy press squish!)
   const wingS = Math.max(58, Math.min(72, W * 0.168));
   const wingY1 = Math.max(logoY + logoH * 0.36, H * 0.285);
   const wingY2 = wingY1 + wingS + Math.max(10, H * 0.016);
@@ -461,65 +516,76 @@ function drawU02Lobby(
   const drawWing = (
     id: string,
     x: number,
-    y: number,
+    yBase: number,
+    phase: number,
     icon: BrimSpriteId,
     label: string,
     badge?: { text: string; bg: 'yellow' | 'coral' },
   ) => {
-    kit.draw(ctx, 'wing_circle_base', x, y, wingS, wingS);
-    kit.drawContain(ctx, icon, x + wingS * 0.5, y + wingS * 0.40, wingS * 0.56, wingS * 0.48);
-    drawRoundedText(ctx, label, x + wingS * 0.5, y + wingS * 0.78, {
-      weight: 800,
-      size: Math.max(11.5, wingS * 0.185),
-      color: '#5c3f2b',
-    });
-    if (badge) {
-      const bx = x + wingS * 0.82;
-      const by = y + wingS * 0.12;
-      if (badge.bg === 'coral') {
+    const y = yBase + Math.sin(st.clock * 2.0 + phase) * 2.2;
+    const cx = x + wingS * 0.5;
+    const cy = y + wingS * 0.5;
+    st.motion.withButtonTransform(ctx, id, cx, cy, () => {
+      kit.draw(ctx, 'wing_circle_base', x, y, wingS, wingS);
+      kit.drawContain(ctx, icon, cx, y + wingS * 0.40, wingS * 0.56, wingS * 0.48);
+      drawRoundedText(ctx, label, cx, y + wingS * 0.78, {
+        weight: 800,
+        size: Math.max(11.5, wingS * 0.185),
+        color: '#5c3f2b',
+      });
+      if (badge) {
+        const bx = x + wingS * 0.82;
+        const by = y + wingS * 0.12;
+        // Cute periodic lively hop-wiggle on unread coral reward badge!
+        const hopCycle = (st.clock + phase) % 2.6;
+        const hop = badge.bg === 'coral' && hopCycle < 0.45 ? Math.sin((hopCycle / 0.45) * Math.PI) : 0;
+        const bSc = 1 + hop * 0.18;
         ctx.save();
-        ctx.fillStyle = '#f26956';
-        ctx.shadowColor = 'rgba(130, 42, 30, 0.25)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetY = 1.5;
-        ctx.beginPath();
-        ctx.arc(bx, by, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.strokeStyle = '#fff9ea';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        ctx.translate(bx, by - hop * 3.5);
+        ctx.scale(bSc, bSc);
+        if (badge.bg === 'coral') {
+          ctx.fillStyle = '#f26956';
+          ctx.shadowColor = 'rgba(130, 42, 30, 0.25)';
+          ctx.shadowBlur = 4;
+          ctx.shadowOffsetY = 1.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          ctx.strokeStyle = '#fff9ea';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          drawRoundedText(ctx, badge.text, 0, 0.5, { weight: 800, size: 11, color: '#fffef8' });
+        } else {
+          roundRectPath(ctx, -22, -11, 44, 22, 11);
+          ctx.fillStyle = '#ffe06b';
+          ctx.fill();
+          ctx.strokeStyle = '#fff9e4';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          drawRoundedText(ctx, badge.text, 0, 0.5, { weight: 800, size: 11, color: '#6b4728' });
+        }
         ctx.restore();
-        drawRoundedText(ctx, badge.text, bx, by + 0.5, { weight: 800, size: 11, color: '#fffef8' });
-      } else {
-        ctx.save();
-        roundRectPath(ctx, bx - 22, by - 11, 44, 22, 11);
-        ctx.fillStyle = '#ffe06b';
-        ctx.fill();
-        ctx.strokeStyle = '#fff9e4';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-        drawRoundedText(ctx, badge.text, bx, by + 0.5, { weight: 800, size: 11, color: '#6b4728' });
       }
-    }
-    hits.push({ id, x: x - 4, y: y - 4, w: wingS + 8, h: wingS + 8 });
+    });
+    hits.push({ id, x: x - 4, y: yBase - 4, w: wingS + 8, h: wingS + 8 });
   };
 
-  drawWing('open_leaderboard', leftX, wingY1, 'icon_trophy_shell', '排行榜', {
+  drawWing('open_leaderboard', leftX, wingY1, 0.0, 'icon_trophy_shell', '排行榜', {
     text: `第${rankInfo.rank}`,
     bg: 'yellow',
   });
-  drawWing('open_book', leftX, wingY2, 'icon_book_leaf', '图鉴');
+  drawWing('open_book', leftX, wingY2, 1.4, 'icon_book_leaf', '图鉴');
   drawWing(
     'claim_supply',
     rightX,
     wingY1,
+    0.7,
     'icon_supply_bag',
     '补给',
     st.supplyClaimedToday ? undefined : { text: '领', bg: 'coral' },
   );
-  drawWing('open_jukebox', rightX, wingY2, 'icon_vinyl_disc_note', '点唱机');
+  drawWing('open_jukebox', rightX, wingY2, 2.1, 'icon_vinyl_disc_note', '点唱机');
 
   // 4. Bottom IAA Conversion Dock (Main Arched Teal CTA + Streak Tag + 2 Slim Pills)
   const botBase = H - safe.bottom - Math.max(14, H * 0.022);
@@ -530,42 +596,42 @@ function drawU02Lobby(
   const subW = (dockW - subGap) * 0.5;
   const subY = botBase - subH;
 
-  // Main Arched Teal CTA locked strictly to native 1172x351 aspect ratio (ZERO squash!)
+  // Main Arched Teal CTA locked strictly to native 1172x351 aspect ratio + gentle breath, shine sheen & Q-bounce press!
   const ctaH = dockW * (351 / 1172);
   const ctaY = subY - ctaH - 10;
-  const pulse = 1 + Math.sin(st.clock * 2.6) * 0.012;
-  ctx.save();
-  ctx.translate(W * 0.5, ctaY + ctaH * 0.5);
-  ctx.scale(pulse, pulse);
-  kit.draw(ctx, 'cta_primary_teal_arched', -dockW * 0.5, -ctaH * 0.5, dockW, ctaH);
-  const curLv = highestUnlockedLevel(st.completedIds);
-  const chIdx = Math.min(CHAPTER_THEMES.length - 1, Math.floor((curLv - 1) / 5));
-  const chName = CHAPTER_THEMES[chIdx] ?? '海风序曲';
-  drawRoundedText(ctx, '开始营业', 0, -ctaH * 0.11, {
-    weight: 900,
-    size: Math.max(23, Math.min(29, ctaH * 0.34)),
-    color: '#fffef8',
-    shadowColor: 'rgba(24, 96, 86, 0.35)',
-    shadowBlur: 5,
-    shadowY: 2,
-  });
-  drawRoundedText(ctx, `第 ${curLv} 关 · ${chName}`, 0, ctaH * 0.25, {
-    weight: 700,
-    size: Math.max(12, Math.min(14, ctaH * 0.165)),
-    color: '#e8fff9',
-  });
-  ctx.restore();
+  const pulse = 1 + Math.sin(st.clock * 2.8) * 0.015;
+  st.motion.withButtonTransform(ctx, 'start_play', W * 0.5, ctaY + ctaH * 0.5, () => {
+    kit.draw(ctx, 'cta_primary_teal_arched', dockX, ctaY, dockW, ctaH);
+    drawCtaSheen(ctx, dockX, ctaY, dockW, ctaH, st.clock, 3.8);
+    const curLv = highestUnlockedLevel(st.completedIds);
+    const chIdx = Math.min(CHAPTER_THEMES.length - 1, Math.floor((curLv - 1) / 5));
+    const chName = CHAPTER_THEMES[chIdx] ?? '海风序曲';
+    drawRoundedText(ctx, '开始营业', W * 0.5, ctaY + ctaH * 0.39, {
+      weight: 900,
+      size: Math.max(23, Math.min(29, ctaH * 0.34)),
+      color: '#fffef8',
+      shadowColor: 'rgba(24, 96, 86, 0.35)',
+      shadowBlur: 5,
+      shadowY: 2,
+    });
+    drawRoundedText(ctx, `第 ${curLv} 关 · ${chName}`, W * 0.5, ctaY + ctaH * 0.75, {
+      weight: 700,
+      size: Math.max(12, Math.min(14, ctaH * 0.165)),
+      color: '#e8fff9',
+    });
+  }, pulse);
   hits.push({ id: 'start_play', x: dockX, y: ctaY, w: dockW, h: ctaH });
 
-  // Coral streak badge tilted top-right of main CTA
+  // Coral streak badge tilted top-right of main CTA with subtle lively tilt sway!
   if (st.streak > 0) {
     const tagW = 86;
     const tagH = 38;
     const tagX = dockX + dockW - tagW + 6;
     const tagY = ctaY - 12;
+    const sway = Math.sin(st.clock * 3.1) * 0.045;
     ctx.save();
     ctx.translate(tagX + tagW * 0.5, tagY + tagH * 0.5);
-    ctx.rotate(0.11);
+    ctx.rotate(0.11 + sway);
     kit.drawPill(ctx, 'tag_streak_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.30);
     drawRoundedText(ctx, `🔥 ${st.streak}连胜`, 0, 1, {
       weight: 800,
@@ -575,22 +641,26 @@ function drawU02Lobby(
     ctx.restore();
   }
 
-  // Left secondary cream pill: 海岛百关 X/100 (aspect-safe 3-slice!)
-  kit.drawPill(ctx, 'pill_secondary_cream', dockX, subY, subW, subH, 0.34);
-  drawRoundedText(ctx, `海岛百关 ${st.completedIds.size}/${TOTAL_LEVELS}`, dockX + subW * 0.5, subY + subH * 0.51, {
-    weight: 800,
-    size: Math.max(12.5, Math.min(14.5, subW * 0.092)),
-    color: '#5b3f2b',
+  // Left secondary cream pill: 海岛百关 X/100 (Q-bouncy press!)
+  st.motion.withButtonTransform(ctx, 'open_levels', dockX + subW * 0.5, subY + subH * 0.5, () => {
+    kit.drawPill(ctx, 'pill_secondary_cream', dockX, subY, subW, subH, 0.34);
+    drawRoundedText(ctx, `海岛百关 ${st.completedIds.size}/${TOTAL_LEVELS}`, dockX + subW * 0.5, subY + subH * 0.51, {
+      weight: 800,
+      size: Math.max(12.5, Math.min(14.5, subW * 0.092)),
+      color: '#5b3f2b',
+    });
   });
   hits.push({ id: 'open_levels', x: dockX, y: subY, w: subW, h: subH });
 
-  // Right secondary yellow-cream pill: 每日特调 ×2 (aspect-safe 3-slice!)
+  // Right secondary yellow-cream pill: 每日特调 ×2 (Q-bouncy press!)
   const rPillX = dockX + subW + subGap;
-  kit.drawPill(ctx, 'btn_cta_yellow_stripe', rPillX, subY, subW, subH, 0.34);
-  drawRoundedText(ctx, '每日特调 ×2', rPillX + subW * 0.5, subY + subH * 0.51, {
-    weight: 800,
-    size: Math.max(13, Math.min(15, subW * 0.095)),
-    color: '#5b3f2b',
+  st.motion.withButtonTransform(ctx, 'open_daily', rPillX + subW * 0.5, subY + subH * 0.5, () => {
+    kit.drawPill(ctx, 'btn_cta_yellow_stripe', rPillX, subY, subW, subH, 0.34);
+    drawRoundedText(ctx, '每日特调 ×2', rPillX + subW * 0.5, subY + subH * 0.51, {
+      weight: 800,
+      size: Math.max(13, Math.min(15, subW * 0.095)),
+      color: '#5b3f2b',
+    });
   });
   hits.push({ id: 'open_daily', x: rPillX, y: subY, w: subW, h: subH });
 }
@@ -605,7 +675,6 @@ function drawCloudModalShell(
   kit: BrimSpriteKit,
   hits: HitRegion[],
 ): { x: number; y: number; w: number; h: number; closeX: number; closeY: number } {
-  drawModalScrim(ctx, W, H, 0.28);
   const topPad = Math.max(safe.top + 24, H * 0.075);
   const botPad = Math.max(safe.bottom + 14, H * 0.025);
   const maxW = Math.min(W * 0.94, 412);
@@ -1112,7 +1181,7 @@ function drawU09DailySpecial(
 
   const barY = progTop + Math.max(58, m.h * 0.105);
   const barH = 14;
-  drawStripedProgress(ctx, kit, banX + 4, barY, innerW - 8, barH, Math.min(1, checkedCnt / 15));
+  drawStripedProgress(ctx, kit, banX + 4, barY, innerW - 8, barH, Math.max(0, Math.min(1, st.motion.dailyBar.value)));
 
   const milestones: Array<{ frac: number; icon: BrimSpriteId; label: string }> = [
     { frac: 0.36, icon: 'icon_milestone_gift_7d', label: '7天' },
@@ -1515,7 +1584,7 @@ function drawU11Jukebox(
   hits.push({ id: 'close_modal', x: ctaX, y: ctaY, w: ctaW, h: ctaH });
 }
 
-// ── U13: 营业暂停 (NookPhone Pause & Settings, ZERO GM!) ──
+// ── U13: 营业暂停 (NookPhone Pause & Settings, ZERO GM! Q-bouncy entrance + smooth spring sliders!) ──
 function drawU13PauseNookPhone(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1525,7 +1594,8 @@ function drawU13PauseNookPhone(
   st: MetaRenderState,
   hits: HitRegion[],
 ): void {
-  drawModalScrim(ctx, W, H, 0.36);
+  const ent = st.motion.getModalEntrance();
+  drawModalScrim(ctx, W, H, 0.36 * ent.alpha);
 
   // Lock strictly to panel_nookphone_pebble native 1264x2209 aspect ratio (0.5722) — ZERO squash!
   // Cap height gently on short screens (e.g. 375x667) so bottom clears the 4 tool pebbles cleanly.
@@ -1535,6 +1605,12 @@ function drawU13PauseNookPhone(
   const { w: phW, h: phH } = fitAspectRect(maxW, maxH, 1264 / 2209);
   const phX = (W - phW) * 0.5;
   const phY = safe.top + (H - safe.top - safe.bottom - phH) * (isShort ? 0.34 : 0.48);
+
+  ctx.save();
+  ctx.globalAlpha = ent.alpha;
+  ctx.translate(W * 0.5, phY + phH * 0.5 + ent.offsetY);
+  ctx.scale(ent.scaleX, ent.scaleY);
+  ctx.translate(-W * 0.5, -(phY + phH * 0.5));
   kit.draw(ctx, 'panel_nookphone_pebble', phX, phY, phW, phH);
 
   // Top NookPhone Status Bar: live HH:MM + close X
@@ -1548,7 +1624,9 @@ function drawU13PauseNookPhone(
   const closeS = Math.max(28, phW * 0.102);
   const closeX = phX + phW - closeS - phW * 0.072;
   const closeY = phY + phH * 0.044;
-  kit.draw(ctx, 'btn_close_x', closeX, closeY, closeS, closeS);
+  st.motion.withButtonTransform(ctx, 'close_modal', closeX + closeS * 0.5, closeY + closeS * 0.5, () => {
+    kit.draw(ctx, 'btn_close_x', closeX, closeY, closeS, closeS);
+  });
   hits.push({ id: 'close_modal', x: closeX - 8, y: closeY - 8, w: closeS + 16, h: closeS + 16 });
 
   const fromGameplay = st.returnScreen === 'gameplay';
@@ -1581,14 +1659,16 @@ function drawU13PauseNookPhone(
   ctx.stroke();
   ctx.restore();
 
-  // Interactive Volume Sliders (BGM + SFX)
+  // Interactive Smooth Spring Volume Sliders (BGM + SFX)
   const drawSliderRow = (
     hitId: string,
     label: string,
-    val: number,
+    smoothVal: number,
+    targetVal: number,
     yTop: number,
   ) => {
-    const pct = Math.round(val * 100);
+    const pct = Math.round(targetVal * 100);
+    const clampedSmooth = Math.max(0, Math.min(1, smoothVal));
     const labelSz = Math.max(12.5, phW * 0.044);
     drawRoundedText(ctx, label, phX + padX, yTop, {
       weight: 800,
@@ -1605,15 +1685,18 @@ function drawU13PauseNookPhone(
 
     const trY = yTop + phH * 0.032;
     const trH = Math.max(12, phH * 0.024);
-    drawStripedProgress(ctx, kit, phX + padX, trY, innerW, trH, val);
-    const kx = phX + padX + Math.max(10, Math.min(innerW - 10, innerW * val));
+    drawStripedProgress(ctx, kit, phX + padX, trY, innerW, trH, clampedSmooth);
+    const kx = phX + padX + Math.max(10, Math.min(innerW - 10, innerW * clampedSmooth));
+    const movingBoost = Math.abs(targetVal - clampedSmooth) > 0.01 ? 1.12 : 1.0;
     ctx.save();
+    ctx.translate(kx, trY + trH * 0.5);
+    ctx.scale(movingBoost, movingBoost);
     ctx.fillStyle = '#fffdf7';
     ctx.shadowColor = 'rgba(72, 50, 32, 0.24)';
     ctx.shadowBlur = 5;
     ctx.shadowOffsetY = 2;
     ctx.beginPath();
-    ctx.arc(kx, trY + trH * 0.5, trH * 0.90, 0, Math.PI * 2);
+    ctx.arc(0, 0, trH * 0.90, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = '#e8d5b8';
@@ -1630,10 +1713,10 @@ function drawU13PauseNookPhone(
     });
   };
 
-  drawSliderRow('slider_bgm', '背景音乐', st.muted ? 0 : st.bgmVolume, phY + phH * 0.285);
-  drawSliderRow('slider_sfx', '倒酒与出杯音效', st.muted ? 0 : st.sfxVolume, phY + phH * 0.395);
+  drawSliderRow('slider_bgm', '背景音乐', st.motion.bgmBar.value, st.muted ? 0 : st.bgmVolume, phY + phH * 0.285);
+  drawSliderRow('slider_sfx', '倒酒与出杯音效', st.motion.sfxBar.value, st.muted ? 0 : st.sfxVolume, phY + phH * 0.395);
 
-  // Haptic Feedback Toggle
+  // Smooth Sliding Haptic Feedback Toggle
   const hapY = phY + phH * 0.512;
   drawRoundedText(ctx, '触感震动反馈', phX + padX, hapY, {
     weight: 800,
@@ -1643,7 +1726,7 @@ function drawU13PauseNookPhone(
   });
   const swW = Math.max(66, phW * 0.23);
   const swH = Math.max(26, phH * 0.050);
-  drawToggleSwitch(ctx, kit, phX + phW - padX - swW, hapY - swH * 0.5, swW, swH, st.hapticsOn, true);
+  drawToggleSwitch(ctx, kit, phX + phW - padX - swW, hapY - swH * 0.5, swW, swH, st.motion.hapticsToggle.value, true);
   hits.push({
     id: 'toggle_haptics',
     x: phX + phW - padX - swW - 8,
@@ -1663,51 +1746,59 @@ function drawU13PauseNookPhone(
   const pillW = Math.max(82, phW * 0.28);
   const pillH = Math.max(26, phH * 0.048);
   const pillX = phX + phW - padX - pillW;
-  kit.drawPill(ctx, 'pill_setting_value_beige', pillX, weaY - pillH * 0.5, pillW, pillH, 0.34);
-  const wLabel = st.autoWeather ? '随关自动' : WEATHER_SHORT[st.weather];
-  drawRoundedText(ctx, wLabel, pillX + pillW * 0.5, weaY + 0.5, {
-    weight: 800,
-    size: Math.max(11.5, phW * 0.038),
-    color: '#634631',
+  st.motion.withButtonTransform(ctx, 'cycle_weather_mode', pillX + pillW * 0.5, weaY, () => {
+    kit.drawPill(ctx, 'pill_setting_value_beige', pillX, weaY - pillH * 0.5, pillW, pillH, 0.34);
+    const wLabel = st.autoWeather ? '随关自动' : WEATHER_SHORT[st.weather];
+    drawRoundedText(ctx, wLabel, pillX + pillW * 0.5, weaY + 0.5, {
+      weight: 800,
+      size: Math.max(11.5, phW * 0.038),
+      color: '#634631',
+    });
   });
   hits.push({ id: 'cycle_weather_mode', x: pillX - 4, y: weaY - pillH * 0.5 - 4, w: pillW + 8, h: pillH + 8 });
 
-  // Primary Teal CTA: 继续营业 / 保存并返回 (aspect-safe!)
+  // Primary Teal CTA: 继续营业 / 保存并返回 (Q-bouncy press!)
   const ctaY = phY + phH * 0.648;
   const ctaH = Math.min(phH * 0.102, innerW * (351 / 1172) * 1.06);
-  kit.drawPill(ctx, 'cta_primary_teal_arched', phX + padX, ctaY, innerW, ctaH, 0.28);
-  drawRoundedText(ctx, fromGameplay ? '继续营业' : '保存并返回', W * 0.5, ctaY + ctaH * 0.51, {
-    weight: 900,
-    size: Math.max(17, ctaH * 0.37),
-    color: '#fffef8',
+  st.motion.withButtonTransform(ctx, 'close_modal', W * 0.5, ctaY + ctaH * 0.5, () => {
+    kit.drawPill(ctx, 'cta_primary_teal_arched', phX + padX, ctaY, innerW, ctaH, 0.28);
+    drawRoundedText(ctx, fromGameplay ? '继续营业' : '保存并返回', W * 0.5, ctaY + ctaH * 0.51, {
+      weight: 900,
+      size: Math.max(17, ctaH * 0.37),
+      color: '#fffef8',
+    });
   });
   hits.push({ id: 'close_modal', x: phX + padX, y: ctaY, w: innerW, h: ctaH });
 
-  // Twin Secondary Warm-Beige Pills: 重开本关 + 返回大厅 (matches U13 mockup!)
+  // Twin Secondary Warm-Beige Pills: 重开本关 + 返回大厅 (Q-bouncy press!)
   const twinY = ctaY + ctaH + phH * 0.020;
   const twinH = phH * 0.068;
   if (fromGameplay) {
     const gap = 8;
     const tw = (innerW - gap) * 0.5;
-    kit.drawPill(ctx, 'pill_setting_value_beige', phX + padX, twinY, tw, twinH, 0.34);
-    drawRoundedText(ctx, '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.51, {
-      weight: 800,
-      size: Math.max(13, phW * 0.043),
-      color: '#5a3d29',
+    st.motion.withButtonTransform(ctx, 'restart_level', phX + padX + tw * 0.5, twinY + twinH * 0.5, () => {
+      kit.drawPill(ctx, 'pill_setting_value_beige', phX + padX, twinY, tw, twinH, 0.34);
+      drawRoundedText(ctx, '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.51, {
+        weight: 800,
+        size: Math.max(13, phW * 0.043),
+        color: '#5a3d29',
+      });
     });
     hits.push({ id: 'restart_level', x: phX + padX, y: twinY, w: tw, h: twinH });
 
     const rx = phX + padX + tw + gap;
-    kit.drawPill(ctx, 'pill_setting_value_beige', rx, twinY, tw, twinH, 0.34);
-    drawRoundedText(ctx, '返回大厅', rx + tw * 0.5, twinY + twinH * 0.51, {
-      weight: 800,
-      size: Math.max(13, phW * 0.043),
-      color: '#5a3d29',
+    st.motion.withButtonTransform(ctx, 'go_lobby', rx + tw * 0.5, twinY + twinH * 0.5, () => {
+      kit.drawPill(ctx, 'pill_setting_value_beige', rx, twinY, tw, twinH, 0.34);
+      drawRoundedText(ctx, '返回大厅', rx + tw * 0.5, twinY + twinH * 0.51, {
+        weight: 800,
+        size: Math.max(13, phW * 0.043),
+        color: '#5a3d29',
+      });
     });
     hits.push({ id: 'go_lobby', x: rx, y: twinY, w: tw, h: twinH });
   }
 
-  // Bottom Link centered directly inside panel_nookphone_pebble's NATIVE baked dashed well (ZERO duplicate dashed box!)
+  // Bottom Link centered directly inside panel_nookphone_pebble's NATIVE baked dashed well
   const tutCy = phY + phH * 0.896;
   const tutW = innerW * 0.86;
   const tutH = phH * 0.068;
@@ -1717,9 +1808,10 @@ function drawU13PauseNookPhone(
     color: '#6e503a',
   });
   hits.push({ id: 'replay_ftue', x: W * 0.5 - tutW * 0.5, y: tutCy - tutH * 0.5, w: tutW, h: tutH });
+  ctx.restore();
 }
 
-// ── U14: 通关集章冲榜卡 (Victory Stamp Card) ──
+// ── U14: 通关集章冲榜卡 (Choreographed Victory Stamp Card: Elastic Pop, Rolling Score, 3-Star Sunbursts!) ──
 function drawU14VictoryCard(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1729,7 +1821,31 @@ function drawU14VictoryCard(
   st: MetaRenderState,
   hits: HitRegion[],
 ): void {
-  drawModalScrim(ctx, W, H, 0.36);
+  const ent = st.motion.getModalEntrance();
+  const scrimFade = Math.min(1, st.winAnimT / 0.24) * ent.alpha;
+  drawModalScrim(ctx, W, H, 0.36 * scrimFade);
+
+  // Subtle celebratory confetti petals & golden glints drifting gently behind the Victory stamp card!
+  if (st.winAnimT > 0.14) {
+    const confAlpha = Math.min(0.88, (st.winAnimT - 0.14) / 0.32);
+    const confettiColors = ['#ffe066', '#5ad6c0', '#ff8c7a', '#ffbad0', '#7fd8ff'];
+    ctx.save();
+    for (let i = 0; i < 16; i++) {
+      const seed = i * 37.3 + 11.7;
+      const fx = ((Math.sin(seed) * 0.5 + 0.5) * 0.92 + 0.04) * W + Math.sin(st.clock * 1.6 + i) * 14;
+      const fy = (((st.clock * (0.14 + (i % 4) * 0.03) + i * 0.17) % 1.15) - 0.08) * H;
+      const rot = st.clock * (2.2 + (i % 3)) + seed;
+      ctx.save();
+      ctx.globalAlpha = confAlpha * (0.45 + 0.35 * Math.sin(st.clock * 3.0 + i));
+      ctx.translate(fx, fy);
+      ctx.rotate(rot);
+      ctx.fillStyle = confettiColors[i % confettiColors.length];
+      roundRectPath(ctx, -5, -2.6, 10, 5.2, 2.4);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
 
   // Lock strictly to panel_nook_miles_card native 1387x1626 aspect ratio (0.8530) — ZERO squash!
   const maxW = Math.min(W * 0.90, 374);
@@ -1738,15 +1854,18 @@ function drawU14VictoryCard(
   const cX = (W - cW) * 0.5;
   const cY = Math.max(safe.top + 48, (H - cH) * 0.52);
 
-  // Smooth card pop-in
-  const popU = Math.min(1, st.winAnimT / 0.28);
-  const cardScale = 0.86 + 0.14 * (1 - Math.pow(1 - popU, 3));
+  // Juicy Q-bouncy elastic card entrance (`0.76 -> 1.055 -> 0.99 -> 1.0`) + subtle star-slam impact nudge!
+  const popU = Math.min(1, st.winAnimT / 0.36);
+  const baseCardSc = popU >= 1 ? 1 : 0.76 + 0.24 * easeOutBack(popU, 1.9);
+  const cardSquish = popU < 1 ? jellyWave(popU, 2.0, 4.8) * 0.06 : 0;
+  const cardLift = popU >= 1 ? 0 : (1 - Math.pow(1 - popU, 3)) * -20 + 20;
+
   ctx.save();
-  ctx.translate(W * 0.5, cY + cH * 0.5);
-  ctx.scale(cardScale, cardScale);
+  ctx.globalAlpha = Math.min(1, popU / 0.28);
+  ctx.translate(W * 0.5, cY + cH * 0.5 + cardLift);
+  ctx.scale(baseCardSc * (1 + cardSquish), baseCardSc * (1 - cardSquish * 1.08));
   ctx.translate(-W * 0.5, -(cY + cH * 0.5));
 
-  // panel_nook_miles_card ALREADY includes the curved cobalt swallowtail ribbon, beige stat pill, mint strip, and dashed line!
   kit.draw(ctx, 'panel_nook_miles_card', cX, cY, cW, cH);
 
   // Center chapter title directly inside panel_nook_miles_card's NATIVE curved cobalt ribbon!
@@ -1774,16 +1893,24 @@ function drawU14VictoryCard(
     color: '#5a3d29',
   });
 
-  // Stat line sits cleanly inside panel_nook_miles_card's native warm beige pill well
+  // Smooth rolling score count-up (`0 -> lastLevelScore` over 0.22..0.92s) + celebratory finish pop!
   const statW = cW * 0.74;
   const shownMoves = st.snap.moves > 0 ? st.snap.moves : 12;
+  const countU = Math.max(0, Math.min(1, (st.winAnimT - 0.22) / 0.70));
+  const rolledScore = Math.round(st.lastLevelScore * easeOutQuart(countU));
+  const finishPopT = Math.max(0, Math.min(1, (st.winAnimT - 0.92) / 0.34));
+  const scorePopSc = finishPopT > 0 && finishPopT < 1 ? 1 + Math.max(0, jellyWave(finishPopT, 2.0, 4.5)) * 0.14 : 1;
+  ctx.save();
+  ctx.translate(W * 0.5, cY + cH * 0.282);
+  ctx.scale(scorePopSc, scorePopSc);
   drawRoundedText(
     ctx,
-    `得分 ${fmtNum(st.lastLevelScore)} · ${shownMoves}步 · 最高${Math.max(1, st.maxComboThisLevel)}连击`,
-    W * 0.5,
-    cY + cH * 0.282,
+    `得分 ${fmtNum(rolledScore)} · ${shownMoves}步 · 最高${Math.max(1, st.maxComboThisLevel)}连击`,
+    0,
+    0,
     { weight: 800, size: Math.max(11.5, cW * 0.036), color: '#6b4d37', maxWidth: statW - 14 },
   );
+  ctx.restore();
 
   // 3 Arched Stamp Wells locked strictly to native 1258x491 ratio so all 3 wells are PERFECT circles!
   const wellW = cW * 0.86;
@@ -1793,21 +1920,46 @@ function drawU14VictoryCard(
   kit.draw(ctx, 'stamp_wells_arch_3x', wellX, wellY, wellW, wellH);
 
   const wellSpots = [
-    { cx: wellX + wellW * 0.168, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.22 },
-    { cx: wellX + wellW * 0.500, cy: wellY + wellH * 0.44, sz: wellH * 0.56, delay: 0.48 },
-    { cx: wellX + wellW * 0.832, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.74 },
+    { cx: wellX + wellW * 0.168, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.28 },
+    { cx: wellX + wellW * 0.500, cy: wellY + wellH * 0.44, sz: wellH * 0.56, delay: 0.52 },
+    { cx: wellX + wellW * 0.832, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.76 },
   ];
   for (let i = 0; i < 3; i++) {
     const sp = wellSpots[i];
     const earned = i < st.lastEarnedStars;
+    // Always show soft empty placeholder well underneath before earned star stamps down!
+    kit.drawContain(ctx, 'icon_star_empty', sp.cx, sp.cy, sp.sz * 0.80, sp.sz * 0.80, 0, earned ? 0.32 : 0.55);
+
     if (earned) {
-      const lt = Math.max(0, Math.min(1, (st.winAnimT - sp.delay) / 0.28));
+      const lt = Math.max(0, Math.min(1, (st.winAnimT - sp.delay) / 0.36));
       if (lt > 0) {
-        const sc = lt < 0.6 ? 0.2 + (lt / 0.6) * 1.12 : 1.32 - ((lt - 0.6) / 0.4) * 0.32;
-        kit.drawContain(ctx, 'icon_star_filled', sp.cx, sp.cy, sp.sz * sc, sp.sz * sc);
+        // Golden sunburst halo ring + 6 sparkling star rays radiating right on star stamp impact!
+        if (lt < 0.88) {
+          const ringU = lt / 0.88;
+          const ringR = sp.sz * (0.36 + ringU * 0.62);
+          ctx.save();
+          ctx.globalAlpha = (1 - ringU) * 0.78;
+          ctx.strokeStyle = '#ffd954';
+          ctx.lineWidth = Math.max(1.5, 4.5 * (1 - ringU));
+          ctx.beginPath();
+          ctx.arc(sp.cx, sp.cy, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let r = 0; r < 6; r++) {
+            const ang = (r / 6) * Math.PI * 2 + ringU * 0.45;
+            const d = sp.sz * (0.32 + ringU * 0.52);
+            const sx = sp.cx + Math.cos(ang) * d;
+            const sy = sp.cy + Math.sin(ang) * d;
+            kit.drawContain(ctx, 'vfx_pt_star_gold', sx, sy, 12 * (1 - ringU * 0.4), 12 * (1 - ringU * 0.4), ang, 1 - ringU);
+          }
+          ctx.restore();
+        }
+        // Juicy Q-bouncy elastic star stamp slam (`0.18 -> 1.38 -> 0.94 -> 1.0`) + playful spin snap!
+        const pop = easeOutBack(Math.min(1, lt * 1.25), 2.65);
+        const w = jellyWave(lt, 2.2, 4.4);
+        const sc = (0.18 + 0.82 * pop) * (1 + w * 0.08);
+        const rot = (1 - Math.min(1, lt * 1.6)) * (i === 1 ? -0.34 : i === 0 ? -0.42 : 0.42);
+        kit.drawContain(ctx, 'icon_star_filled', sp.cx, sp.cy, sp.sz * sc, sp.sz * sc, rot);
       }
-    } else {
-      kit.drawContain(ctx, 'icon_star_empty', sp.cx, sp.cy, sp.sz * 0.82, sp.sz * 0.82, 0, 0.55);
     }
   }
 
@@ -1829,35 +1981,47 @@ function drawU14VictoryCard(
     maxWidth: stripW - 48,
   });
 
-  // Bottom Row: 重玩 (warm sand pill) + 下一关 (arched teal CTA) — aspect-safe 3-slice!
+  // Bottom Row: 重玩 + 下一关 (staggered Q-bouncy entrance + gentle CTA breathing shine!)
   const btnY = cY + cH * 0.802;
   const btnH = Math.max(42, cH * 0.114);
   const gap = 10;
   const repW = stripW * 0.31;
   const nextW = stripW - repW - gap;
+  const ctaPopU = Math.max(0, Math.min(1, (st.winAnimT - 0.56) / 0.34));
+  const ctaSc = ctaPopU >= 1 ? 1 : 0.62 + 0.38 * easeOutBack(ctaPopU, 1.9);
+  const ctaAlpha = Math.min(1, ctaPopU / 0.35);
 
-  kit.drawPill(ctx, 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
-  drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.51, {
-    weight: 800,
-    size: Math.max(14.5, btnH * 0.33),
-    color: '#5a3d29',
-  });
+  ctx.save();
+  ctx.globalAlpha = ctaAlpha;
+  st.motion.withButtonTransform(ctx, 'restart_level', stripX + repW * 0.5, btnY + btnH * 0.5, () => {
+    kit.drawPill(ctx, 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
+    drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.51, {
+      weight: 800,
+      size: Math.max(14.5, btnH * 0.33),
+      color: '#5a3d29',
+    });
+  }, ctaSc);
   hits.push({ id: 'restart_level', x: stripX, y: btnY, w: repW, h: btnH });
 
   const nextX = stripX + repW + gap;
-  kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
-  const nextLabel = st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
-  drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.51, {
-    weight: 900,
-    size: Math.max(15, btnH * 0.34),
-    color: '#fffef8',
-  });
+  const nextBreath = ctaPopU >= 1 ? 1 + Math.sin(st.clock * 3.0) * 0.016 : ctaSc;
+  st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
+    kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
+    if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
+    const nextLabel = st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
+    drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.51, {
+      weight: 900,
+      size: Math.max(15, btnH * 0.34),
+      color: '#fffef8',
+    });
+  }, nextBreath);
   hits.push({ id: 'next_level', x: nextX, y: btnY, w: nextW, h: btnH });
+  ctx.restore();
 
   ctx.restore();
 }
 
-// ── U15: 吧台空位已满 (Board Full Rescue Modal) ──
+// ── U15: 吧台空位已满 (Board Full Rescue Modal — Q-bouncy entrance + tactile rescue CTAs!) ──
 function drawU15RescueModal(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1867,7 +2031,8 @@ function drawU15RescueModal(
   st: MetaRenderState,
   hits: HitRegion[],
 ): void {
-  drawModalScrim(ctx, W, H, 0.38);
+  const ent = st.motion.getModalEntrance();
+  drawModalScrim(ctx, W, H, 0.38 * ent.alpha);
 
   // Lock strictly to panel_cloud_rescue_blank native 1347x1127 aspect ratio (1.1952) — ZERO squash!
   const maxW = Math.min(W * 0.90, 376);
@@ -1875,6 +2040,12 @@ function drawU15RescueModal(
   const { w: cW, h: cH } = fitAspectRect(maxW, maxH, 1347 / 1127);
   const cX = (W - cW) * 0.5;
   const cY = Math.max(safe.top + 80, (H - cH) * 0.52);
+
+  ctx.save();
+  ctx.globalAlpha = ent.alpha;
+  ctx.translate(W * 0.5, cY + cH * 0.5 + ent.offsetY);
+  ctx.scale(ent.scaleX, ent.scaleY);
+  ctx.translate(-W * 0.5, -(cY + cH * 0.5));
 
   kit.draw(ctx, 'panel_cloud_rescue_blank', cX, cY, cW, cH);
 
@@ -1885,10 +2056,10 @@ function drawU15RescueModal(
   ctx.fill();
   ctx.restore();
 
-  // Tilted amber "提示" tag top-left
+  // Tilted amber "提示" tag top-left with playful lively wobble
   ctx.save();
   ctx.translate(cX + cW * 0.19, cY + cH * 0.09);
-  ctx.rotate(-0.14);
+  ctx.rotate(-0.14 + Math.sin(st.clock * 3.2) * 0.04);
   roundRectPath(ctx, -38, -16, 76, 32, 16);
   ctx.fillStyle = '#ee9b26';
   ctx.shadowColor = 'rgba(130, 74, 16, 0.25)';
@@ -1944,29 +2115,33 @@ function drawU15RescueModal(
     color: '#5a3d29',
   });
 
-  // Twin Rescue CTAs: 撤回一步 (Teal) + 敲开空位 (Yellow Stripe + Hammer) — crisp aspect-safe 3-slice!
+  // Twin Rescue CTAs: 撤回一步 (Teal) + 敲开空位 (Yellow Stripe + Hammer) with Q-bouncy press!
   const btnY = cY + cH * 0.655;
   const btnH = Math.max(42, cH * 0.150);
   const gap = 10;
   const btnW = (boxW - gap) * 0.5;
 
-  kit.drawPill(ctx, 'cta_primary_teal_arched', boxX, btnY, btnW, btnH, 0.30);
-  kit.drawContain(ctx, 'icon_tool_undo', boxX + 22, btnY + btnH * 0.5, 22, 22);
-  drawRoundedText(ctx, '撤回一步', boxX + btnW * 0.59, btnY + btnH * 0.51, {
-    weight: 900,
-    size: Math.max(13.5, btnH * 0.33),
-    color: '#fffef8',
+  st.motion.withButtonTransform(ctx, 'rescue_undo', boxX + btnW * 0.5, btnY + btnH * 0.5, () => {
+    kit.drawPill(ctx, 'cta_primary_teal_arched', boxX, btnY, btnW, btnH, 0.30);
+    kit.drawContain(ctx, 'icon_tool_undo', boxX + 22, btnY + btnH * 0.5, 22, 22);
+    drawRoundedText(ctx, '撤回一步', boxX + btnW * 0.59, btnY + btnH * 0.51, {
+      weight: 900,
+      size: Math.max(13.5, btnH * 0.33),
+      color: '#fffef8',
+    });
   });
   hits.push({ id: 'rescue_undo', x: boxX, y: btnY, w: btnW, h: btnH });
 
   const rx = boxX + btnW + gap;
-  kit.drawPill(ctx, 'btn_cta_yellow_stripe', rx, btnY, btnW, btnH, 0.30);
-  kit.drawContain(ctx, 'icon_tool_hammer', rx + 22, btnY + btnH * 0.5, 25, 25);
-  drawRoundedText(ctx, '敲开空位', rx + btnW * 0.59, btnY + btnH * 0.51, {
-    weight: 900,
-    size: Math.max(13.5, btnH * 0.33),
-    color: '#5a3d29',
-  });
+  st.motion.withButtonTransform(ctx, 'rescue_smash', rx + btnW * 0.5, btnY + btnH * 0.5, () => {
+    kit.drawPill(ctx, 'btn_cta_yellow_stripe', rx, btnY, btnW, btnH, 0.30);
+    kit.drawContain(ctx, 'icon_tool_hammer', rx + 22, btnY + btnH * 0.5, 25, 25);
+    drawRoundedText(ctx, '敲开空位', rx + btnW * 0.59, btnY + btnH * 0.51, {
+      weight: 900,
+      size: Math.max(13.5, btnH * 0.33),
+      color: '#5a3d29',
+    });
+  }, 1 + Math.sin(st.clock * 3.0) * 0.016);
   hits.push({ id: 'rescue_smash', x: rx, y: btnY, w: btnW, h: btnH });
 
   // Underlined restart link
@@ -1985,4 +2160,5 @@ function drawU15RescueModal(
   ctx.stroke();
   ctx.restore();
   hits.push({ id: 'restart_level', x: W * 0.5 - 64, y: linkY - 14, w: 128, h: 32 });
+  ctx.restore();
 }

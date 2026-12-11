@@ -309,6 +309,15 @@ function bootstrap(): void {
   let isDailyRun = false;
   let bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
   let bannerToast: { text: string; alpha: number; t: number } | null = null;
+  let pendingOutcome: {
+    kind: 'won' | 'lost';
+    stage: 'board_anim' | 'goal_settle' | 'finale';
+    elapsed: number;
+    stageElapsed: number;
+    celebrationFired: boolean;
+    alreadyShowedClearBanner?: boolean;
+    lossReason?: string;
+  } | null = null;
 
   const showToast = (text: string) => {
     bannerToast = { text, alpha: 1, t: 0 };
@@ -408,7 +417,9 @@ function bootstrap(): void {
     winStarChimesPlayed = 0;
     maxComboThisLevel = 1;
     levelScoreAccum = 0;
+    pendingOutcome = null;
     hud.vfx.clear();
+    hud.motion.resetForLevel(effective.id, 0, 0);
 
     boardView.setToolMode('none');
     boardView.syncSnapshot(engine.getState(), true);
@@ -476,14 +487,43 @@ function bootstrap(): void {
   const handleMoveResult = (res: MoveResult | null) => {
     if (!res) return;
     const snap = engine.getState();
-    boardView.playMoveResult(res, snap);
+    const animTiming = boardView.playMoveResult(res, snap);
     idleClock = 0;
     cachedIdleMove = null;
 
     if (res.comboLevel > maxComboThisLevel) maxComboThisLevel = res.comboLevel;
 
-    // Tally served counts & live score + trigger ACNH 2D Floating VFX Stickers & Particles!
+    // Tally served counts & live score + schedule 2D VFX in EXACT SYNC with 3D item flights & pack bursts!
     const mult = isDailyRun ? 2 : 1;
+    const openedBoxes = res.unwrappedBoxes.filter((b) => b.opened);
+    const packVfxDelay = animTiming.hasAnims ? Math.max(0.06, animTiming.maxFlightEnd + 0.14) : 0;
+
+    // Hold ONLY the exact positive quota & cooler delta until the flying goal pills land on the Top Goal Island
+    // (guarantees the displayed counter NEVER dips backward even on multi-pack combos or non-quota SKUs!)
+    if (res.packedPlates.length > 0 || openedBoxes.length > 0) {
+      const lvQuotas = engine.getLevel().quotas;
+      const heldSkus: SkuId[] = [];
+      let exactGoalDelta = 0;
+      for (const q of lvQuotas) {
+        const justPacked = res.packedPlates.filter((p) => p.sku === q.sku).length;
+        if (justPacked <= 0) continue;
+        const afterQ = Math.min(q.need, snap.quotaDone[q.sku] ?? 0);
+        const beforeQ = Math.min(q.need, Math.max(0, (snap.quotaDone[q.sku] ?? 0) - justPacked));
+        const deltaQ = Math.max(0, afterQ - beforeQ);
+        exactGoalDelta += deltaQ;
+        for (let k = 0; k < deltaQ; k++) heldSkus.push(q.sku);
+      }
+      if (exactGoalDelta > 0 || openedBoxes.length > 0) {
+        hud.motion.holdIncomingGoal(exactGoalDelta, heldSkus, openedBoxes.length);
+      }
+    }
+
+    const vistaCenterY = Math.max(
+      hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
+      curH * (curH < 720 ? 0.165 : 0.175),
+    );
+
+    let showedPerfectClearBanner = false;
     if (res.packedPlates.length > 0) {
       for (const pk of res.packedPlates) {
         save.skuServedCounts[pk.sku] = (save.skuServedCounts[pk.sku] ?? 0) + 1;
@@ -492,41 +532,57 @@ function bootstrap(): void {
       levelScoreAccum += pts;
 
       const first = res.packedPlates[0];
-      const cellPt = boardView.getCellScreenPos(first.row, first.col) ?? [curW * 0.5, curH * 0.42];
-      const goalPt = hud.getGoalChipScreenPos(first.sku) ?? [curW * 0.30, 82];
-      const vistaCenterY = Math.max(
-        hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
-        curH * (curH < 720 ? 0.165 : 0.175),
-      );
+      const firstPt = boardView.getCellScreenPos(first.row, first.col) ?? [curW * 0.5, curH * 0.42];
+      const firstGoalPt = hud.getGoalChipScreenPos(first.sku) ?? [curW * 0.30, 82];
       let remainingPlaced = 0;
       for (const row of snap.grid) for (const c of row) if (c.kind === 'placed') remainingPlaced++;
 
       if (remainingPlaced === 0 && snap.totalPacks >= 2) {
-        hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY);
+        showedPerfectClearBanner = true;
+        hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY, undefined, null, { delay: packVfxDelay + 0.05 });
       } else if (res.comboLevel >= 3) {
-        hud.spawnVfx('combo3', curW * 0.5, vistaCenterY, `COMBO ×${res.comboLevel} · +${pts}`);
+        hud.spawnVfx('combo3', curW * 0.5, vistaCenterY, `COMBO ×${res.comboLevel} · +${pts}`, null, {
+          delay: packVfxDelay + 0.04,
+        });
       } else if (res.comboLevel === 2) {
-        hud.spawnVfx('combo2', curW * 0.5, vistaCenterY, `COMBO ×2 · +${pts}`);
+        hud.spawnVfx('combo2', curW * 0.5, vistaCenterY, `COMBO ×2 · +${pts}`, null, {
+          delay: packVfxDelay + 0.04,
+        });
       }
-      // Every packed plate ALWAYS zips a sleek non-blocking score pill + sparkles up into the Goal HUD card!
-      hud.spawnVfx('pack_single', cellPt[0], cellPt[1] - 10, `+${pts}`, goalPt);
+
+      // Stagger a crisp non-blocking score pill per packed plate, launching right as its 3D gift box pops!
+      const perPackPts = Math.round(pts / res.packedPlates.length);
+      for (let i = 0; i < res.packedPlates.length; i++) {
+        const pk = res.packedPlates[i];
+        const cellPt = boardView.getCellScreenPos(pk.row, pk.col) ?? firstPt;
+        const goalPt = hud.getGoalChipScreenPos(pk.sku) ?? firstGoalPt;
+        hud.spawnVfx('pack_single', cellPt[0], cellPt[1] - 10, `+${perPackPts}`, goalPt, {
+          delay: packVfxDelay + i * 0.09,
+          sku: pk.sku,
+        });
+      }
 
       if (first.matchedQuota) {
         const q = engine.getLevel().quotas.find((x) => x.sku === first.sku);
         if (q && (snap.quotaDone[q.sku] ?? 0) === q.need) {
-          hud.spawnVfx('served_ok', cellPt[0], cellPt[1] - 16, undefined, goalPt);
+          hud.spawnVfx('served_ok', firstPt[0], firstPt[1] - 16, undefined, firstGoalPt, {
+            delay: packVfxDelay + 0.14,
+            sku: first.sku,
+          });
         }
       }
     }
 
-    if (res.unwrappedBoxes.length > 0) {
+    if (openedBoxes.length > 0) {
       const coolerPt = hud.getCoolerGoalScreenPos() ?? [curW * 0.72, 82];
-      for (const b of res.unwrappedBoxes) {
-        if (b.opened) {
-          const bp = boardView.getCellScreenPos(b.row, b.col) ?? [curW * 0.5, curH * 0.44];
-          hud.spawnVfx('cooler_open', bp[0], bp[1] - 12, `开冰桶 +${80 * mult}`, coolerPt);
-          levelScoreAccum += 80 * mult;
-        }
+      const coolerDelay = animTiming.hasAnims ? Math.max(0.08, animTiming.maxFlightEnd + 0.24) : 0;
+      for (let i = 0; i < openedBoxes.length; i++) {
+        const b = openedBoxes[i];
+        const bp = boardView.getCellScreenPos(b.row, b.col) ?? [curW * 0.5, curH * 0.44];
+        hud.spawnVfx('cooler_open', bp[0], bp[1] - 12, `开冰桶 +${80 * mult}`, coolerPt, {
+          delay: coolerDelay + i * 0.08,
+        });
+        levelScoreAccum += 80 * mult;
       }
     }
 
@@ -538,6 +594,9 @@ function bootstrap(): void {
       hud.spawnVfx('wand_clear', curW * 0.5, curH * 0.40);
     }
 
+    // ── End-of-Level Choreography (NEVER hard-cut to modal on frame 0!) ──
+    // Persist progress safely right away, lock board input, and let 3D flights -> 6-pack boxes -> flying pills ->
+    // progress bar 100% fill -> 3D fireworks payoff play completely BEFORE bouncing open the Victory/Rescue modal!
     if (res.status === 'won') {
       const lv = engine.getLevel();
       const earned = computeLevelStars(lv, snap.moves);
@@ -558,17 +617,25 @@ function bootstrap(): void {
         if (!save.dailyCheckedDays.includes(dNum)) save.dailyCheckedDays.push(dNum);
         save.dailyLastDate = todayKey();
       }
-      winAnimT = 0;
-      winStarChimesPlayed = 0;
-      audio.playWin();
-      plat.vibrate('heavy');
-      boardView.celebrateWin();
-      screen = 'victory';
       syncSave();
+
+      pendingOutcome = {
+        kind: 'won',
+        stage: 'board_anim',
+        elapsed: 0,
+        stageElapsed: 0,
+        celebrationFired: false,
+        alreadyShowedClearBanner: showedPerfectClearBanner,
+      };
     } else if (res.status === 'lost') {
-      audio.playUndo();
-      plat.vibrate('medium');
-      screen = 'rescue';
+      pendingOutcome = {
+        kind: 'lost',
+        stage: 'board_anim',
+        elapsed: 0,
+        stageElapsed: 0,
+        celebrationFired: false,
+        lossReason: snap.lossReason ?? undefined,
+      };
     }
     hud.markDirty();
   };
@@ -664,6 +731,9 @@ function bootstrap(): void {
         return true;
 
       case 'go_lobby':
+        pendingOutcome = null;
+        hud.vfx.clear();
+        hud.motion.flushPendingHolds();
         screen = 'lobby';
         returnScreen = 'lobby';
         activeTool = null;
@@ -815,6 +885,9 @@ function bootstrap(): void {
         return true;
 
       case 'rescue_undo':
+        pendingOutcome = null;
+        hud.vfx.clear();
+        hud.motion.flushPendingHolds();
         if (engine.undo()) {
           audio.playUndo();
           screen = 'gameplay';
@@ -826,6 +899,9 @@ function bootstrap(): void {
         return true;
 
       case 'rescue_smash': {
+        pendingOutcome = null;
+        hud.vfx.clear();
+        hud.motion.flushPendingHolds();
         // Grant 1 free rescue smash if empty so rescue CTA always rescues!
         const stNow = engine.getState();
         if (stNow.tools.smash <= 0) {
@@ -842,9 +918,12 @@ function bootstrap(): void {
       }
 
       case 'undo':
+        if (pendingOutcome) return true;
         if (engine.canUndo()) {
           engine.undo();
           activeTool = null;
+          hud.vfx.clear();
+          hud.motion.flushPendingHolds();
           boardView.setToolMode('none');
           boardView.syncSnapshot(engine.getState(), false);
           audio.playUndo();
@@ -987,12 +1066,19 @@ function bootstrap(): void {
       activeSlider = null;
       audio.unlock();
 
-      // 1. HUD Hit Regions Always Take Priority
+      // 1. HUD Hit Regions Always Take Priority (with Q-bouncy marshmallow press squish!)
       const hit = hud.hitTest(x, y);
-      if (hit && handleHudTap(hit, x)) return;
+      if (hit) {
+        // Lock gameplay HUD buttons cleanly during end-of-level celebration finale!
+        if (pendingOutcome && screen === 'gameplay') return;
+        hud.motion.pressButton(hit.id);
+        hud.markDirty();
+        if (handleHudTap(hit, x)) return;
+      }
 
-      // Ignore board interaction on non-gameplay screens
+      // Ignore board interaction on non-gameplay screens or while end-of-level celebration plays out!
       if (screen !== 'gameplay') return;
+      if (pendingOutcome) return;
       if (boardView.isAnimating()) return;
 
       // 2. Tap spinning turquoise vinyl turntable -> opens U11 Ambience & Vinyl Jukebox!
@@ -1083,6 +1169,8 @@ function bootstrap(): void {
         boardView.updateSelectHover(x, y, engine.getState(), (ti, r, c) => engine.previewPlace(ti, r, c));
       }
     } else if (type === 'up' || type === 'cancel') {
+      hud.motion.releaseButton(type === 'up');
+      hud.markDirty();
       activeSlider = null;
       activeSliderGeom = null;
       if (draggingHand && pointerIsDown) {
@@ -1109,7 +1197,7 @@ function bootstrap(): void {
   plat.onKey((type, code) => {
     if (type !== 'down') return;
     if (code === 'Escape') {
-      if (screen === 'gameplay') {
+      if (screen === 'gameplay' && !pendingOutcome) {
         returnScreen = 'gameplay';
         screen = 'pause';
         syncBackdropStage();
@@ -1117,7 +1205,7 @@ function bootstrap(): void {
         screen = returnScreen;
         syncBackdropStage();
       }
-    } else if (screen === 'gameplay' && code === 'KeyZ') {
+    } else if (screen === 'gameplay' && !pendingOutcome && code === 'KeyZ') {
       if (engine.undo()) {
         audio.playUndo();
         boardView.syncSnapshot(engine.getState(), false);
@@ -1201,6 +1289,72 @@ function bootstrap(): void {
     boardView.update(dt);
     hud.stepVfx(dt);
 
+    // Advance End-of-Level Choreography State Machine (board_anim -> goal_settle -> finale -> modal!)
+    if (pendingOutcome) {
+      pendingOutcome.elapsed += dt;
+      pendingOutcome.stageElapsed += dt;
+
+      if (pendingOutcome.stage === 'board_anim') {
+        if (!boardView.isAnimating() || pendingOutcome.stageElapsed >= 2.2) {
+          pendingOutcome.stage = 'goal_settle';
+          pendingOutcome.stageElapsed = 0;
+        }
+      } else if (pendingOutcome.stage === 'goal_settle') {
+        if (pendingOutcome.kind === 'won') {
+          const arcsDone = !hud.vfx.hasActiveArcs();
+          const barVisuallyFull = Math.abs(hud.motion.goalFrac.target - hud.motion.goalFrac.value) < 0.015;
+          if ((arcsDone && barVisuallyFull && pendingOutcome.stageElapsed >= 0.18) || pendingOutcome.stageElapsed >= 0.72) {
+            hud.motion.flushPendingHolds();
+            pendingOutcome.stage = 'finale';
+            pendingOutcome.stageElapsed = 0;
+          }
+        } else {
+          if (pendingOutcome.stageElapsed >= 0.16) {
+            pendingOutcome.stage = 'finale';
+            pendingOutcome.stageElapsed = 0;
+          }
+        }
+      } else if (pendingOutcome.stage === 'finale') {
+        if (!pendingOutcome.celebrationFired) {
+          pendingOutcome.celebrationFired = true;
+          if (pendingOutcome.kind === 'won') {
+            audio.playWin();
+            plat.vibrate('heavy');
+            boardView.celebrateWin();
+            if (!pendingOutcome.alreadyShowedClearBanner) {
+              const vistaY = Math.max(
+                hud.getGoalHudBottomY() + (curH < 720 ? 36 : 46),
+                curH * (curH < 720 ? 0.175 : 0.185),
+              );
+              hud.spawnVfx('level_clear', curW * 0.5, vistaY, '满杯通关 · 悠闲打烊!');
+            }
+          } else {
+            audio.playUndo();
+            plat.vibrate('medium');
+            showToast(
+              pendingOutcome.lossReason === 'out_of_deals'
+                ? '发牌已用完，来看看解围方案～'
+                : '吧台空位满啦，先撤回或敲开一格吧～',
+            );
+          }
+        }
+        const holdDur = pendingOutcome.kind === 'won' ? 0.86 : 0.65;
+        if (pendingOutcome.stageElapsed >= holdDur) {
+          const outcome = pendingOutcome;
+          pendingOutcome = null;
+          if (outcome.kind === 'won') {
+            winAnimT = 0;
+            winStarChimesPlayed = 0;
+            screen = 'victory';
+          } else {
+            screen = 'rescue';
+          }
+          hud.markDirty();
+        }
+      }
+      hud.markDirty();
+    }
+
     if (bannerToast) {
       bannerToast.t += dt;
       bannerToast.alpha = bannerToast.t < 2.2 ? 1 : Math.max(0, 1 - (bannerToast.t - 2.2) / 0.5);
@@ -1217,9 +1371,9 @@ function bootstrap(): void {
     }
 
     if (screen === 'victory') {
-      winAnimT = Math.min(2.5, winAnimT + dt);
-      const starsDue = Math.min(lastEarnedStars, Math.floor((winAnimT - 0.12) / 0.26) + 1);
-      if (starsDue > winStarChimesPlayed && winAnimT >= 0.22 + winStarChimesPlayed * 0.26) {
+      winAnimT = Math.min(2.8, winAnimT + dt);
+      const starsDue = Math.min(lastEarnedStars, Math.floor((winAnimT - 0.28) / 0.24) + 1);
+      if (starsDue > winStarChimesPlayed && winAnimT >= 0.28 + winStarChimesPlayed * 0.24) {
         winStarChimesPlayed++;
         audio.playClink(winStarChimesPlayed + 1);
       }
@@ -1233,6 +1387,7 @@ function bootstrap(): void {
     let idleHint: IdleHintState | null = null;
     const canIdleHint =
       screen === 'gameplay' &&
+      !pendingOutcome &&
       !tutorial?.active &&
       snap.status === 'playing' &&
       !boardView.isAnimating() &&
@@ -1270,7 +1425,7 @@ function bootstrap(): void {
       if (target) toolTargetRect = boardView.cellScreenRect(target.row, target.col);
     }
 
-    hud.renderIfNeeded({
+    const hudState = {
       screen,
       returnScreen,
       clock,
@@ -1313,7 +1468,14 @@ function bootstrap(): void {
       lastEarnedStars,
       maxComboThisLevel,
       bannerToast,
-    });
+      boardFullPulse:
+        pendingOutcome?.kind === 'lost' && pendingOutcome.stage === 'finale'
+          ? Math.min(1, pendingOutcome.stageElapsed / 0.22)
+          : 0,
+    };
+
+    hud.stepMotion(dt, hudState);
+    hud.renderIfNeeded(hudState);
 
     // Render active 3D scene (Live 3D Beach Diorama for U01/U02/Meta OR Live 3D Beach-Bar Board for Gameplay!)
     if (!boardView.renderActiveBackdrop(renderer)) {
@@ -1338,8 +1500,10 @@ function bootstrap(): void {
     screen: (code: string) => {
       activeTool = null;
       hoveredToolCell = null;
+      pendingOutcome = null;
       boardView.setToolMode('none');
       hud.vfx.clear();
+      hud.motion.flushPendingHolds();
       goalDisplayOverride = 'auto';
 
       switch (code) {
@@ -1459,9 +1623,25 @@ function bootstrap(): void {
           syncBackdropStage();
           break;
       }
+      const stSnap = engine.getState();
+      const lvDef = engine.getLevel();
+      const gNeed = Math.max(1, lvDef.quotas.reduce((s, q) => s + q.need, 0));
+      const gDone = lvDef.quotas.reduce((s, q) => s + Math.min(q.need, stSnap.quotaDone[q.sku] ?? 0), 0);
+      hud.motion.snapAll(screen, Math.min(1, gDone / gNeed), Math.min(1, save.dailyCheckedDays.length / 15));
       hud.markDirty();
       return screen;
     },
+    pendingOutcome: () => (pendingOutcome ? { ...pendingOutcome } : null),
+    motionInfo: () => ({
+      goalFrac: hud.motion.goalFrac.value,
+      goalTarget: hud.motion.goalFrac.target,
+      goalTrail: hud.motion.goalTrailFrac,
+      modalOpenT: hud.motion.modalOpenT,
+      winAnimT,
+      boardAnimating: boardView.isAnimating(),
+      hasActiveArcs: hud.vfx.hasActiveArcs(),
+    }),
+    bestMove: () => engine.pickBestMove(),
     level: (n: number) => openLevel(n - 1),
     weather: (id: WeatherId, instant = true) => {
       save.autoWeather = false;

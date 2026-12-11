@@ -1,22 +1,44 @@
 // 《满杯海风》 (Brim & Breeze) Non-Blocking 2D Floating VFX & Fly-To-Goal Feedback Engine
-// Plan A Space-Layered Feedback:
-//   1. Single pack (+100) / Cooler Open / Served stamps NEVER linger over the board:
-//      sleek rounded score pills + golden star trails zip along a smooth Bezier arc straight into
-//      the top Goal HUD card in ~0.56s, bursting cleanly on impact without blocking next moves!
-//   2. Big Combo / Perfect Clear celebration banners float cleanly inside the open Seaside Vista
-//      window ABOVE the wooden bar counter, with snappy 0.82–1.05s timing — zero board occlusion!
+// Synchronized with 3D Board Choreography:
+//   1. Supports exact `delay` scheduling driven by `update(dt)` so flying pills, combo stickers, and
+//      cooler opens fire at the exact millisecond the 3D transfers finish & packs pop!
+//   2. Fires `onArcArrive(arcKind, sku, toX, toY)` when each flying pill hits the Top Goal Island so the
+//      HUD counter & spring progress bar jump/squish-pop right on impact!
+//   3. Exposes `hasActiveArcs()` so End-of-Level choreography waits for all flying pills to land before
+//      popping the Victory / Rescue modal!
 
+import type { SkuId } from '../../core/skus';
 import { drawRoundedText, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
+import { easeOutBack, jellyWave } from './uiMotion';
 
 export type VfxEventKind =
   | 'pack_single'
   | 'combo2'
   | 'combo3'
   | 'perfect_clear'
+  | 'level_clear'
   | 'served_ok'
   | 'cooler_open'
   | 'hammer_boom'
   | 'wand_clear';
+
+export type ArcGoalKind = 'pack' | 'cooler' | 'stamp';
+
+export interface SpawnVfxOptions {
+  delay?: number;
+  sku?: SkuId;
+}
+
+interface DelayedSpawn {
+  wait: number;
+  kind: VfxEventKind;
+  x: number;
+  y: number;
+  viewW: number;
+  scoreText?: string;
+  targetPt?: [number, number] | null;
+  sku?: SkuId;
+}
 
 interface FloatingSticker {
   spriteId: BrimSpriteId;
@@ -28,9 +50,12 @@ interface FloatingSticker {
   driftY: number;
   rot: number;
   subLabel?: string;
+  alwaysShowSubLabel?: boolean;
 }
 
 interface FlyingScoreArc {
+  arcKind: ArcGoalKind;
+  sku?: SkuId;
   fromX: number;
   fromY: number;
   ctrlX: number;
@@ -62,24 +87,44 @@ interface BurstParticle {
 }
 
 export class BrimVfxOverlay {
+  private readonly pending: DelayedSpawn[] = [];
   private readonly stickers: FloatingSticker[] = [];
   private readonly arcs: FlyingScoreArc[] = [];
   private readonly particles: BurstParticle[] = [];
 
+  onArcArrive: ((kind: ArcGoalKind, sku: SkuId | undefined, toX: number, toY: number) => void) | null = null;
+
   hasActive(): boolean {
-    return this.stickers.length > 0 || this.arcs.length > 0 || this.particles.length > 0;
+    return (
+      this.pending.length > 0 ||
+      this.stickers.length > 0 ||
+      this.arcs.length > 0 ||
+      this.particles.length > 0
+    );
+  }
+
+  /** True while any flying goal pill is still queued or mid-flight toward the top Goal HUD! */
+  hasActiveArcs(): boolean {
+    if (this.arcs.length > 0) return true;
+    for (const d of this.pending) {
+      if (d.kind === 'pack_single' || d.kind === 'cooler_open' || d.kind === 'served_ok') {
+        return true;
+      }
+    }
+    return false;
   }
 
   clear(): void {
+    this.pending.length = 0;
     this.stickers.length = 0;
     this.arcs.length = 0;
     this.particles.length = 0;
   }
 
   /**
-   * Spawns choreographed non-blocking feedback:
+   * Spawns choreographed non-blocking feedback (optionally delayed to synchronize with 3D flights/packs):
    * - pack_single / cooler_open / served_ok fly swiftly up to targetPt (the matching Goal HUD card!)
-   * - combo2 / combo3 / perfect_clear float cleanly inside the open seaside vista window above the board!
+   * - combo2 / combo3 / perfect_clear / level_clear float cleanly inside the open seaside vista window!
    */
   spawn(
     kind: VfxEventKind,
@@ -88,6 +133,33 @@ export class BrimVfxOverlay {
     viewW: number,
     scoreText?: string,
     targetPt?: [number, number] | null,
+    opts?: SpawnVfxOptions,
+  ): void {
+    const delay = opts?.delay ?? 0;
+    if (delay > 0.004) {
+      this.pending.push({
+        wait: delay,
+        kind,
+        x,
+        y,
+        viewW,
+        scoreText,
+        targetPt,
+        sku: opts?.sku,
+      });
+      return;
+    }
+    this.spawnImmediate(kind, x, y, viewW, scoreText, targetPt, opts?.sku);
+  }
+
+  private spawnImmediate(
+    kind: VfxEventKind,
+    x: number,
+    y: number,
+    viewW: number,
+    scoreText?: string,
+    targetPt?: [number, number] | null,
+    sku?: SkuId,
   ): void {
     const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
     const gx = targetPt ? targetPt[0] : viewW * 0.5;
@@ -96,10 +168,12 @@ export class BrimVfxOverlay {
     if (kind === 'pack_single') {
       const sideBias = x < viewW * 0.5 ? -36 * scale : 36 * scale;
       this.arcs.push({
+        arcKind: 'pack',
+        sku,
         fromX: x,
         fromY: y - 8 * scale,
         ctrlX: (x + gx) * 0.5 + sideBias,
-        ctrlY: Math.min(y, gy) - 24 * scale,
+        ctrlY: Math.min(y, gy) - 26 * scale,
         toX: gx,
         toY: gy,
         label: scoreText ?? '+100',
@@ -108,16 +182,17 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_star_gold',
         scale,
         t: 0,
-        dur: 0.56,
+        dur: 0.52,
         arrived: false,
       });
-      this.spawnParticles(x, y, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_water_splash'], 5, scale * 0.82);
+      this.spawnParticles(x, y, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_water_splash'], 6, scale * 0.85);
     } else if (kind === 'cooler_open') {
       this.arcs.push({
+        arcKind: 'cooler',
         fromX: x,
         fromY: y - 10 * scale,
         ctrlX: (x + gx) * 0.5 + 34 * scale,
-        ctrlY: Math.min(y, gy) - 18 * scale,
+        ctrlY: Math.min(y, gy) - 20 * scale,
         toX: gx,
         toY: gy,
         label: scoreText ?? '开冰桶 +80',
@@ -126,12 +201,14 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_ice_cube',
         scale,
         t: 0,
-        dur: 0.58,
+        dur: 0.54,
         arrived: false,
       });
-      this.spawnParticles(x, y, ['vfx_pt_hemp_rope', 'vfx_pt_ice_cube', 'vfx_pt_star_gold'], 7, scale * 0.85);
+      this.spawnParticles(x, y, ['vfx_pt_hemp_rope', 'vfx_pt_ice_cube', 'vfx_pt_star_gold'], 8, scale * 0.88);
     } else if (kind === 'served_ok') {
       this.arcs.push({
+        arcKind: 'stamp',
+        sku,
         fromX: x,
         fromY: y,
         ctrlX: (x + gx) * 0.5,
@@ -144,18 +221,18 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_star_gold',
         scale,
         t: 0,
-        dur: 0.54,
+        dur: 0.50,
         arrived: false,
       });
-      this.spawnParticles(gx, gy, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 5, scale * 0.82);
+      this.spawnParticles(gx, gy, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 6, scale * 0.84);
     } else if (kind === 'combo2') {
       this.stickers.push({
         spriteId: 'vfx_sticker_combo2',
         x,
         y,
-        baseW: 152 * scale,
+        baseW: 156 * scale,
         t: 0,
-        dur: 0.86,
+        dur: 0.92,
         driftY: -22 * scale,
         rot: -0.025,
         subLabel: scoreText ?? '+250',
@@ -164,17 +241,17 @@ export class BrimVfxOverlay {
         x,
         y,
         ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_mint_leaf'],
-        9,
-        scale * 0.90,
+        10,
+        scale * 0.92,
       );
     } else if (kind === 'combo3') {
       this.stickers.push({
         spriteId: 'vfx_sticker_combo3',
         x,
         y,
-        baseW: 174 * scale,
+        baseW: 178 * scale,
         t: 0,
-        dur: 0.96,
+        dur: 1.02,
         driftY: -24 * scale,
         rot: 0.02,
         subLabel: scoreText ?? '+500',
@@ -183,17 +260,17 @@ export class BrimVfxOverlay {
         x,
         y,
         ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_wind_ring'],
-        11,
-        scale * 0.94,
+        13,
+        scale * 0.96,
       );
     } else if (kind === 'perfect_clear') {
       this.stickers.push({
         spriteId: 'vfx_sticker_perfect_clear',
         x,
         y,
-        baseW: 186 * scale,
+        baseW: 192 * scale,
         t: 0,
-        dur: 1.08,
+        dur: 1.15,
         driftY: -22 * scale,
         rot: 0,
       });
@@ -201,33 +278,53 @@ export class BrimVfxOverlay {
         x,
         y,
         ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_soap_bubble'],
-        13,
-        scale * 0.96,
+        15,
+        scale * 0.98,
+      );
+    } else if (kind === 'level_clear') {
+      this.stickers.push({
+        spriteId: 'vfx_sticker_perfect_clear',
+        x,
+        y,
+        baseW: 196 * scale,
+        t: 0,
+        dur: 1.12,
+        driftY: -18 * scale,
+        rot: 0,
+        subLabel: scoreText ?? '满杯通关 · 悠闲打烊!',
+        alwaysShowSubLabel: true,
+      });
+      this.spawnParticles(
+        x,
+        y,
+        ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_soap_bubble', 'vfx_pt_mint_leaf'],
+        20,
+        scale * 1.05,
       );
     } else if (kind === 'hammer_boom') {
       this.stickers.push({
         spriteId: 'vfx_sticker_hammer_boom',
         x,
         y: y - 14 * scale,
-        baseW: 94 * scale,
+        baseW: 96 * scale,
         t: 0,
         dur: 0.68,
         driftY: -36 * scale,
         rot: 0.04,
       });
-      this.spawnParticles(x, y, ['vfx_pt_ice_cube', 'vfx_pt_water_splash', 'vfx_pt_star_gold'], 9, scale * 0.85);
+      this.spawnParticles(x, y, ['vfx_pt_ice_cube', 'vfx_pt_water_splash', 'vfx_pt_star_gold'], 10, scale * 0.88);
     } else if (kind === 'wand_clear') {
       this.stickers.push({
         spriteId: 'vfx_sticker_wand_clear',
         x,
         y,
-        baseW: 108 * scale,
+        baseW: 112 * scale,
         t: 0,
         dur: 0.74,
         driftY: -34 * scale,
         rot: -0.03,
       });
-      this.spawnParticles(x, y, ['vfx_pt_wind_ring', 'vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 10, scale * 0.88);
+      this.spawnParticles(x, y, ['vfx_pt_wind_ring', 'vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 11, scale * 0.90);
     }
   }
 
@@ -254,6 +351,7 @@ export class BrimVfxOverlay {
   spawnPinnedFlyArcDemo(fromX: number, fromY: number, toX: number, toY: number, viewW: number): void {
     const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
     this.arcs.push({
+      arcKind: 'pack',
       fromX,
       fromY,
       ctrlX: (fromX + toX) * 0.5 - 32 * scale,
@@ -282,39 +380,53 @@ export class BrimVfxOverlay {
   ): void {
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-      const spd = (68 + Math.random() * 115) * scale;
+      const spd = (68 + Math.random() * 118) * scale;
       this.particles.push({
         spriteId: pool[i % pool.length],
         x: x + Math.cos(ang) * 10 * scale,
         y: y + Math.sin(ang) * 8 * scale,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (82 + Math.random() * 60) * scale,
+        vy: Math.sin(ang) * spd - (84 + Math.random() * 64) * scale,
         gravity: 320 * scale,
         size: (15 + Math.random() * 12) * scale,
         rot: Math.random() * Math.PI * 2,
         vRot: (Math.random() - 0.5) * 7.0,
         t: 0,
-        dur: 0.48 + Math.random() * 0.24,
+        dur: 0.48 + Math.random() * 0.26,
       });
     }
   }
 
   update(dt: number): void {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
+
+    // Step delayed VFX spawns cleanly in frame time!
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const d = this.pending[i];
+      d.wait -= cdt;
+      if (d.wait <= 0) {
+        this.pending.splice(i, 1);
+        this.spawnImmediate(d.kind, d.x, d.y, d.viewW, d.scoreText, d.targetPt, d.sku);
+      }
+    }
+
     for (let i = this.stickers.length - 1; i >= 0; i--) {
       const s = this.stickers[i];
       s.t += cdt;
       if (s.t >= s.dur) this.stickers.splice(i, 1);
     }
+
     for (let i = this.arcs.length - 1; i >= 0; i--) {
       const a = this.arcs[i];
       a.t += cdt;
-      if (!a.arrived && a.t >= a.dur * 0.88) {
+      if (!a.arrived && a.t >= a.dur * 0.86) {
         a.arrived = true;
-        this.spawnParticles(a.toX, a.toY, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 4, a.scale * 0.72);
+        this.spawnParticles(a.toX, a.toY, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 5, a.scale * 0.76);
+        this.onArcArrive?.(a.arcKind, a.sku, a.toX, a.toY);
       }
       if (a.t >= a.dur) this.arcs.splice(i, 1);
     }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.t += cdt;
@@ -334,7 +446,7 @@ export class BrimVfxOverlay {
     // 1. Modular Lightweight Beach Particles
     for (const p of this.particles) {
       const u = p.t / p.dur;
-      const pop = u < 0.14 ? (u / 0.14) * 1.14 : u > 0.65 ? Math.max(0, 1 - (u - 0.65) / 0.35) : 1.0;
+      const pop = u < 0.14 ? (u / 0.14) * 1.16 : u > 0.65 ? Math.max(0, 1 - (u - 0.65) / 0.35) : 1.0;
       const alpha = u > 0.68 ? Math.max(0, 1 - (u - 0.68) / 0.32) : 0.95;
       const sz = p.size * pop;
       kit.drawContain(ctx, p.spriteId, p.x, p.y, sz, sz, p.rot, alpha);
@@ -356,17 +468,27 @@ export class BrimVfxOverlay {
         const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
         const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
         const sz = (12.5 - tr * 2.4) * a.scale;
-        const ta = (0.72 - tr * 0.18) * (1 - Math.max(0, (u - 0.78) / 0.22));
+        const ta = (0.74 - tr * 0.18) * (1 - Math.max(0, (u - 0.78) / 0.22));
         kit.drawContain(ctx, 'vfx_pt_star_gold', tx, ty, sz, sz, tr * 0.65 + u * 4.5, ta);
       }
 
-      const sc =
-        u < 0.16
-          ? 0.45 + 0.67 * (1 - Math.pow(1 - u / 0.16, 3))
-          : u < 0.80
-            ? 1.0 - (u - 0.16) * 0.14
-            : Math.max(0.35, 0.91 - ((u - 0.80) / 0.20) * 0.56);
-      const alpha = u > 0.80 ? Math.max(0, 1 - (u - 0.80) / 0.20) : 0.97;
+      // Cute elastic launch pop + squash on arrival!
+      let sx = 1;
+      let sy = 1;
+      if (u < 0.20) {
+        const k = easeOutBack(u / 0.20, 2.1);
+        sx = 0.42 + 0.64 * k;
+        sy = 0.42 + 0.60 * k;
+      } else if (u < 0.80) {
+        const sc = 1.02 - (u - 0.20) * 0.14;
+        sx = sc * 1.03;
+        sy = sc * 0.97;
+      } else {
+        const k = (u - 0.80) / 0.20;
+        sx = Math.max(0.35, 0.94 - k * 0.55);
+        sy = Math.max(0.35, 0.90 - k * 0.52);
+      }
+      const alpha = u > 0.80 ? Math.max(0, 1 - (u - 0.80) / 0.20) : 0.98;
 
       const textChars = a.label.length;
       const pillW = Math.max(76, 36 + textChars * 11.5) * a.scale;
@@ -375,7 +497,7 @@ export class BrimVfxOverlay {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(px, py);
-      ctx.scale(sc, sc);
+      ctx.scale(sx, sy);
       ctx.shadowColor = 'rgba(64, 42, 24, 0.22)';
       ctx.shadowBlur = 8;
       ctx.shadowOffsetY = 2.5;
@@ -391,42 +513,47 @@ export class BrimVfxOverlay {
       ctx.restore();
     }
 
-    // 3. Space-Layered Celebration Stickers (anchored in the open Seaside Vista window above the board!)
+    // 3. Space-Layered Celebration Stickers (Q-bouncy jelly overshoot in the open Seaside Vista window!)
     for (const s of this.stickers) {
       const u = Math.min(1, s.t / s.dur);
-      let sc = 1.0;
-      if (u < 0.15) {
-        const k = u / 0.15;
-        sc = 0.35 + 0.78 * (1 - Math.pow(1 - k, 3)); // 0.35 -> 1.13
-      } else if (u < 0.28) {
-        const k = (u - 0.15) / 0.13;
-        sc = 1.13 - 0.13 * k; // settle cleanly to 1.0
+      let sx = 1.0;
+      let sy = 1.0;
+      if (u < 0.26) {
+        const pop = easeOutBack(u / 0.26, 2.0);
+        const w = jellyWave(u / 0.26, 2.0, 4.2);
+        sx = (0.36 + 0.64 * pop) * (1 + w * 0.08);
+        sy = (0.36 + 0.64 * pop) * (1 - w * 0.09);
       } else if (u > 0.74) {
         const k = (u - 0.74) / 0.26;
-        sc = 1.0 + k * 0.05;
+        sx = 1.0 + k * 0.06;
+        sy = 1.0 + k * 0.06;
       }
-      const alpha = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 0.96;
+      const alpha = u > 0.74 ? Math.max(0, 1 - (u - 0.74) / 0.26) : 0.98;
       const easeDrift = 1 - Math.pow(1 - u, 2.2);
       const cy = s.y + s.driftY * easeDrift;
-      const dw = s.baseW * sc;
+      const dw = s.baseW;
       const dh = dw / kit.aspect(s.spriteId);
 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(s.x, cy);
       ctx.rotate(s.rot * (1 - easeDrift * 0.5));
+      ctx.scale(sx, sy);
       ctx.shadowColor = 'rgba(72, 48, 28, 0.20)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
       kit.draw(ctx, s.spriteId, -dw * 0.5, -dh * 0.5, dw, dh, 1);
 
-      if (s.subLabel && (s.spriteId === 'vfx_sticker_combo2' || s.spriteId === 'vfx_sticker_combo3')) {
-        drawRoundedText(ctx, s.subLabel, 0, dh * 0.44, {
+      if (
+        s.subLabel &&
+        (s.alwaysShowSubLabel || s.spriteId === 'vfx_sticker_combo2' || s.spriteId === 'vfx_sticker_combo3')
+      ) {
+        drawRoundedText(ctx, s.subLabel, 0, dh * 0.46, {
           weight: 900,
-          size: Math.max(12, dw * 0.095),
+          size: Math.max(12.5, dw * 0.092),
           color: '#fffef8',
           strokeColor: '#6b4528',
-          strokeWidth: 3.5,
+          strokeWidth: 3.8,
         });
       }
       ctx.restore();

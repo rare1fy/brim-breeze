@@ -25,7 +25,8 @@ import {
   SKU_NB3_SPRITE,
   type BrimSpriteId,
 } from './spriteKit';
-import { BrimVfxOverlay, type VfxEventKind } from './vfxOverlay';
+import { BrimVfxOverlay, type SpawnVfxOptions, type VfxEventKind } from './vfxOverlay';
+import { jellyWave, UiMotionController } from './uiMotion';
 
 export type { HitRegion, UiScreenId };
 
@@ -89,6 +90,7 @@ export interface HudRenderState {
   lastEarnedStars: number;
   maxComboThisLevel: number;
   bannerToast: { text: string; alpha: number } | null;
+  boardFullPulse?: number; // 0..1 gentle pre-rescue full-board highlight pulse
 }
 
 export class SalonHud {
@@ -102,12 +104,14 @@ export class SalonHud {
 
   readonly kit: BrimSpriteKit;
   readonly vfx = new BrimVfxOverlay();
+  readonly motion = new UiMotionController();
 
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private primaryGoalCenter: [number, number] = [206, 92];
   private coolerGoalCenter: [number, number] | null = null;
   private goalHudBottomY = 122;
+  private lastStarTrackGeom: { x: number; y: number; w: number } | null = null;
   private width = 412;
   private height = 732;
   private dpr = 1;
@@ -134,6 +138,11 @@ export class SalonHud {
     this.kit = new BrimSpriteKit(() => {
       this.dirty = true;
     });
+
+    this.vfx.onArcArrive = (kind, sku, toX, toY) => {
+      this.motion.onGoalPillArrive(kind === 'cooler' ? 'cooler' : 'pack', sku, toX, toY);
+      this.dirty = true;
+    };
   }
 
   private createCanvasTexture(): THREE.CanvasTexture {
@@ -164,8 +173,9 @@ export class SalonHud {
     y: number,
     scoreText?: string,
     targetPt?: [number, number] | null,
+    opts?: SpawnVfxOptions,
   ): void {
-    this.vfx.spawn(kind, x, y, this.width, scoreText, targetPt);
+    this.vfx.spawn(kind, x, y, this.width, scoreText, targetPt, opts);
     this.dirty = true;
   }
 
@@ -174,6 +184,40 @@ export class SalonHud {
       this.vfx.update(dt);
       this.dirty = true;
     }
+    if (!this.vfx.hasActiveArcs()) {
+      this.motion.flushPendingHolds();
+    }
+  }
+
+  stepMotion(dt: number, st: HudRenderState): void {
+    const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
+    const totalGoalDone = Math.min(
+      totalGoalNeed,
+      st.level.quotas.reduce((s, q) => s + Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0), 0),
+    );
+    const totalCoolers = Math.max(0, st.initialBoxes);
+    const openedCoolers = totalCoolers > 0 ? Math.max(0, totalCoolers - st.snap.boxesLeft) : 0;
+
+    const moved = this.motion.step(dt, {
+      screen: st.screen,
+      levelId: st.level.id,
+      goalDone: totalGoalDone,
+      goalNeed: totalGoalNeed,
+      coolersOpened: openedCoolers,
+      skuDoneMap: st.snap.quotaDone,
+      toolCounts: {
+        tool_smash: st.snap.tools.smash,
+        tool_reroll: st.snap.tools.reroll,
+        tool_clearCol: st.snap.tools.clearCol,
+      },
+      bgmVolume: st.bgmVolume,
+      sfxVolume: st.sfxVolume,
+      muted: st.muted,
+      hapticsOn: st.hapticsOn,
+      dailyCheckedCount: st.dailyCheckedDays.length,
+      starTrackGeom: this.lastStarTrackGeom,
+    });
+    if (moved) this.dirty = true;
   }
 
   resize(w: number, h: number, dpr: number, safe: SafeArea): void {
@@ -222,7 +266,7 @@ export class SalonHud {
 
   renderIfNeeded(state: HudRenderState): void {
     const hasGoalPop = Object.values(state.goalPopTimers).some((v) => (v ?? 0) > 0);
-    const hasWinAnim = state.screen === 'victory' && state.winAnimT < 1.8;
+    const hasWinAnim = state.screen === 'victory' && state.winAnimT < 2.6;
     const isAnimatedScreen =
       state.screen === 'splash' ||
       state.screen === 'lobby' ||
@@ -231,7 +275,10 @@ export class SalonHud {
       !!state.lowSpaceCellPt ||
       !!state.activeTool ||
       !!state.bannerToast ||
+      (state.boardFullPulse ?? 0) > 0.01 ||
       this.vfx.hasActive() ||
+      this.motion.modalOpenT < 1 ||
+      this.motion.sparkles.length > 0 ||
       hasGoalPop ||
       hasWinAnim;
 
@@ -278,9 +325,22 @@ export class SalonHud {
     const gameplayHits: HitRegion[] = isModalOverGameplay ? [] : this.hits;
     this.drawGameplayHud(ctx, W, H, st, gameplayHits, isModalOverGameplay);
 
-    // 3. 2D Floating ACNH VFX Stickers & Particles (only in active gameplay)
-    if (!isModalOverGameplay && this.vfx.hasActive()) {
-      this.vfx.draw(ctx, this.kit);
+    // 2.5 Soft pre-rescue coral edge glow when board is completely full (lets player see why before Rescue pops!)
+    if (!isModalOverGameplay && (st.boardFullPulse ?? 0) > 0.01) {
+      const p = st.boardFullPulse ?? 0;
+      const wave = 0.45 + 0.55 * Math.sin(st.clock * 11.0);
+      ctx.save();
+      ctx.strokeStyle = `rgba(242, 108, 92, ${p * (0.28 + 0.36 * wave)})`;
+      ctx.lineWidth = 7;
+      roundRectPath(ctx, 8, Math.max(8, this.safe.top + 6), W - 16, H - Math.max(16, this.safe.top + this.safe.bottom + 12), 26);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. 2D Floating ACNH VFX Stickers & Particles + local HUD Sparkles!
+    if (!isModalOverGameplay) {
+      if (this.vfx.hasActive()) this.vfx.draw(ctx, this.kit);
+      this.motion.drawSparkles(ctx);
     }
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
@@ -345,6 +405,7 @@ export class SalonHud {
       canUndo: st.canUndo,
       bannerToast: st.bannerToast,
       skuIcons: this.skuIcons,
+      motion: this.motion,
     };
   }
 
@@ -500,63 +561,78 @@ export class SalonHud {
       const t = tools[i];
       const slotX = dockX + i * (btnW + dockGap);
       const bx = slotX + (btnW - drawBtnW) * 0.5;
-      const lift = t.active ? -6 : 0;
+      const activeBob = t.active ? Math.sin(st.clock * 5.2) * 2.4 : 0;
+      const lift = (t.active ? -6 : 0) + activeBob;
       const by = dockY + lift;
+      const btnCx = bx + drawBtnW * 0.5;
+      const btnCy = by + btnH * 0.5;
 
-      ctx.save();
-      if (!t.enabled && !t.active) ctx.globalAlpha = 0.62;
-      this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
-      if (t.active) {
-        this.kit.drawContain(ctx, 'tool_active_coral_ring', bx + drawBtnW * 0.5, by + btnH * 0.5, drawBtnW * 1.18, btnH * 1.24);
-      }
-
-      const icSize = Math.min(drawBtnW * 0.46, btnH * 0.48);
-      this.kit.drawContain(ctx, t.icon, bx + drawBtnW * 0.5, by + btnH * 0.36, icSize, icSize);
-      drawRoundedText(ctx, t.label, bx + drawBtnW * 0.5, by + btnH * 0.76, {
-        weight: 900,
-        size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
-        color: '#5a3d29',
-      });
-      ctx.restore();
-
-      // Count badge top-right
-      if (t.count !== null) {
-        const dotX = bx + drawBtnW - 9;
-        const dotY = by + 9;
-        if (t.count > 0) {
-          ctx.save();
-          ctx.fillStyle = '#f26956';
-          ctx.shadowColor = 'rgba(130, 42, 30, 0.26)';
-          ctx.shadowBlur = 4;
-          ctx.shadowOffsetY = 1.5;
-          ctx.beginPath();
-          ctx.arc(dotX, dotY, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowColor = 'transparent';
-          ctx.strokeStyle = '#fff9ea';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.restore();
-          drawRoundedText(ctx, String(t.count), dotX, dotY + 0.5, {
-            weight: 900,
-            size: 12,
-            color: '#fffef8',
-          });
-        } else {
-          ctx.save();
-          ctx.fillStyle = '#f3be36';
-          ctx.beginPath();
-          ctx.arc(dotX, dotY, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#fff9ea';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.restore();
-          drawRoundedText(ctx, '+', dotX, dotY + 0.5, { weight: 900, size: 14, color: '#fffef8' });
+      this.motion.withButtonTransform(ctx, t.id, btnCx, btnCy, () => {
+        ctx.save();
+        if (!t.enabled && !t.active) ctx.globalAlpha = 0.62;
+        this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
+        if (t.active) {
+          const haloPulse = 1 + Math.sin(st.clock * 6.0) * 0.045;
+          this.kit.drawContain(
+            ctx,
+            'tool_active_coral_ring',
+            btnCx,
+            btnCy,
+            drawBtnW * 1.18 * haloPulse,
+            btnH * 1.24 * haloPulse,
+          );
         }
-      }
 
-      hits.push({ id: t.id, x: slotX, y: by - 4, w: btnW, h: btnH + 8 });
+        const icSize = Math.min(drawBtnW * 0.46, btnH * 0.48);
+        this.kit.drawContain(ctx, t.icon, btnCx, by + btnH * 0.36, icSize, icSize);
+        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.76, {
+          weight: 900,
+          size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
+          color: '#5a3d29',
+        });
+        ctx.restore();
+
+        // Count badge top-right with crisp Q-bounce pop whenever count changes!
+        if (t.count !== null) {
+          const dotX = bx + drawBtnW - 9;
+          const dotY = by + 9;
+          const popT = this.motion.getToolBadgePop(t.id);
+          const badgeSc = popT < 1 ? 1 + jellyWave(popT, 2.2, 4.4) * 0.42 : 1;
+          ctx.save();
+          ctx.translate(dotX, dotY);
+          ctx.scale(badgeSc, badgeSc);
+          if (t.count > 0) {
+            ctx.fillStyle = '#f26956';
+            ctx.shadowColor = 'rgba(130, 42, 30, 0.26)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetY = 1.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = '#fff9ea';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            drawRoundedText(ctx, String(t.count), 0, 0.5, {
+              weight: 900,
+              size: 12,
+              color: '#fffef8',
+            });
+          } else {
+            ctx.fillStyle = '#f3be36';
+            ctx.beginPath();
+            ctx.arc(0, 0, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff9ea';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            drawRoundedText(ctx, '+', 0, 0.5, { weight: 900, size: 14, color: '#fffef8' });
+          }
+          ctx.restore();
+        }
+      });
+
+      hits.push({ id: t.id, x: slotX, y: dockY - 8, w: btnW, h: btnH + 12 });
     }
   }
 
@@ -570,7 +646,7 @@ export class SalonHud {
     }
   }
 
-  /** Hand-painted NB3 recessed toasted-sand clay groove + unstretched tiled striped mint fill (zero geometric rects!). */
+  /** Hand-painted NB3 recessed toasted-sand clay groove + smooth spring-animated tiled striped fill + glowing surge tip! */
   private drawNb3ProgressTrack(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -578,21 +654,51 @@ export class SalonHud {
     w: number,
     h: number,
     frac: number,
+    trailFrac?: number,
   ): void {
     this.kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22);
-    if (frac > 0.02) {
-      const insetX = Math.max(2.2, h * 0.20);
-      const insetY = Math.max(1.8, h * 0.18);
-      const ix = x + insetX;
-      const iy = y + insetY;
-      const iw = Math.max(6, w - insetX * 2);
-      const ih = Math.max(4, h - insetY * 2);
-      const fillW = Math.max(ih, iw * Math.min(1, frac));
-      this.kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, Math.min(iw, fillW), ih);
+    const insetX = Math.max(2.2, h * 0.20);
+    const insetY = Math.max(1.8, h * 0.18);
+    const ix = x + insetX;
+    const iy = y + insetY;
+    const iw = Math.max(6, w - insetX * 2);
+    const ih = Math.max(4, h - insetY * 2);
+
+    const clamped = Math.max(0, Math.min(1, frac));
+    const trail = Math.max(0, Math.min(1, trailFrac ?? clamped));
+
+    // Luminous sunlit honey-mint catch-up trail when bar is actively springing forward or back!
+    if (trail > clamped + 0.012 && trail > 0.02) {
+      const tw = Math.min(iw, Math.max(ih, iw * trail));
+      ctx.save();
+      roundRectPath(ctx, ix, iy, tw, ih, ih * 0.5);
+      ctx.fillStyle = 'rgba(255, 232, 134, 0.78)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (clamped > 0.012) {
+      const fillW = Math.min(iw, Math.max(ih * 0.85, iw * clamped));
+      this.kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, fillW, ih);
+
+      // Soft glossy pearl highlight at the leading tip while moving or near full
+      if (Math.abs(trail - clamped) > 0.008 || clamped > 0.96) {
+        ctx.save();
+        const tipX = ix + fillW - ih * 0.45;
+        const tipY = iy + ih * 0.5;
+        const g = ctx.createRadialGradient(tipX, tipY, 0.5, tipX, tipY, ih * 0.95);
+        g.addColorStop(0, 'rgba(255, 254, 240, 0.92)');
+        g.addColorStop(1, 'rgba(255, 254, 240, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, ih * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 
-  /** Hand-painted NB3 recessed sand stamp wells (`hud_bplus_dot_empty`) & emerald check seals (`icon_check_green`). */
+  /** Hand-painted NB3 recessed sand stamp wells (`hud_bplus_dot_empty`) & Q-bouncy emerald check seals (`icon_check_green`). */
   private drawNb3StampDots(
     ctx: CanvasRenderingContext2D,
     centerX: number,
@@ -601,6 +707,7 @@ export class SalonHud {
     done: number,
     dotSz: number,
     gap: number,
+    popTimers?: readonly number[],
   ): void {
     const show = Math.min(5, total);
     const totalW = show * dotSz + Math.max(0, show - 1) * gap;
@@ -608,7 +715,10 @@ export class SalonHud {
     for (let i = 0; i < show; i++) {
       const dx = startX + i * (dotSz + gap);
       if (i < done) {
-        this.kit.drawContain(ctx, 'icon_check_green', dx, y, dotSz + 1.8, dotSz + 1.8);
+        const pt = popTimers?.[i] ?? 1;
+        const popSc = pt < 1 ? 1 + jellyWave(pt, 2.2, 4.0) * 0.52 : 1;
+        const sz = (dotSz + 1.8) * popSc;
+        this.kit.drawContain(ctx, 'icon_check_green', dx, y, sz, sz);
       } else {
         this.kit.drawContain(ctx, 'hud_bplus_dot_empty', dx, y, dotSz, dotSz);
       }
@@ -641,19 +751,21 @@ export class SalonHud {
     const rowH = 48 * s;
     const cy = rowY + rowH * 0.5;
 
-    // 1. Hand-painted plump beach-pebble Pause button (locked native 162x127 ratio, playful -2.5° tilt!)
+    // 1. Hand-painted plump beach-pebble Pause button (locked native 162x127 ratio, playful -2.5° tilt + Q-bounce press!)
     const pauseH = 30 * s;
     const pauseW = pauseH * this.kit.aspect('btn_pause_pebble');
     const pauseCx = barLeft + pauseW * 0.5;
     const pauseCy = cy - 0.5 + bob0;
-    ctx.save();
-    ctx.shadowColor = 'rgba(42, 96, 134, 0.20)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 2.5;
-    ctx.translate(pauseCx, pauseCy);
-    ctx.rotate(-0.044);
-    this.kit.draw(ctx, 'btn_pause_pebble', -pauseW * 0.5, -pauseH * 0.5, pauseW, pauseH);
-    ctx.restore();
+    this.motion.withButtonTransform(ctx, 'open_pause', pauseCx, pauseCy, () => {
+      ctx.save();
+      ctx.shadowColor = 'rgba(42, 96, 134, 0.20)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2.5;
+      ctx.translate(pauseCx, pauseCy);
+      ctx.rotate(-0.044);
+      this.kit.draw(ctx, 'btn_pause_pebble', -pauseW * 0.5, -pauseH * 0.5, pauseW, pauseH);
+      ctx.restore();
+    });
     hits.push({ id: 'open_pause', x: barLeft - 4, y: rowY - 2, w: pauseW + 8, h: rowH + 4 });
 
     // 2. Bespoke NB3 Hand-Painted Leaf Level Pebble (`hud_bplus_level_pebble`, locked native 316x189 ratio!)
@@ -699,13 +811,17 @@ export class SalonHud {
       const startX = goalsStartX + Math.max(0, (availW - totalPairW) * 0.5);
       this.primaryGoalCenter = [startX + totalPairW * 0.5, cy];
 
+      this.lastStarTrackGeom = null;
       let curX = startX;
       for (let i = 0; i < pair.length; i++) {
         const q = pair[i];
         const cardW = widths[i];
-        const qDone = Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0);
+        const realDone = Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0);
+        const qDone = Math.min(q.need, this.motion.getDisplayedSkuDone(q.sku, realDone));
         const popT = st.goalPopTimers[q.sku] ?? 0;
-        const popSc = popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.24 : 1;
+        const cardBounceT = this.motion.getSkuCardBounce(q.sku);
+        const cardWave = cardBounceT < 1 ? jellyWave(cardBounceT, 2.3, 4.4) : 0;
+        const popSc = (popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.22 : 1) * (1 + cardWave * 0.18);
         const cardCx = curX + cardW * 0.5;
         const cardCy = cy + (i === 0 ? -0.5 + bob2 : 1.0 + bob3);
         const tilt = i === 0 ? -0.022 : 0.024;
@@ -713,6 +829,7 @@ export class SalonHud {
         ctx.save();
         ctx.translate(cardCx, cardCy);
         ctx.rotate(tilt);
+        ctx.scale(1 + cardWave * 0.11, 1 - cardWave * 0.13);
         ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
         ctx.shadowBlur = 10;
         ctx.shadowOffsetY = 3;
@@ -722,13 +839,14 @@ export class SalonHud {
         const tx = 13 * s;
         drawRoundedText(ctx, `${qDone} / ${q.need}`, tx, -6.5 * s, {
           weight: 900,
-          size: 16 * s,
+          size: 16 * s * (1 + Math.max(0, cardWave) * 0.18),
           color: qDone >= q.need ? '#209884' : '#5a3d29',
           strokeColor: '#fffdf4',
           strokeWidth: 2.2,
         });
 
-        this.drawNb3StampDots(ctx, tx, 10.5 * s, q.need, qDone, 11.5 * s, 4.2 * s);
+        const dotPops = Array.from({ length: Math.min(5, q.need) }, (_, d) => this.motion.getSkuDotPop(q.sku, d));
+        this.drawNb3StampDots(ctx, tx, 10.5 * s, q.need, qDone, 11.5 * s, 4.2 * s, dotPops);
 
         // Generous 41px NB3 drink/dessert POPPING OUT past the left shoulder with breeze sway!
         ctx.save();
@@ -760,14 +878,19 @@ export class SalonHud {
       const totalPairW = leftW + cardGap + rightW;
       const lx = goalsStartX + Math.max(0, (availW - totalPairW) * 0.5);
 
-      // ── Left Card: Bespoke Hand-Painted Mint Wave Cup Goal ──
+      // ── Left Card: Bespoke Hand-Painted Mint Wave Cup Goal (Smooth Spring Bar + Star Milestone Pops!) ──
       const lCx = lx + leftW * 0.5;
       const lCy = cy - 0.5 + bob2;
-      const frac = Math.min(1, doneAll / Math.max(1, needAll));
+      const dispDone = this.motion.getDisplayedGoalDone(doneAll);
+      const smoothFrac = Math.max(0, Math.min(1, this.motion.goalFrac.value));
+      const trailFrac = Math.max(0, Math.min(1, this.motion.goalTrailFrac));
+      const gWave = this.motion.goalCardBounceT < 1 ? jellyWave(this.motion.goalCardBounceT, 2.3, 4.4) : 0;
+      const numPop = this.motion.goalNumberPopT < 1 ? 1 + Math.max(0, jellyWave(this.motion.goalNumberPopT, 2.0, 4.2)) * 0.24 : 1;
 
       ctx.save();
       ctx.translate(lCx, lCy);
       ctx.rotate(-0.018);
+      ctx.scale(1 + gWave * 0.11, 1 - gWave * 0.13);
       ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
@@ -776,32 +899,41 @@ export class SalonHud {
 
       const pX = -leftW * 0.5 + 34 * s;
       const pW = leftW - 44 * s;
-      drawRoundedText(ctx, `${doneAll} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+      drawRoundedText(ctx, `${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
         weight: 900,
-        size: 16 * s,
-        color: '#5a3d29',
+        size: 16 * s * numPop,
+        color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
         strokeColor: '#fffdf4',
         strokeWidth: 2.2,
       });
 
       const progY = 4.5 * s;
       const progH = 11.5 * s;
-      this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, frac);
-      for (const sFrac of [0.36, 0.67, 0.96]) {
+      this.lastStarTrackGeom = { x: lCx + pX, y: lCy + progY + progH * 0.5, w: pW };
+      this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, smoothFrac, trailFrac);
+      const starMarks = [0.36, 0.67, 0.96];
+      for (let si = 0; si < 3; si++) {
+        const sFrac = starMarks[si];
+        const lit = smoothFrac >= sFrac - 0.012;
+        const stPop = this.motion.starPopT[si];
+        const starSc = stPop < 1 ? 1 + jellyWave(stPop, 2.2, 3.8) * 0.56 : 1;
+        const starRot = stPop < 1 ? jellyWave(stPop, 2.4, 4.2) * 0.35 : 0;
         this.kit.drawContain(
           ctx,
-          frac >= sFrac - 0.01 ? 'icon_star_filled' : 'icon_star_empty',
+          lit ? 'icon_star_filled' : 'icon_star_empty',
           pX + pW * sFrac,
           progY + progH * 0.5,
-          14.5 * s,
-          14.5 * s,
+          14.5 * s * starSc,
+          14.5 * s * starSc,
+          starRot,
         );
       }
 
       // Generous 40x44px Umbrella Cocktail POPPING OUT over the upper-left curve!
       ctx.save();
       ctx.translate(-leftW * 0.5 + 11 * s, -3 * s);
-      ctx.rotate(-0.11 + iconSway);
+      ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+      ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
       ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 2;
@@ -819,17 +951,20 @@ export class SalonHud {
         this.goalChipCenters[q.sku] = this.primaryGoalCenter;
       }
 
-      // ── Right Card: Bespoke Hand-Painted Golden Sand Wave Cooler Goal ──
+      // ── Right Card: Bespoke Hand-Painted Golden Sand Wave Cooler Goal (Q-bouncy Arrival + Check Slam!) ──
       const rx = lx + leftW + cardGap;
       const rCx = rx + rightW * 0.5;
       const rCy = cy + 1.0 + bob3;
       const totalCoolers = Math.max(1, st.initialBoxes);
-      const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
+      const realOpened = Math.max(0, totalCoolers - st.snap.boxesLeft);
+      const openedCoolers = this.motion.getDisplayedCoolersOpened(realOpened);
+      const cWave = this.motion.coolerCardBounceT < 1 ? jellyWave(this.motion.coolerCardBounceT, 2.3, 4.4) : 0;
       this.coolerGoalCenter = [rCx, rCy];
 
       ctx.save();
       ctx.translate(rCx, rCy);
-      ctx.rotate(0.024);
+      ctx.rotate(0.024 + cWave * 0.08);
+      ctx.scale(1 + cWave * 0.12, 1 - cWave * 0.14);
       ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
@@ -839,18 +974,28 @@ export class SalonHud {
       const rTx = 12 * s;
       drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rTx, -7.5 * s, {
         weight: 900,
-        size: 16 * s,
-        color: '#5a3d29',
+        size: 16 * s * (1 + Math.max(0, cWave) * 0.18),
+        color: openedCoolers >= totalCoolers ? '#1d9680' : '#5a3d29',
         strokeColor: '#fffdf4',
         strokeWidth: 2.2,
       });
 
-      this.drawNb3StampDots(ctx, rTx, 10.5 * s, Math.min(4, totalCoolers), openedCoolers, 12.2 * s, 4.4 * s);
+      this.drawNb3StampDots(
+        ctx,
+        rTx,
+        10.5 * s,
+        Math.min(4, totalCoolers),
+        openedCoolers,
+        12.2 * s,
+        4.4 * s,
+        this.motion.coolerDotPopT,
+      );
 
       // Generous 38x32px Beach Cooler POPPING OUT past the left shoulder with playful tilt!
       ctx.save();
       ctx.translate(-rightW * 0.5 + 9 * s, -4 * s);
-      ctx.rotate(0.095 - iconSway);
+      ctx.rotate(0.095 - iconSway - cWave * 0.26);
+      ctx.scale(1 + Math.max(0, cWave) * 0.22, 1 + Math.max(0, cWave) * 0.22);
       ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 2;
@@ -858,18 +1003,23 @@ export class SalonHud {
       ctx.restore();
       ctx.restore();
     } else {
-      // Single-Goal Lively Mint Wave Card (FTUE Lv.1 / 0 coolers) using bespoke clean blank `hud_bplus_goal_mint`!
+      // Single-Goal Lively Mint Wave Card (FTUE Lv.1 / 0 coolers) using smooth spring progress!
       const mintAsp = this.kit.aspect('hud_bplus_goal_mint');
       const singleH = Math.min(50 * s, (availW - 8) / mintAsp);
       const singleW = singleH * mintAsp;
       const sx = goalsStartX + (availW - singleW) * 0.5;
       const sCx = sx + singleW * 0.5;
       const sCy = cy + bob2;
-      const frac = Math.min(1, doneAll / Math.max(1, needAll));
+      const dispDone = this.motion.getDisplayedGoalDone(doneAll);
+      const smoothFrac = Math.max(0, Math.min(1, this.motion.goalFrac.value));
+      const trailFrac = Math.max(0, Math.min(1, this.motion.goalTrailFrac));
+      const gWave = this.motion.goalCardBounceT < 1 ? jellyWave(this.motion.goalCardBounceT, 2.3, 4.4) : 0;
+      const numPop = this.motion.goalNumberPopT < 1 ? 1 + Math.max(0, jellyWave(this.motion.goalNumberPopT, 2.0, 4.2)) * 0.24 : 1;
 
       ctx.save();
       ctx.translate(sCx, sCy);
       ctx.rotate(-0.015);
+      ctx.scale(1 + gWave * 0.11, 1 - gWave * 0.13);
       ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
@@ -878,20 +1028,22 @@ export class SalonHud {
 
       const pX = -singleW * 0.5 + 34 * s;
       const pW = singleW - 45 * s;
-      drawRoundedText(ctx, `出杯  ${doneAll} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+      drawRoundedText(ctx, `出杯  ${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
         weight: 900,
-        size: 14.8 * s,
-        color: '#5a3d29',
+        size: 14.8 * s * numPop,
+        color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
         strokeColor: '#fffdf4',
         strokeWidth: 2.2,
       });
 
-      this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, frac);
+      this.lastStarTrackGeom = { x: sCx + pX, y: sCy + 4.5 * s + 5.75 * s, w: pW };
+      this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, smoothFrac, trailFrac);
 
       // Overflowing 40x44px Cocktail Umbrella Glass seated playfully on the left curve!
       ctx.save();
       ctx.translate(-singleW * 0.5 + 11 * s, -3 * s);
-      ctx.rotate(-0.11 + iconSway);
+      ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+      ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
       ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 2;

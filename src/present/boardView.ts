@@ -753,8 +753,11 @@ export class SalonBoardView {
     }
   }
 
-  /** Plays choreographed 3D animations for a committed MoveResult, then settles onto `nextSnap`. */
-  playMoveResult(res: MoveResult, nextSnap: GameSnapshot): void {
+  /** Plays choreographed 3D animations for a committed MoveResult, returning exact timing milestones! */
+  playMoveResult(
+    res: MoveResult,
+    nextSnap: GameSnapshot,
+  ): { maxFlightEnd: number; maxPackEnd: number; hasAnims: boolean } {
     this.previewLayer.clear();
     this.previewLayer.setSelectedHandPos(null);
     this.dragIndex = -1;
@@ -765,7 +768,7 @@ export class SalonBoardView {
     if (res.action === 'reroll') {
       this.audioHooks.onPick?.();
       this.rebuildHandVisuals(nextSnap, true);
-      return;
+      return { maxFlightEnd: 0, maxPackEnd: 0, hasAnims: false };
     }
 
     if (res.action === 'smash' || res.action === 'clearCol') {
@@ -804,10 +807,11 @@ export class SalonBoardView {
         this.pendingSync = nextSnap;
         this.animating = true;
         this.animTimer = 0;
+        return { maxFlightEnd: 0, maxPackEnd: 0.26, hasAnims: true };
       } else {
         this.syncSnapshot(nextSnap, false);
+        return { maxFlightEnd: 0, maxPackEnd: 0, hasAnims: false };
       }
-      return;
     }
 
     // Place tray action: commit the dragged tray items into the target cell visually, then animate transfers/packs!
@@ -1050,12 +1054,17 @@ export class SalonBoardView {
     if (maxPackEnd <= 0.02 && this.unwrapAnims.length === 0 && this.clocheLifts.length === 0) {
       // Pure placement with no swaps/packs: immediate snappy settle
       this.syncSnapshot(nextSnap, res.dealtNewHand);
-      return;
+      return { maxFlightEnd: 0, maxPackEnd: 0, hasAnims: false };
     }
 
     this.pendingSync = nextSnap;
     this.animating = true;
     this.animTimer = 0;
+    return {
+      maxFlightEnd,
+      maxPackEnd: Math.max(maxPackEnd, this.unwrapAnims.length > 0 ? maxFlightEnd + 0.50 : 0),
+      hasAnims: true,
+    };
   }
 
   // ── Pointer & Raycasting helpers ──
