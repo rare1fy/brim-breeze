@@ -425,6 +425,11 @@ export class SalonBoardView {
     this.refreshCoasterMaterials(null);
   }
 
+  /** Adds a crisp tactile micro camera recoil punch (used when Hard / Super Hard opening crests slam down!). */
+  triggerCameraPunch(amount: number): void {
+    this.trauma = Math.min(1.0, Math.max(this.trauma, amount));
+  }
+
   /** Renders 1:1 transparent 3D portraits of all 8 cocktails & cakes for crisp HUD goal badges. */
   renderSkuIcons(renderer: THREE.WebGLRenderer): Record<SkuId, HTMLCanvasElement> {
     const size = 128;

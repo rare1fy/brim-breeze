@@ -26,7 +26,9 @@ import {
   type BrimSpriteId,
 } from './spriteKit';
 import { BrimVfxOverlay, type SpawnVfxOptions, type VfxEventKind } from './vfxOverlay';
-import { jellyWave, UiMotionController } from './uiMotion';
+import { easeOutBack, jellyWave, UiMotionController } from './uiMotion';
+import { LevelIntroController, type IntroGoalItem } from './levelIntro';
+import { NarratorOverlayController } from './narratorOverlay';
 
 export type { HitRegion, UiScreenId };
 
@@ -105,6 +107,18 @@ export class SalonHud {
   readonly kit: BrimSpriteKit;
   readonly vfx = new BrimVfxOverlay();
   readonly motion = new UiMotionController();
+  readonly intro = new LevelIntroController();
+  readonly narrator = new NarratorOverlayController();
+
+  // Smooth continuous fade envelopes to eliminate ALL 1-frame hard cuts across gameplay HUD overlays!
+  private toolHintAlpha = 0;
+  private lastActiveTool: ToolId | null = null;
+  private lastToolTargetRect: [number, number, number, number] | null = null;
+  private ftueArcAlpha = 0;
+  private idleHintAlpha = 0;
+  private lastIdleHint: IdleHintState | null = null;
+  private lowSpaceAlpha = 0;
+  private lastLowSpacePt: [number, number] | null = null;
 
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
@@ -186,6 +200,102 @@ export class SalonHud {
     }
     if (!this.vfx.hasActiveArcs()) {
       this.motion.flushPendingHolds();
+    }
+  }
+
+  /** Resolves the exact live top-HUD destination coordinate for an opening goal comet token! */
+  resolveIntroGoalTarget(item: IntroGoalItem): [number, number] {
+    if (item.kind === 'cooler') {
+      return this.coolerGoalCenter ?? [this.width * 0.80, Math.max(36, this.safe.top + 30)];
+    }
+    if (item.kind === 'sku' && item.sku) {
+      return this.goalChipCenters[item.sku] ?? this.primaryGoalCenter;
+    }
+    return this.primaryGoalCenter;
+  }
+
+  /** Snaps smooth overlay fade envelopes to their current target state (for deterministic QA captures!). */
+  snapOverlayEnvelopes(hasActiveTool: boolean, hasTutorial: boolean): void {
+    this.toolHintAlpha = hasActiveTool ? 1 : 0;
+    this.ftueArcAlpha = hasTutorial ? 1 : 0;
+    this.idleHintAlpha = 0;
+    this.lowSpaceAlpha = 0;
+    this.dirty = true;
+  }
+
+  /** Steps Level Intro choreography, Shiba Narrator transitions, and smooth HUD overlay envelopes (ZERO hard cuts!). */
+  stepOverlays(dt: number, st: HudRenderState): void {
+    const cdt = Math.min(0.05, Math.max(0.001, dt));
+
+    if (st.screen === 'gameplay') {
+      if (this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.width, this.height)) {
+        this.dirty = true;
+      }
+      if (this.narrator.update(cdt)) {
+        this.dirty = true;
+      }
+    }
+
+    // Smooth continuous tool hint / target box fade (0 <-> 1 over ~0.18s)
+    const wantTool = st.screen === 'gameplay' && (st.activeTool === 'smash' || st.activeTool === 'clearCol');
+    if (wantTool) {
+      this.lastActiveTool = st.activeTool;
+      if (st.toolTargetRect) this.lastToolTargetRect = st.toolTargetRect;
+      if (this.toolHintAlpha < 1) {
+        this.toolHintAlpha = Math.min(1, this.toolHintAlpha + cdt / 0.18);
+        this.dirty = true;
+      }
+    } else if (this.toolHintAlpha > 0) {
+      this.toolHintAlpha = Math.max(0, this.toolHintAlpha - cdt / 0.16);
+      if (this.toolHintAlpha <= 0.001) {
+        this.lastActiveTool = null;
+        this.lastToolTargetRect = null;
+      }
+      this.dirty = true;
+    }
+
+    // Smooth continuous FTUE board glow & drag arc fade (waits cleanly until intro banner lifts!)
+    const wantFtue =
+      st.screen === 'gameplay' &&
+      !!st.tutorial?.active &&
+      !this.intro.isBlockingBoardInput() &&
+      this.intro.phase !== 'fly';
+    if (wantFtue) {
+      if (this.ftueArcAlpha < 1) {
+        this.ftueArcAlpha = Math.min(1, this.ftueArcAlpha + cdt / 0.26);
+        this.dirty = true;
+      }
+    } else if (this.ftueArcAlpha > 0) {
+      this.ftueArcAlpha = Math.max(0, this.ftueArcAlpha - cdt / 0.18);
+      this.dirty = true;
+    }
+
+    // Smooth idle hint fade
+    const wantIdle = st.screen === 'gameplay' && !wantFtue && !!st.idleHint && !wantTool && !this.intro.isActive();
+    if (wantIdle && st.idleHint) {
+      this.lastIdleHint = st.idleHint;
+      if (this.idleHintAlpha < 1) {
+        this.idleHintAlpha = Math.min(1, this.idleHintAlpha + cdt / 0.35);
+        this.dirty = true;
+      }
+    } else if (this.idleHintAlpha > 0) {
+      this.idleHintAlpha = Math.max(0, this.idleHintAlpha - cdt / 0.18);
+      if (this.idleHintAlpha <= 0.001) this.lastIdleHint = null;
+      this.dirty = true;
+    }
+
+    // Smooth low-space warning pulse fade
+    const wantLow = st.screen === 'gameplay' && !!st.lowSpaceCellPt && !wantTool && !wantFtue && !this.intro.isActive();
+    if (wantLow && st.lowSpaceCellPt) {
+      this.lastLowSpacePt = st.lowSpaceCellPt;
+      if (this.lowSpaceAlpha < 1) {
+        this.lowSpaceAlpha = Math.min(1, this.lowSpaceAlpha + cdt / 0.28);
+        this.dirty = true;
+      }
+    } else if (this.lowSpaceAlpha > 0) {
+      this.lowSpaceAlpha = Math.max(0, this.lowSpaceAlpha - cdt / 0.20);
+      if (this.lowSpaceAlpha <= 0.001) this.lastLowSpacePt = null;
+      this.dirty = true;
     }
   }
 
@@ -277,6 +387,12 @@ export class SalonHud {
       !!state.bannerToast ||
       (state.boardFullPulse ?? 0) > 0.01 ||
       this.vfx.hasActive() ||
+      this.intro.isActive() ||
+      this.narrator.isActive() ||
+      this.toolHintAlpha > 0.005 ||
+      this.ftueArcAlpha > 0.005 ||
+      this.idleHintAlpha > 0.005 ||
+      this.lowSpaceAlpha > 0.005 ||
       this.motion.modalOpenT < 1 ||
       this.motion.sparkles.length > 0 ||
       hasGoalPop ||
@@ -341,6 +457,10 @@ export class SalonHud {
     if (!isModalOverGameplay) {
       if (this.vfx.hasActive()) this.vfx.draw(ctx, this.kit);
       this.motion.drawSparkles(ctx);
+      // 3.5 Pure-ACNH Level-Start Goal Showcase, Difficulty Sweep & Comet Flights!
+      if (this.intro.isActive()) {
+        this.intro.draw(ctx, W, H, this.kit, this.skuIcons);
+      }
     }
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
@@ -348,14 +468,20 @@ export class SalonHud {
       drawMetaScreen(ctx, W, H, this.safe, this.kit, this.toMetaState(st), this.hits);
     }
 
-    // Friendly banner toast inside gameplay too
+    // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out (ZERO hard pop!)
     if (!isModalOverGameplay && st.bannerToast && st.bannerToast.alpha > 0.02) {
+      const a = Math.min(1, st.bannerToast.alpha);
+      const liftY = (1 - a) * -12;
+      const sc = 0.92 + 0.08 * a;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, st.bannerToast.alpha);
+      ctx.globalAlpha = a;
       const tw = Math.min(W * 0.80, 290);
       const th = 40;
       const tx = (W - tw) * 0.5;
-      const ty = Math.max(this.safe.top + 88, H * 0.24);
+      const ty = Math.max(this.safe.top + 88, H * 0.24) + liftY;
+      ctx.translate(W * 0.5, ty + th * 0.5);
+      ctx.scale(sc, sc);
+      ctx.translate(-W * 0.5, -(ty + th * 0.5));
       this.kit.drawNineSlice(ctx, 'strip_tasting_mint', tx, ty, tw, th, 0.14, 0.24);
       drawRoundedText(ctx, st.bannerToast.text, W * 0.5, ty + th * 0.51, {
         weight: 800,
@@ -444,29 +570,45 @@ export class SalonHud {
       this.drawTopHudLivelyB(ctx, barLeft, maxBarW, rowY, lvText, totalGoalDone, totalGoalNeed, hasCoolers, useModeB, st, hits);
     }
 
-    // FTUE Guide Bubble & Target Glow cleanly positioned below the compact Top HUD!
-    if (!hideInteractiveChrome && isFtue) {
-      this.drawFtueGuideOnly(ctx, W, H, this.goalHudBottomY + 6, padX, st, hits);
+    // FTUE On-Board Glow & Drag Arc cleanly faded (NEVER hard-blinks!)
+    if (!hideInteractiveChrome && st.tutorial?.active && this.ftueArcAlpha > 0.01) {
+      this.drawFtueBoardGuide(ctx, st, this.ftueArcAlpha);
     }
 
-    // ── 4. Active Tool Board Targeting Ring (U06) ──
-    if (!hideInteractiveChrome && st.activeTool && st.toolTargetRect) {
-      const [rx, ry, rw, rh] = st.toolTargetRect;
+    // Non-Interrupting Animal Narrator (店长阿柴 · 头像 + 气泡) cleanly positioned below compact Top HUD!
+    if (!hideInteractiveChrome && this.narrator.isActive()) {
+      this.narrator.draw(ctx, W, H, this.goalHudBottomY + 6, padX, this.kit, hits);
+    }
+
+    // ── 4. Active Tool Board Targeting Ring (U06, smoothly faded!) ──
+    const toolRect = st.toolTargetRect ?? this.lastToolTargetRect;
+    if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && toolRect) {
+      const [rx, ry, rw, rh] = toolRect;
       const pad = 10 + Math.sin(st.clock * 7.0) * 2.5;
-      this.kit.draw(ctx, 'tool_target_dashed_box', rx - pad, ry - pad, rw + pad * 2, rh + pad * 2);
+      this.kit.draw(
+        ctx,
+        'tool_target_dashed_box',
+        rx - pad,
+        ry - pad,
+        rw + pad * 2,
+        rh + pad * 2,
+        this.toolHintAlpha,
+      );
     }
 
-    // ── 5. Subtle Idle Hint Arc (when player pauses >9s without FTUE) ──
-    if (!hideInteractiveChrome && !isFtue && st.idleHint && !st.activeTool) {
-      this.drawDragArcGuide(ctx, st.idleHint.fromPt, st.idleHint.toPt, st.idleHint.clock, 0.72);
+    // ── 5. Subtle Idle Hint Arc (smoothly faded in/out!) ──
+    const idleH = st.idleHint ?? this.lastIdleHint;
+    if (!hideInteractiveChrome && idleH && this.idleHintAlpha > 0.01) {
+      this.drawDragArcGuide(ctx, idleH.fromPt, idleH.toPt, st.clock, 0.72 * this.idleHintAlpha);
     }
 
-    // ── 6. Subtle Low-Space Pulse Ring on last empty cell ──
-    if (!hideInteractiveChrome && st.lowSpaceCellPt && !st.activeTool && !isFtue) {
-      const [lx, ly] = st.lowSpaceCellPt;
+    // ── 6. Subtle Low-Space Pulse Ring on last empty cell (smoothly faded!) ──
+    const lowPt = st.lowSpaceCellPt ?? this.lastLowSpacePt;
+    if (!hideInteractiveChrome && lowPt && this.lowSpaceAlpha > 0.01) {
+      const [lx, ly] = lowPt;
       const pulse = 0.5 + 0.5 * Math.sin(st.clock * 5.2);
       ctx.save();
-      ctx.strokeStyle = `rgba(242, 118, 98, ${0.35 + pulse * 0.45})`;
+      ctx.strokeStyle = `rgba(242, 118, 98, ${(0.35 + pulse * 0.45) * this.lowSpaceAlpha})`;
       ctx.lineWidth = 3.2;
       ctx.setLineDash([7, 5]);
       roundRectPath(ctx, lx - 38, ly - 26, 76, 52, 14);
@@ -474,7 +616,7 @@ export class SalonHud {
       ctx.restore();
     }
 
-    // ── 7. Bottom 4-Tool ACNH Pebble Dock (+ optional U06 Active Tool Hint Cloud) ──
+    // ── 7. Bottom 4-Tool ACNH Pebble Dock (+ optional U06 Active Tool Hint Cloud, smoothly tucked during intro!) ──
     const isShort = W / Math.max(1, H) > 0.51;
     const dockPadX = Math.max(10, W * 0.028);
     const dockGap = Math.max(6, W * 0.017);
@@ -484,18 +626,22 @@ export class SalonHud {
     // Lock strictly to tool_pebble_wave_blank's native 334x254 aspect ratio (ZERO squash!)
     const btnH = Math.min(isShort ? 64 : 74, btnW * (254 / 334));
     const drawBtnW = btnH * (334 / 254);
-    const dockY = H - this.safe.bottom - btnH - Math.max(8, H * 0.012);
+    const dockSoften = this.intro.getBackdropState().dockSoften01;
+    const dockY = H - this.safe.bottom - btnH - Math.max(8, H * 0.012) + dockSoften * 10;
 
-    // U06 Active Tool Hint Cloud cleanly positioned above the 4 bottom pebbles
-    if (!hideInteractiveChrome && (st.activeTool === 'smash' || st.activeTool === 'clearCol')) {
+    // U06 Active Tool Hint Cloud cleanly positioned above the 4 bottom pebbles with smooth slide/fade!
+    const shownTool = st.activeTool ?? this.lastActiveTool;
+    if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && (shownTool === 'smash' || shownTool === 'clearCol')) {
       const hintW = Math.min(W * 0.88, 356);
       const hintH = hintW * (261 / 1165);
       const hintX = (W - hintW) * 0.5;
-      const hintY = dockY - hintH - 8;
+      const slideY = (1 - easeOutBack(this.toolHintAlpha, 1.25)) * 12;
+      const hintY = dockY - hintH - 8 + slideY;
+      ctx.save();
+      ctx.globalAlpha = this.toolHintAlpha;
       this.kit.draw(ctx, 'tool_hint_cloud_blank', hintX, hintY, hintW, hintH);
 
-      const isHammer = st.activeTool === 'smash';
-      // Center tool name directly inside the sprite's built-in tilted coral pill tab
+      const isHammer = shownTool === 'smash';
       ctx.save();
       ctx.translate(hintX + hintW * 0.152, hintY + hintH * 0.21);
       ctx.rotate(-0.08);
@@ -513,6 +659,7 @@ export class SalonHud {
         color: '#5a3d29',
         maxWidth: hintW - 30,
       });
+      ctx.restore();
     }
 
     const tools: Array<{
@@ -569,7 +716,8 @@ export class SalonHud {
 
       this.motion.withButtonTransform(ctx, t.id, btnCx, btnCy, () => {
         ctx.save();
-        if (!t.enabled && !t.active) ctx.globalAlpha = 0.62;
+        const baseAlpha = !t.enabled && !t.active ? 0.62 : 1.0;
+        ctx.globalAlpha = baseAlpha * (1 - dockSoften * 0.52);
         this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
         if (t.active) {
           const haloPulse = 1 + Math.sin(st.clock * 6.0) * 0.045;
@@ -763,25 +911,37 @@ export class SalonHud {
     });
     hits.push({ id: 'open_pause', x: barLeft - 4, y: rowY - 2, w: pauseW + 8, h: rowH + 4 });
 
-    // 2. Bespoke NB3 Hand-Painted Leaf Level Pebble (`hud_bplus_level_pebble`, locked native 316x189 ratio!)
+    // 2. Escalated Bespoke NB3 Level Pebble (aligns 100% with U07: Cream Leaf / Coral Double-Leaf / Royal-Blue Crown!)
     const lvX = barLeft + pauseW + 4.5 * s;
-    const lvH = 35 * s;
-    const lvW = lvH * this.kit.aspect('hud_bplus_level_pebble');
+    const isSuperHard = st.level.difficulty === 'super_hard';
+    const isHard = st.level.difficulty === 'hard';
+    const plaqueId: BrimSpriteId = isSuperHard
+      ? 'intro_plaque_super_blue'
+      : isHard
+        ? 'intro_plaque_hard_coral'
+        : 'hud_bplus_level_pebble';
+    const lvH = (isSuperHard ? 35.5 : isHard ? 33.5 : 35) * s;
+    const lvW = Math.min(72 * s, lvH * this.kit.aspect(plaqueId));
     const lvCx = lvX + lvW * 0.5;
-    const lvCy = cy - 1.5 * s + bob1;
+    const lvCy = cy - (isSuperHard ? 3.0 : 1.5) * s + bob1;
+    const plaqueIntroPop =
+      (isHard || isSuperHard) && this.intro.phase === 'enter'
+        ? 0.82 + 0.18 * easeOutBack(Math.min(1, this.intro.totalT / 0.34), 1.8)
+        : 1;
     ctx.save();
     ctx.shadowColor = 'rgba(42, 96, 134, 0.18)';
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 2.5;
     ctx.translate(lvCx, lvCy);
     ctx.rotate(0.032);
-    this.kit.draw(ctx, 'hud_bplus_level_pebble', -lvW * 0.5, -lvH * 0.5, lvW, lvH);
+    ctx.scale(plaqueIntroPop, plaqueIntroPop);
+    this.kit.draw(ctx, plaqueId, -lvW * 0.5, -lvH * 0.5, lvW, lvH);
     ctx.shadowColor = 'transparent';
-    drawRoundedText(ctx, lvText, -2.5 * s, 2.2 * s, {
+    drawRoundedText(ctx, lvText, isSuperHard ? -4.5 * s : -2.5 * s, isSuperHard ? 4.2 * s : 2.2 * s, {
       weight: 900,
       size: 12.8 * s,
-      color: '#5a3d29',
-      maxWidth: lvW - 12 * s,
+      color: isHard || isSuperHard ? '#fffef8' : '#5a3d29',
+      maxWidth: lvW - 14 * s,
     });
     ctx.restore();
 
@@ -821,6 +981,7 @@ export class SalonHud {
         const cardCy = cy + (i === 0 ? -0.5 + bob2 : 1.0 + bob3);
         const tilt = i === 0 ? -0.022 : 0.024;
 
+        const slotReveal = this.intro.getHudSlotReveal(`sku:${q.sku}`);
         ctx.save();
         ctx.translate(cardCx, cardCy);
         ctx.rotate(tilt);
@@ -831,36 +992,48 @@ export class SalonHud {
         this.kit.draw(ctx, sprites[i], -cardW * 0.5, -cardH * 0.5, cardW, cardH);
         ctx.shadowColor = 'transparent';
 
-        const tx = 13 * s;
-        drawRoundedText(ctx, `${qDone} / ${q.need}`, tx, -6.5 * s, {
-          weight: 900,
-          size: 16 * s * (1 + Math.max(0, cardWave) * 0.18),
-          color: qDone >= q.need ? '#209884' : '#5a3d29',
-          strokeColor: '#fffdf4',
-          strokeWidth: 2.2,
-        });
+        if (slotReveal < 0.99) {
+          this.drawWaitingGoalDashedInset(ctx, cardW, cardH, 1 - slotReveal, t);
+        }
 
-        const dotPops = Array.from({ length: Math.min(5, q.need) }, (_, d) => this.motion.getSkuDotPop(q.sku, d));
-        this.drawNb3StampDots(ctx, tx, 10.5 * s, q.need, qDone, 11.5 * s, 4.2 * s, dotPops);
+        if (slotReveal > 0.01) {
+          const revScale = 0.84 + 0.16 * easeOutBack(slotReveal, 1.3);
+          ctx.save();
+          ctx.globalAlpha *= slotReveal;
+          ctx.scale(revScale, revScale);
 
-        // Generous 41px NB3 drink/dessert POPPING OUT past the left shoulder with breeze sway!
-        ctx.save();
-        ctx.translate(-cardW * 0.5 + 11 * s, -2.5 * s);
-        ctx.rotate((i === 0 ? -0.10 : 0.08) + iconSway);
-        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
-        ctx.shadowBlur = 6;
-        ctx.shadowOffsetY = 2;
-        this.drawSkuPortrait(ctx, q.sku, 0, 0, 41 * s * popSc);
+          const tx = 13 * s;
+          drawRoundedText(ctx, `${qDone} / ${q.need}`, tx, -6.5 * s, {
+            weight: 900,
+            size: 16 * s * (1 + Math.max(0, cardWave) * 0.18),
+            color: qDone >= q.need ? '#209884' : '#5a3d29',
+            strokeColor: '#fffdf4',
+            strokeWidth: 2.2,
+          });
+
+          const dotPops = Array.from({ length: Math.min(5, q.need) }, (_, d) => this.motion.getSkuDotPop(q.sku, d));
+          this.drawNb3StampDots(ctx, tx, 10.5 * s, q.need, qDone, 11.5 * s, 4.2 * s, dotPops);
+
+          // Generous 41px NB3 drink/dessert POPPING OUT past the left shoulder with breeze sway!
+          ctx.save();
+          ctx.translate(-cardW * 0.5 + 11 * s, -2.5 * s);
+          ctx.rotate((i === 0 ? -0.10 : 0.08) + iconSway);
+          ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+          ctx.shadowBlur = 6;
+          ctx.shadowOffsetY = 2;
+          this.drawSkuPortrait(ctx, q.sku, 0, 0, 41 * s * popSc);
+          ctx.restore();
+
+          // Twinkling painted star charm on upper-right curve
+          ctx.save();
+          ctx.globalAlpha *= sparklePulse;
+          this.kit.drawContain(ctx, 'vfx_pt_star_gold', cardW * 0.44, -cardH * 0.36, 11 * s, 11 * s);
+          ctx.restore();
+          ctx.restore();
+        }
         ctx.restore();
 
-        // Twinkling painted star charm on upper-right curve
-        ctx.save();
-        ctx.globalAlpha = sparklePulse;
-        this.kit.drawContain(ctx, 'vfx_pt_star_gold', cardW * 0.44, -cardH * 0.36, 11 * s, 11 * s);
-        ctx.restore();
-        ctx.restore();
-
-        this.goalChipCenters[q.sku] = [curX + 14 * s, cardCy];
+        this.goalChipCenters[q.sku] = [cardCx, cardCy];
         curX += cardW + cardGap;
       }
     } else if (hasCoolers) {
@@ -882,6 +1055,7 @@ export class SalonHud {
       const gWave = this.motion.goalCardBounceT < 1 ? jellyWave(this.motion.goalCardBounceT, 2.3, 4.4) : 0;
       const numPop = this.motion.goalNumberPopT < 1 ? 1 + Math.max(0, jellyWave(this.motion.goalNumberPopT, 2.0, 4.2)) * 0.24 : 1;
 
+      const primReveal = this.intro.getHudSlotReveal('primary');
       ctx.save();
       ctx.translate(lCx, lCy);
       ctx.rotate(-0.018);
@@ -892,53 +1066,66 @@ export class SalonHud {
       this.kit.draw(ctx, 'hud_bplus_goal_mint', -leftW * 0.5, -cardH * 0.5, leftW, cardH);
       ctx.shadowColor = 'transparent';
 
+      if (primReveal < 0.99) {
+        this.drawWaitingGoalDashedInset(ctx, leftW, cardH, 1 - primReveal, t);
+      }
+
       const pX = -leftW * 0.5 + 34 * s;
       const pW = leftW - 44 * s;
-      drawRoundedText(ctx, `${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
-        weight: 900,
-        size: 16 * s * numPop,
-        color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
-        strokeColor: '#fffdf4',
-        strokeWidth: 2.2,
-      });
-
       const progY = 4.5 * s;
       const progH = 11.5 * s;
       this.lastStarTrackGeom = { x: lCx + pX, y: lCy + progY + progH * 0.5, w: pW };
-      this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, smoothFrac, trailFrac);
-      const starMarks = [0.36, 0.67, 0.96];
-      for (let si = 0; si < 3; si++) {
-        const sFrac = starMarks[si];
-        const lit = smoothFrac >= sFrac - 0.012;
-        const stPop = this.motion.starPopT[si];
-        const starSc = stPop < 1 ? 1 + jellyWave(stPop, 2.2, 3.8) * 0.56 : 1;
-        const starRot = stPop < 1 ? jellyWave(stPop, 2.4, 4.2) * 0.35 : 0;
-        this.kit.drawContain(
-          ctx,
-          lit ? 'icon_star_filled' : 'icon_star_empty',
-          pX + pW * sFrac,
-          progY + progH * 0.5,
-          14.5 * s * starSc,
-          14.5 * s * starSc,
-          starRot,
-        );
+
+      if (primReveal > 0.01) {
+        const revScale = 0.84 + 0.16 * easeOutBack(primReveal, 1.3);
+        ctx.save();
+        ctx.globalAlpha *= primReveal;
+        ctx.scale(revScale, revScale);
+
+        drawRoundedText(ctx, `${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+          weight: 900,
+          size: 16 * s * numPop,
+          color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
+          strokeColor: '#fffdf4',
+          strokeWidth: 2.2,
+        });
+
+        this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, smoothFrac, trailFrac);
+        const starMarks = [0.36, 0.67, 0.96];
+        for (let si = 0; si < 3; si++) {
+          const sFrac = starMarks[si];
+          const lit = smoothFrac >= sFrac - 0.012;
+          const stPop = this.motion.starPopT[si];
+          const starSc = stPop < 1 ? 1 + jellyWave(stPop, 2.2, 3.8) * 0.56 : 1;
+          const starRot = stPop < 1 ? jellyWave(stPop, 2.4, 4.2) * 0.35 : 0;
+          this.kit.drawContain(
+            ctx,
+            lit ? 'icon_star_filled' : 'icon_star_empty',
+            pX + pW * sFrac,
+            progY + progH * 0.5,
+            14.5 * s * starSc,
+            14.5 * s * starSc,
+            starRot,
+          );
+        }
+
+        // Generous 40x44px Umbrella Cocktail POPPING OUT over the upper-left curve!
+        ctx.save();
+        ctx.translate(-leftW * 0.5 + 11 * s, -3 * s);
+        ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+        ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
+        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha *= sparklePulse;
+        this.kit.drawContain(ctx, 'vfx_pt_star_gold', -leftW * 0.5 + 27 * s, -cardH * 0.40, 10 * s, 10 * s);
+        ctx.restore();
+        ctx.restore();
       }
-
-      // Generous 40x44px Umbrella Cocktail POPPING OUT over the upper-left curve!
-      ctx.save();
-      ctx.translate(-leftW * 0.5 + 11 * s, -3 * s);
-      ctx.rotate(-0.11 + iconSway + gWave * 0.24);
-      ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
-      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 2;
-      this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
-      ctx.restore();
-
-      ctx.save();
-      ctx.globalAlpha = sparklePulse;
-      this.kit.drawContain(ctx, 'vfx_pt_star_gold', -leftW * 0.5 + 27 * s, -cardH * 0.40, 10 * s, 10 * s);
-      ctx.restore();
       ctx.restore();
 
       this.primaryGoalCenter = [lCx, lCy];
@@ -954,6 +1141,7 @@ export class SalonHud {
       const realOpened = Math.max(0, totalCoolers - st.snap.boxesLeft);
       const openedCoolers = this.motion.getDisplayedCoolersOpened(realOpened);
       const cWave = this.motion.coolerCardBounceT < 1 ? jellyWave(this.motion.coolerCardBounceT, 2.3, 4.4) : 0;
+      const coolerReveal = this.intro.getHudSlotReveal('cooler');
       this.coolerGoalCenter = [rCx, rCy];
 
       ctx.save();
@@ -966,36 +1154,48 @@ export class SalonHud {
       this.kit.draw(ctx, 'hud_bplus_goal_yellow', -rightW * 0.5, -cardH * 0.5, rightW, cardH);
       ctx.shadowColor = 'transparent';
 
-      const rTx = 12 * s;
-      drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rTx, -7.5 * s, {
-        weight: 900,
-        size: 16 * s * (1 + Math.max(0, cWave) * 0.18),
-        color: openedCoolers >= totalCoolers ? '#1d9680' : '#5a3d29',
-        strokeColor: '#fffdf4',
-        strokeWidth: 2.2,
-      });
+      if (coolerReveal < 0.99) {
+        this.drawWaitingGoalDashedInset(ctx, rightW, cardH, 1 - coolerReveal, t + 1.2);
+      }
 
-      this.drawNb3StampDots(
-        ctx,
-        rTx,
-        10.5 * s,
-        Math.min(4, totalCoolers),
-        openedCoolers,
-        12.2 * s,
-        4.4 * s,
-        this.motion.coolerDotPopT,
-      );
+      if (coolerReveal > 0.01) {
+        const revScale = 0.84 + 0.16 * easeOutBack(coolerReveal, 1.3);
+        ctx.save();
+        ctx.globalAlpha *= coolerReveal;
+        ctx.scale(revScale, revScale);
 
-      // Generous 38x32px Beach Cooler POPPING OUT past the left shoulder with playful tilt!
-      ctx.save();
-      ctx.translate(-rightW * 0.5 + 9 * s, -4 * s);
-      ctx.rotate(0.095 - iconSway - cWave * 0.26);
-      ctx.scale(1 + Math.max(0, cWave) * 0.22, 1 + Math.max(0, cWave) * 0.22);
-      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 2;
-      this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 38 * s, 32 * s);
-      ctx.restore();
+        const rTx = 12 * s;
+        drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rTx, -7.5 * s, {
+          weight: 900,
+          size: 16 * s * (1 + Math.max(0, cWave) * 0.18),
+          color: openedCoolers >= totalCoolers ? '#1d9680' : '#5a3d29',
+          strokeColor: '#fffdf4',
+          strokeWidth: 2.2,
+        });
+
+        this.drawNb3StampDots(
+          ctx,
+          rTx,
+          10.5 * s,
+          Math.min(4, totalCoolers),
+          openedCoolers,
+          12.2 * s,
+          4.4 * s,
+          this.motion.coolerDotPopT,
+        );
+
+        // Generous 38x32px Beach Cooler POPPING OUT past the left shoulder with playful tilt!
+        ctx.save();
+        ctx.translate(-rightW * 0.5 + 9 * s, -4 * s);
+        ctx.rotate(0.095 - iconSway - cWave * 0.26);
+        ctx.scale(1 + Math.max(0, cWave) * 0.22, 1 + Math.max(0, cWave) * 0.22);
+        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 38 * s, 32 * s);
+        ctx.restore();
+        ctx.restore();
+      }
       ctx.restore();
     } else {
       // Single-Goal Lively Mint Wave Card (FTUE Lv.1 / 0 coolers) using smooth spring progress!
@@ -1011,6 +1211,7 @@ export class SalonHud {
       const gWave = this.motion.goalCardBounceT < 1 ? jellyWave(this.motion.goalCardBounceT, 2.3, 4.4) : 0;
       const numPop = this.motion.goalNumberPopT < 1 ? 1 + Math.max(0, jellyWave(this.motion.goalNumberPopT, 2.0, 4.2)) * 0.24 : 1;
 
+      const singleReveal = this.intro.getHudSlotReveal('primary');
       ctx.save();
       ctx.translate(sCx, sCy);
       ctx.rotate(-0.015);
@@ -1021,34 +1222,47 @@ export class SalonHud {
       this.kit.draw(ctx, 'hud_bplus_goal_mint', -singleW * 0.5, -singleH * 0.5, singleW, singleH);
       ctx.shadowColor = 'transparent';
 
+      if (singleReveal < 0.99) {
+        this.drawWaitingGoalDashedInset(ctx, singleW, singleH, 1 - singleReveal, t);
+      }
+
       const pX = -singleW * 0.5 + 34 * s;
       const pW = singleW - 45 * s;
-      drawRoundedText(ctx, `出杯  ${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
-        weight: 900,
-        size: 14.8 * s * numPop,
-        color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
-        strokeColor: '#fffdf4',
-        strokeWidth: 2.2,
-      });
-
       this.lastStarTrackGeom = { x: sCx + pX, y: sCy + 4.5 * s + 5.75 * s, w: pW };
-      this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, smoothFrac, trailFrac);
 
-      // Overflowing 40x44px Cocktail Umbrella Glass seated playfully on the left curve!
-      ctx.save();
-      ctx.translate(-singleW * 0.5 + 11 * s, -3 * s);
-      ctx.rotate(-0.11 + iconSway + gWave * 0.24);
-      ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
-      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 2;
-      this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
-      ctx.restore();
+      if (singleReveal > 0.01) {
+        const revScale = 0.84 + 0.16 * easeOutBack(singleReveal, 1.3);
+        ctx.save();
+        ctx.globalAlpha *= singleReveal;
+        ctx.scale(revScale, revScale);
 
-      ctx.save();
-      ctx.globalAlpha = sparklePulse;
-      this.kit.drawContain(ctx, 'vfx_pt_star_gold', -singleW * 0.5 + 27 * s, -singleH * 0.40, 10 * s, 10 * s);
-      ctx.restore();
+        drawRoundedText(ctx, `出杯  ${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+          weight: 900,
+          size: 14.8 * s * numPop,
+          color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
+          strokeColor: '#fffdf4',
+          strokeWidth: 2.2,
+        });
+
+        this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, smoothFrac, trailFrac);
+
+        // Overflowing 40x44px Cocktail Umbrella Glass seated playfully on the left curve!
+        ctx.save();
+        ctx.translate(-singleW * 0.5 + 11 * s, -3 * s);
+        ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+        ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
+        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha *= sparklePulse;
+        this.kit.drawContain(ctx, 'vfx_pt_star_gold', -singleW * 0.5 + 27 * s, -singleH * 0.40, 10 * s, 10 * s);
+        ctx.restore();
+        ctx.restore();
+      }
       ctx.restore();
 
       this.primaryGoalCenter = [sCx, sCy];
@@ -1058,72 +1272,50 @@ export class SalonHud {
     }
   }
 
-  // ── U03A: Lv.1 FTUE Guide Bubble + Glowing Target Slot + Dashed Drag Arc (below compact Top HUD!) ──
-  private drawFtueGuideOnly(
+  /** Renders the crisp ACNH dashed waiting-socket state inside top goal islands while opening tokens are en route! */
+  private drawWaitingGoalDashedInset(
     ctx: CanvasRenderingContext2D,
-    W: number,
-    H: number,
-    guideY: number,
-    padX: number,
-    st: HudRenderState,
-    hits: HitRegion[],
+    cardW: number,
+    cardH: number,
+    alpha: number,
+    clock: number,
   ): void {
-    const tut = st.tutorial!;
-    const isShort = H < 720;
-    const skipW = 54;
-    const skipH = 28;
-    const guideW = Math.min(W - padX * 2 - skipW - 8, isShort ? 264 : 286);
-    const totalRowW = guideW + 8 + skipW;
-    const gx = (W - totalRowW) * 0.5;
-    const guideH = guideW * (336 / 1193);
-
-    this.kit.draw(ctx, 'ftue_guide_cloud_blank', gx, guideY, guideW, guideH);
-
-    // Center "吧台指南" directly inside the sprite's built-in tilted teal tab!
+    if (alpha <= 0.01) return;
+    const padX = Math.max(7, cardW * 0.075);
+    const padY = Math.max(6, cardH * 0.14);
+    const iw = cardW - padX * 2;
+    const ih = cardH - padY * 2 - 4;
+    const pulse = 0.65 + 0.35 * Math.sin(clock * 4.8);
     ctx.save();
-    ctx.translate(gx + guideW * 0.145, guideY + guideH * 0.21);
-    ctx.rotate(-0.10);
-    drawRoundedText(ctx, '吧台指南', 0, 0.5, { weight: 900, size: Math.max(11, guideH * 0.155), color: '#fffef8' });
+    ctx.globalAlpha *= alpha * (0.68 + 0.28 * pulse);
+    ctx.strokeStyle = '#c8aa80';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -clock * 10;
+    roundRectPath(ctx, -iw * 0.5, -ih * 0.5 - 2, iw, ih, ih * 0.46);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
+  }
 
-    drawRoundedText(ctx, tut.text, gx + guideW * 0.54, guideY + guideH * 0.45, {
-      weight: 800,
-      size: Math.max(12, guideH * 0.165),
-      color: '#5a3d29',
-      maxWidth: guideW - 26,
-    });
-    if (tut.subText) {
-      drawRoundedText(ctx, tut.subText, gx + guideW * 0.54, guideY + guideH * 0.74, {
-        weight: 700,
-        size: Math.max(11, guideH * 0.15),
-        color: '#6e503a',
-        maxWidth: guideW - 26,
-      });
-    }
-
-    if (tut.canSkip) {
-      const sx = gx + guideW + 8;
-      const sy = guideY + (guideH - skipH) * 0.5;
-      this.kit.drawPill(ctx, 'pill_secondary_cream', sx, sy, skipW, skipH, 0.34);
-      drawRoundedText(ctx, '跳过', sx + skipW * 0.5, sy + skipH * 0.52, {
-        weight: 800,
-        size: 12.5,
-        color: '#5a3d29',
-      });
-      hits.push({ id: 'skip_tutorial', x: sx - 4, y: sy - 4, w: skipW + 8, h: skipH + 8 });
-    }
-
+  // ── U03A: On-Board FTUE Glowing Target Slot + Animated Dashed Drag Arc (faded smoothly, narrator is in NarratorOverlay!) ──
+  private drawFtueBoardGuide(
+    ctx: CanvasRenderingContext2D,
+    st: HudRenderState,
+    alpha: number,
+  ): void {
+    const tut = st.tutorial;
+    if (!tut) return;
     if (tut.targetRect) {
       const [rx, ry, rw, rh] = tut.targetRect;
       const pulse = 1 + Math.sin(tut.clock * 5.2) * 0.035;
       const pad = 8;
       const fw = (rw + pad * 2) * pulse;
       const fh = (rh + pad * 2) * pulse;
-      this.kit.draw(ctx, 'ftue_slot_glow_frame', rx + rw * 0.5 - fw * 0.5, ry + rh * 0.5 - fh * 0.5, fw, fh);
+      this.kit.draw(ctx, 'ftue_slot_glow_frame', rx + rw * 0.5 - fw * 0.5, ry + rh * 0.5 - fh * 0.5, fw, fh, alpha);
     }
-
     if (tut.fromPt && tut.toPt) {
-      this.drawDragArcGuide(ctx, tut.fromPt, tut.toPt, tut.clock, 1.0);
+      this.drawDragArcGuide(ctx, tut.fromPt, tut.toPt, tut.clock, alpha);
     }
   }
 

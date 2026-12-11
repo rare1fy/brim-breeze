@@ -22,6 +22,7 @@ export class SalonAudio {
   private bgmSrc: AudioBufferSourceNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly variantsByPrefix = new Map<string, string[]>();
+  private noiseBuf: AudioBuffer | null = null;
   private decodingStarted = false;
   private _muted = false;
   private _bgmVolume = 0.8;
@@ -318,5 +319,270 @@ export class SalonAudio {
     if (!this.playSample('asmr_win', 0.98, 1.0, 0.08, 0.01)) {
       this.fallbackTone(880, 0.35, 0.10, 0.08);
     }
+  }
+
+  // ── Bespoke Nintendo-ACNH Acoustic-Modeled Intro, Difficulty & Narrator Audio Suite ──
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuf && this.noiseBuf.sampleRate === ctx.sampleRate) return this.noiseBuf;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.6));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      // Soft pink-tinted beach breeze noise (warm, never harsh static)
+      const white = Math.random() * 2 - 1;
+      last = last * 0.72 + white * 0.28;
+      ch[i] = last * 1.4;
+    }
+    this.noiseBuf = buf;
+    return buf;
+  }
+
+  /** Warm wooden marimba note with soft mallet transient & harmonic body (ACNH island timber). */
+  private playMarimbaNote(freq: number, dur: number, vol: number, delay = 0, bright = 0.24): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime + delay;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq * 1.006, t0);
+    osc1.frequency.exponentialRampToValueAtTime(freq, t0 + 0.018);
+
+    // Classic marimba 4th harmonic (2 octaves up) decays faster for woody knock
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 3.98, t0);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(5400, freq * 5.2), t0);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 2.0), t0 + dur);
+
+    g1.gain.setValueAtTime(0.0001, t0);
+    g1.gain.linearRampToValueAtTime(vol, t0 + 0.006);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    g2.gain.setValueAtTime(0.0001, t0);
+    g2.gain.linearRampToValueAtTime(vol * bright, t0 + 0.003);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.min(0.09, dur * 0.32));
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(lp);
+    g2.connect(lp);
+    lp.connect(this.sfxBus);
+
+    osc1.start(t0);
+    osc2.start(t0);
+    osc1.stop(t0 + dur + 0.03);
+    osc2.stop(t0 + Math.min(0.11, dur * 0.35) + 0.02);
+  }
+
+  /** Crystalline harmonic Nook-Miles bell chime for goal arrival & star milestones. */
+  private playSoftBell(freq: number, dur: number, vol: number, delay = 0): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime + delay;
+
+    const partials: Array<[number, number, number]> = [
+      [1.0, 1.0, dur],
+      [2.0, 0.34, dur * 0.62],
+      [3.01, 0.14, dur * 0.36],
+    ];
+    for (const [mult, amp, pdur] of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * mult, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol * amp, t0 + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + pdur);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(t0);
+      osc.stop(t0 + pdur + 0.02);
+    }
+  }
+
+  /** Silky coastal sea-breeze filtered whoosh for banner sweeps and goal comet flights. */
+  private playBreezeWhoosh(dur: number, fStart: number, fEnd: number, vol: number, delay = 0): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime + delay;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    src.loop = true;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(fStart, t0);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(120, fEnd), t0 + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + dur * 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxBus);
+    src.start(t0);
+    src.stop(t0 + dur + 0.03);
+  }
+
+  /** Warm woody coastal stamp-thud (for ACNH double-leaf / golden crown seal slam!). */
+  private playStampThud(pitch = 155, vol = 0.24, delay = 0): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime + delay;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(pitch * 1.45, t0);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 0.56, t0 + 0.11);
+
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t0);
+    osc.stop(t0 + 0.16);
+  }
+
+  /** Adorable ACNH-style Animalese soft formant voice chirp for 店长阿柴! */
+  private playAnimaleseChirp(f0: number, f1: number, dur: number, vol: number, delay = 0): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime + delay;
+
+    const osc = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.72);
+    osc.frequency.exponentialRampToValueAtTime(f1 * 0.94, t0 + dur);
+
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(Math.min(2600, f1 * 2.1), t0);
+    bp.Q.value = 1.6;
+
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + dur * 0.18);
+    g.gain.setValueAtTime(vol * 0.85, t0 + dur * 0.65);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  /** Stage 1: Cozy sunlit marimba arpeggio + breeze lift when level goals pop open! */
+  playIntroGoalReveal(): void {
+    this.playBreezeWhoosh(0.24, 520, 1450, 0.085, 0);
+    this.playMarimbaNote(523.25, 0.24, 0.17, 0.02, 0.22); // C5
+    this.playMarimbaNote(659.25, 0.26, 0.18, 0.085, 0.24); // E5
+    this.playMarimbaNote(783.99, 0.30, 0.19, 0.15, 0.26); // G5
+    this.playSoftBell(1046.5, 0.38, 0.11, 0.21); // C6 sparkle
+  }
+
+  /** Stage 2: Silky sea-breeze comet whoosh as each goal token launches toward top HUD! */
+  playIntroGoalWhoosh(idx = 0): void {
+    const step = Math.pow(1.122, idx);
+    this.playBreezeWhoosh(0.28, 620 * step, 2100 * step, 0.11, 0);
+    this.playMarimbaNote(783.99 * step, 0.16, 0.11, 0.02, 0.20);
+    this.playSoftBell(1174.66 * step, 0.22, 0.08, 0.08);
+  }
+
+  /** Stage 2 Arrival: Crisp clay-pop + bright ascending Nook-Miles bell lock-in on top HUD! */
+  playIntroGoalLand(idx = 0): void {
+    const notes = [1046.5, 1318.5, 1567.98]; // C6 -> E6 -> G6
+    const freq = notes[Math.min(notes.length - 1, idx)];
+    this.playStampThud(190 + idx * 25, 0.14, 0);
+    this.playSoftBell(freq, 0.34, 0.16, 0.01);
+    this.playSample('asmr_clink', 0.45, 1.04 + idx * 0.08, 0.01, 0.03);
+  }
+
+  /** Hard Level Opening: Upbeat Nintendo island-challenge percussion + coral sweep + double-leaf stamp! */
+  playIntroHardFanfare(): void {
+    this.playBreezeWhoosh(0.32, 420, 1900, 0.15, 0);
+    // Crisp wooden bongo double-tap + warm rising D-major island sting
+    this.playStampThud(145, 0.22, 0.02);
+    this.playStampThud(196, 0.26, 0.12);
+    this.playMarimbaNote(587.33, 0.24, 0.20, 0.04, 0.28); // D5
+    this.playMarimbaNote(739.99, 0.24, 0.20, 0.11, 0.28); // F#5
+    this.playMarimbaNote(880.0, 0.28, 0.22, 0.18, 0.30); // A5
+    this.playMarimbaNote(1174.66, 0.42, 0.23, 0.25, 0.24); // D6
+    this.playSoftBell(1174.66, 0.48, 0.14, 0.26);
+    this.playSoftBell(1479.98, 0.44, 0.11, 0.33); // F#6 sparkle
+    this.playSample('asmr_ribbon', 0.55, 1.08, 0.10, 0.03);
+  }
+
+  /** Super Hard / Chapter Boss Opening: Grand ACNH festival exam drum bloom + heroic island fanfare + crown stamp! */
+  playIntroSuperHardFanfare(): void {
+    this.playBreezeWhoosh(0.42, 340, 2400, 0.17, 0);
+    // Resonant double island-taiko bloom + crown stamp slam
+    this.playStampThud(112, 0.30, 0.01);
+    this.playStampThud(148, 0.24, 0.13);
+    this.playStampThud(196, 0.32, 0.26);
+    // Lush major-9th celebratory Nintendo island fanfare (C5 -> E5 -> G5 -> B5 -> D6 -> G6!)
+    this.playMarimbaNote(523.25, 0.28, 0.21, 0.03, 0.30); // C5
+    this.playMarimbaNote(659.25, 0.28, 0.21, 0.10, 0.30); // E5
+    this.playMarimbaNote(783.99, 0.32, 0.23, 0.17, 0.32); // G5
+    this.playMarimbaNote(987.77, 0.36, 0.22, 0.25, 0.30); // B5
+    this.playMarimbaNote(1174.66, 0.44, 0.23, 0.32, 0.28); // D6
+    // Sparkling crown bell chord bloom on top!
+    this.playSoftBell(1046.5, 0.56, 0.15, 0.34); // C6
+    this.playSoftBell(1318.5, 0.56, 0.14, 0.37); // E6
+    this.playSoftBell(1567.98, 0.62, 0.16, 0.41); // G6
+    this.playSample('asmr_combo', 0.52, 1.06, 0.24, 0.02);
+  }
+
+  /** Cute non-interrupting ACNH bubble-pop + Animalese voice chirps for 店长阿柴! */
+  playNarratorPop(mood: 'guide' | 'cheer' | 'wink' | 'alert' = 'guide'): void {
+    this.playStampThud(240, 0.10, 0);
+    if (mood === 'cheer') {
+      this.playAnimaleseChirp(520, 740, 0.068, 0.15, 0.02);
+      this.playAnimaleseChirp(620, 880, 0.072, 0.16, 0.10);
+      this.playAnimaleseChirp(740, 1020, 0.088, 0.15, 0.18);
+      this.playSoftBell(1318.5, 0.26, 0.09, 0.18);
+    } else if (mood === 'alert') {
+      this.playAnimaleseChirp(440, 680, 0.058, 0.16, 0.01);
+      this.playAnimaleseChirp(560, 480, 0.055, 0.14, 0.08);
+      this.playAnimaleseChirp(520, 760, 0.078, 0.15, 0.15);
+      this.playMarimbaNote(880, 0.18, 0.11, 0.02, 0.26);
+    } else if (mood === 'wink') {
+      this.playAnimaleseChirp(460, 620, 0.064, 0.14, 0.02);
+      this.playAnimaleseChirp(580, 780, 0.080, 0.15, 0.10);
+    } else {
+      // guide: warm friendly ascending shiba greeting
+      this.playAnimaleseChirp(420, 560, 0.065, 0.14, 0.02);
+      this.playAnimaleseChirp(500, 660, 0.068, 0.14, 0.10);
+      this.playAnimaleseChirp(560, 720, 0.076, 0.13, 0.18);
+    }
+  }
+
+  /** Soft gentle paper-dismiss sound when skipping/closing narrator bubble. */
+  playNarratorSkip(): void {
+    this.playMarimbaNote(587.33, 0.10, 0.10, 0, 0.16);
+    this.playMarimbaNote(440.0, 0.12, 0.09, 0.05, 0.14);
   }
 }

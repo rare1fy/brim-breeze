@@ -211,6 +211,10 @@ const SunsetGradeShader = {
     uSaturation: { value: 1.08 },
     uHighTint: { value: new THREE.Vector3(1.025, 1.012, 0.98) },
     uLowTint: { value: new THREE.Vector3(0.955, 0.995, 1.045) },
+    uResolution: { value: new THREE.Vector2(390, 844) },
+    uFocusBlur: { value: 0.0 },
+    uFocusTint: { value: new THREE.Vector3(1.0, 0.985, 0.94) },
+    uFocusTintAmt: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -226,6 +230,10 @@ const SunsetGradeShader = {
     uniform float uSaturation;
     uniform vec3 uHighTint;
     uniform vec3 uLowTint;
+    uniform vec2 uResolution;
+    uniform float uFocusBlur;
+    uniform vec3 uFocusTint;
+    uniform float uFocusTintAmt;
     varying vec2 vUv;
 
     // Khronos PBR Neutral tone mapper: albedo colours come through true under ~1.0 light, a small toe keeps
@@ -251,9 +259,38 @@ const SunsetGradeShader = {
       return mix(lo, hi, step(vec3(0.0031308), c));
     }
 
+    vec3 sampleSceneLinear(vec2 uv) {
+      vec3 acc = texture2D(tDiffuse, uv).rgb;
+      if (uFocusBlur > 0.004) {
+        // Creamy 17-tap 2-ring optical shallow-DOF Gaussian bokeh in linear HDR space (zero cost when idle!)
+        vec2 px = (uFocusBlur * 5.2) / max(uResolution, vec2(1.0));
+        vec2 r1 = px * 0.52;
+        vec2 r2 = px * 1.00;
+        acc *= 0.18;
+        // Inner 8-tap ring (offset by 22.5 deg for smooth isotropic disc)
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.9239,  0.3827) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.3827,  0.9239) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.3827,  0.9239) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.9239,  0.3827) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.9239, -0.3827) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.3827, -0.9239) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.3827, -0.9239) * r1, 0.002, 0.998)).rgb * 0.0625;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.9239, -0.3827) * r1, 0.002, 0.998)).rgb * 0.0625;
+        // Outer 8-tap ring
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 1.0000,  0.0000) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.7071,  0.7071) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.0000,  1.0000) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.7071,  0.7071) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-1.0000,  0.0000) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2(-0.7071, -0.7071) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.0000, -1.0000) * r2, 0.002, 0.998)).rgb * 0.04;
+        acc += texture2D(tDiffuse, clamp(uv + vec2( 0.7071, -0.7071) * r2, 0.002, 0.998)).rgb * 0.04;
+      }
+      return acc;
+    }
+
     void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
-      vec3 col = texel.rgb * uExposure;
+      vec3 col = sampleSceneLinear(vUv) * uExposure;
 
       // Subtle Time-of-Day Highlight / Shadow Tint (keeps shadows fresh & airy, never dirty gray!)
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -279,6 +316,11 @@ const SunsetGradeShader = {
       vec2 dc = (vUv - vec2(0.5, 0.48)) * vec2(1.12, 1.04);
       float vig = 1.0 - smoothstep(0.56, 1.18, length(dc)) * uVignette;
       srgb *= vig;
+
+      // Dreamy ACNH atmospheric pastel/evening glaze during level-start goal & difficulty showcase
+      if (uFocusTintAmt > 0.002) {
+        srgb = mix(srgb, uFocusTint, clamp(uFocusTintAmt, 0.0, 0.42));
+      }
 
       gl_FragColor = vec4(srgb, 1.0);
     }
@@ -324,8 +366,19 @@ export class MiamiPostPipeline {
 
     // Final ACES Filmic + Golden-Hour Split-Tone + Soft Vignette + Exact sRGB Output
     this.gradePass = new ShaderPass(SunsetGradeShader);
+    (this.gradePass.uniforms.uResolution.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
     this.gradePass.renderToScreen = true;
     this.composer.addPass(this.gradePass);
+  }
+
+  /** Smoothly controls optical shallow-DOF blur & ACNH atmospheric glaze during level-start goal/difficulty intro! */
+  setBackdropFocus(blur01: number, tintRgb?: readonly [number, number, number], tintAmt = 0): void {
+    const u = this.gradePass.uniforms;
+    u.uFocusBlur.value = Math.max(0, Math.min(1.5, blur01));
+    if (tintRgb) {
+      (u.uFocusTint.value as THREE.Vector3).set(tintRgb[0], tintRgb[1], tintRgb[2]);
+    }
+    u.uFocusTintAmt.value = Math.max(0, Math.min(0.42, tintAmt));
   }
 
   applyWeather(w: BlendedWeather): void {
@@ -343,6 +396,7 @@ export class MiamiPostPipeline {
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
     this.bloomPass.setSize(width, height);
+    (this.gradePass.uniforms.uResolution.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
   }
 
   render(): void {

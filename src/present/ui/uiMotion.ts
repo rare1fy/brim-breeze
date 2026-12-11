@@ -230,6 +230,23 @@ export class UiMotionController {
     }
   }
 
+  /** Triggers pure visual arrival bounce & HUD sparkles without touching gameplay hold counters (for Level Intro!). */
+  triggerGoalImpactBounce(kind: 'cocktail' | 'cooler' | 'sku', sku?: SkuId, hitX?: number, hitY?: number): void {
+    if (kind === 'cooler') {
+      this.coolerCardBounceT = 0;
+      if (hitX !== undefined && hitY !== undefined) {
+        this.spawnSparkles(hitX, hitY, ['#7ae8da', '#ffe16b', '#fffef8'], 8);
+      }
+    } else {
+      if (sku) this.skuCardBounceT[sku] = 0;
+      this.goalCardBounceT = 0;
+      this.goalNumberPopT = 0;
+      if (hitX !== undefined && hitY !== undefined) {
+        this.spawnSparkles(hitX, hitY, ['#ffe16b', '#5fe2cc', '#fffef8'], 8);
+      }
+    }
+  }
+
   /** Releases any remaining held counts (safety valve when all flying arcs finish or on undo/sync). */
   flushPendingHolds(): void {
     this.pendingPackHold = 0;

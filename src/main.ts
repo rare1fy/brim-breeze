@@ -23,6 +23,7 @@ import {
   type TutorialOverlayState,
   type UiScreenId,
 } from './present/ui/hud';
+import type { NarratorMood, NarratorTheme } from './present/ui/narratorOverlay';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
 const SAVE_KEY = 'brim_breeze_v1';
@@ -306,6 +307,7 @@ function bootstrap(): void {
   let lastLevelScore = 2680;
   let maxComboThisLevel = 1;
   let levelScoreAccum = 0;
+  let lastComboBarkClock = -99;
   let isDailyRun = false;
   let bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
   let bannerToast: { text: string; alpha: number; t: number } | null = null;
@@ -320,8 +322,92 @@ function bootstrap(): void {
   } | null = null;
 
   const showToast = (text: string) => {
-    bannerToast = { text, alpha: 1, t: 0 };
+    bannerToast = { text, alpha: 0.02, t: 0 };
     hud.markDirty();
+  };
+
+  /** Shows contextual non-interrupting 店长阿柴 dialogue cleanly right after opening goals lock into the top HUD! */
+  const triggerPostIntroNarrator = (tier: 'normal' | 'hard' | 'super_hard', lv: LevelDef) => {
+    if (screen !== 'gameplay') return;
+    if (lv.id === 1 && !save.tutorialDone) {
+      hud.narrator.show({
+        id: 'ftue_step1',
+        mood: 'guide',
+        theme: 'mint',
+        text: '把左下「玫瑰特调」拖到发光格，同款会自动聚拢，满6份就能出杯哦！',
+        canSkip: true,
+      });
+    } else if (lv.id === 2) {
+      hud.narrator.show({
+        id: 'lv2_domino',
+        mood: 'wink',
+        theme: 'mint',
+        text: '试试把首盘双色托盘放到正中空格，一次触发双杯连锁超解压！',
+        autoHideSec: 4.5,
+      });
+    } else if (lv.id === 3) {
+      hud.narrator.show({
+        id: 'lv3_cooler',
+        mood: 'guide',
+        theme: 'mint',
+        text: '新客人带来麻绳冰桶啦！贴着冰桶凑满6份出杯就能解绳腾空位～',
+        autoHideSec: 4.8,
+      });
+    } else if (tier === 'super_hard') {
+      hud.narrator.show({
+        id: `boss_${lv.id}`,
+        mood: 'alert',
+        theme: 'coral',
+        text: '章节大考来啦！稳住中央中转位，关键时刻别忘了用底部道具哦！',
+        autoHideSec: 4.8,
+      });
+    } else if (tier === 'hard') {
+      const shortTip =
+        lv.archetype === 'cloche_expand'
+          ? '注意！优先凑满前几次出杯揭开玻璃罩，吧台会立刻豁然开朗！'
+          : '注意！双层麻绳冰桶需贴邻出杯两次，先破外围薄桶打开通道吧！';
+      hud.narrator.show({
+        id: `hard_${lv.id}`,
+        mood: 'alert',
+        theme: 'coral',
+        text: shortTip,
+        autoHideSec: 4.5,
+      });
+    }
+    hud.markDirty();
+  };
+
+  // Wire Pure-ACNH Level-Start Choreography Audio, Camera Punch, HUD Arrival Bounce & Post-Intro Narrator!
+  hud.intro.callbacks = {
+    onRevealSound: (tier) => {
+      if (tier === 'super_hard') {
+        audio.playIntroSuperHardFanfare();
+        plat.vibrate('heavy');
+      } else if (tier === 'hard') {
+        audio.playIntroHardFanfare();
+        plat.vibrate('medium');
+      } else {
+        audio.playIntroGoalReveal();
+      }
+    },
+    onCameraPunch: (intensity) => {
+      boardView.triggerCameraPunch(intensity);
+    },
+    onGoalLaunch: (idx) => {
+      audio.playIntroGoalWhoosh(idx);
+    },
+    onGoalLand: (item, idx, toX, toY) => {
+      audio.playIntroGoalLand(idx);
+      plat.vibrate('light');
+      hud.motion.triggerGoalImpactBounce(item.kind, item.sku, toX, toY);
+      hud.markDirty();
+    },
+    onIntroComplete: (tier) => {
+      triggerPostIntroNarrator(tier, engine.getLevel());
+    },
+  };
+  hud.narrator.onPopSound = (mood) => {
+    audio.playNarratorPop(mood);
   };
 
   const syncSave = () => {
@@ -392,7 +478,7 @@ function bootstrap(): void {
       })
     : null;
 
-  const openLevel = (idx: number, customLevel?: LevelDef, dailyMode = false) => {
+  const openLevel = (idx: number, customLevel?: LevelDef, dailyMode = false, skipIntro = false) => {
     curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
@@ -419,6 +505,7 @@ function bootstrap(): void {
     levelScoreAccum = 0;
     pendingOutcome = null;
     hud.vfx.clear();
+    hud.narrator.clearImmediate();
     hud.motion.resetForLevel(effective.id, 0, 0);
 
     boardView.setToolMode('none');
@@ -433,6 +520,17 @@ function bootstrap(): void {
     screen = 'gameplay';
     returnScreen = 'gameplay';
     levelPage = Math.floor(curLevelIdx / 20);
+
+    const useModeB =
+      !(effective.id === 1 && !save.tutorialDone) &&
+      (effective.archetype === 'order' || (initialBoxes === 0 && effective.quotas.length >= 2 && effective.id > 1));
+    if (skipIntro) {
+      hud.intro.skipToDone();
+      postfx.setBackdropFocus(0);
+    } else {
+      hud.intro.start(effective, initialBoxes, useModeB, curW, curH);
+    }
+
     syncBackdropStage();
     tuningPanel?.sync();
     syncSave();
@@ -460,6 +558,15 @@ function bootstrap(): void {
   };
   applySize(plat.width(), plat.height(), plat.dpr());
   plat.onResize((w, h, dpr) => applySize(w, h, dpr));
+
+  // If launched directly into gameplay via URL (?play=1 / ?level=N / ?tutorial=1), kick off the opening choreography!
+  if (screen === 'gameplay') {
+    const lv0 = engine.getLevel();
+    const useModeB0 =
+      !(lv0.id === 1 && !save.tutorialDone) &&
+      (lv0.archetype === 'order' || (initialBoxes === 0 && lv0.quotas.length >= 2 && lv0.id > 1));
+    hud.intro.start(lv0, initialBoxes, useModeB0, curW, curH);
+  }
 
   const findDefaultToolTarget = (tool: ToolId): { row: number; col: number } | null => {
     const snap = engine.getState();
@@ -592,6 +699,41 @@ function bootstrap(): void {
       hud.spawnVfx('hammer_boom', pt[0], pt[1]);
     } else if (res.action === 'clearCol') {
       hud.spawnVfx('wand_clear', curW * 0.5, curH * 0.40);
+    }
+
+    // ── Seamless Non-Interrupting 店长阿柴 Dialogue Progression (ZERO hard cuts!) ──
+    const curLv = engine.getLevel();
+    if (res.status === 'playing') {
+      if (curLv.id === 1 && !save.tutorialDone) {
+        if (snap.moves === 1 && !snap.hand[1]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
+          hud.narrator.show({
+            id: 'ftue_step2',
+            mood: 'cheer',
+            theme: 'gold',
+            text: '太棒啦！再把「草莓奶油」拖到中间，凑满6份完成第二单～',
+            canSkip: true,
+          });
+        } else if (snap.moves >= 2 && (hud.narrator.getCurrentId() === 'ftue_step1' || hud.narrator.getCurrentId() === 'ftue_step2')) {
+          hud.narrator.show({
+            id: 'ftue_step3',
+            mood: 'wink',
+            theme: 'gold',
+            text: '学得真快！剩下的订单就交给你大显身手啦～',
+            autoHideSec: 3.2,
+          });
+        }
+      } else if (res.comboLevel >= 3 && clock - lastComboBarkClock >= 14 && !hud.narrator.isActive()) {
+        lastComboBarkClock = clock;
+        hud.narrator.show({
+          id: `combo3_${Math.floor(clock)}`,
+          mood: 'cheer',
+          theme: 'gold',
+          text: '哇塞！海风三连太丝滑啦，客人们都拍手叫好！',
+          autoHideSec: 2.8,
+        });
+      }
+    } else {
+      hud.narrator.dismiss();
     }
 
     // ── End-of-Level Choreography (NEVER hard-cut to modal on frame 0!) ──
@@ -733,6 +875,9 @@ function bootstrap(): void {
       case 'go_lobby':
         pendingOutcome = null;
         hud.vfx.clear();
+        hud.intro.skipToDone();
+        hud.narrator.clearImmediate();
+        postfx.setBackdropFocus(0);
         hud.motion.flushPendingHolds();
         screen = 'lobby';
         returnScreen = 'lobby';
@@ -879,8 +1024,15 @@ function bootstrap(): void {
 
       case 'skip_tutorial':
         save.tutorialDone = true;
-        audio.playPick();
+        hud.narrator.dismiss();
+        audio.playNarratorSkip();
         syncSave();
+        hud.markDirty();
+        return true;
+
+      case 'dismiss_narrator':
+        hud.narrator.dismiss();
+        audio.playNarratorSkip();
         hud.markDirty();
         return true;
 
@@ -1079,6 +1231,12 @@ function bootstrap(): void {
       // Ignore board interaction on non-gameplay screens or while end-of-level celebration plays out!
       if (screen !== 'gameplay') return;
       if (pendingOutcome) return;
+      // Tap anywhere during opening hold smoothly accelerates right into the fly-to-HUD payoff!
+      if (hud.intro.isBlockingBoardInput()) {
+        hud.intro.accelerateToFly((it) => hud.resolveIntroGoalTarget(it), curW, curH);
+        hud.markDirty();
+        return;
+      }
       if (boardView.isAnimating()) return;
 
       // 2. Tap spinning turquoise vinyl turntable -> opens U11 Ambience & Vinyl Jukebox!
@@ -1357,8 +1515,14 @@ function bootstrap(): void {
 
     if (bannerToast) {
       bannerToast.t += dt;
-      bannerToast.alpha = bannerToast.t < 2.2 ? 1 : Math.max(0, 1 - (bannerToast.t - 2.2) / 0.5);
-      if (bannerToast.t >= 2.7) bannerToast = null;
+      if (bannerToast.t < 0.22) {
+        bannerToast.alpha = Math.min(1, bannerToast.t / 0.22);
+      } else if (bannerToast.t < 2.2) {
+        bannerToast.alpha = 1;
+      } else {
+        bannerToast.alpha = Math.max(0, 1 - (bannerToast.t - 2.2) / 0.45);
+      }
+      if (bannerToast.t >= 2.65) bannerToast = null;
       hud.markDirty();
     }
 
@@ -1474,8 +1638,17 @@ function bootstrap(): void {
           : 0,
     };
 
+    hud.stepOverlays(dt, hudState);
     hud.stepMotion(dt, hudState);
     hud.renderIfNeeded(hudState);
+
+    // Drive real-time shallow-DOF optical blur & ACNH atmospheric glaze during level-start goal/difficulty intro!
+    if (screen === 'gameplay') {
+      const bd = hud.intro.getBackdropState();
+      postfx.setBackdropFocus(bd.blur01, bd.tintRgb, bd.tintAmt);
+    } else {
+      postfx.setBackdropFocus(0);
+    }
 
     // Render active 3D scene (Live 3D Beach Diorama for U01/U02/Meta OR Live 3D Beach-Bar Board for Gameplay!)
     if (!boardView.renderActiveBackdrop(renderer)) {
@@ -1524,24 +1697,32 @@ function bootstrap(): void {
           break;
         case 'U03A':
           save.tutorialDone = false;
-          openLevel(0);
+          openLevel(0, undefined, false, true);
           applyWeatherMood('sunny', true);
+          hud.narrator.show({
+            id: 'ftue_step1',
+            mood: 'guide',
+            theme: 'mint',
+            text: '把左下「玫瑰特调」拖到发光格，同款会自动聚拢，满6份就能出杯哦！',
+            canSkip: true,
+          });
+          hud.narrator.snapVisibleForQa();
           break;
         case 'U04':
           save.tutorialDone = true;
-          openLevel(4); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
+          openLevel(4, undefined, false, true); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
           goalDisplayOverride = 'modeA';
           applyWeatherMood('sunny', true);
           break;
         case 'U05':
           save.tutorialDone = true;
-          openLevel(2); // Lv.3 Mode B+ Guest Orders!
+          openLevel(2, undefined, false, true); // Lv.3 Mode B+ Guest Orders!
           goalDisplayOverride = 'modeB';
           applyWeatherMood('sunny', true);
           break;
         case 'U06': {
           save.tutorialDone = true;
-          openLevel(4);
+          openLevel(4, undefined, false, true);
           goalDisplayOverride = 'modeA';
           applyWeatherMood('sakura_sunset', true);
           activeTool = 'smash';
@@ -1598,7 +1779,7 @@ function bootstrap(): void {
           break;
         case 'U13':
           save.tutorialDone = true;
-          openLevel(4);
+          openLevel(4, undefined, false, true);
           returnScreen = 'gameplay';
           screen = 'pause';
           applyWeatherMood('sunny', true);
@@ -1606,7 +1787,7 @@ function bootstrap(): void {
           break;
         case 'U14':
           save.tutorialDone = true;
-          openLevel(4);
+          openLevel(4, undefined, false, true);
           applyWeatherMood('sakura_sunset', true);
           lastEarnedStars = 3;
           lastLevelScore = 2680;
@@ -1617,7 +1798,7 @@ function bootstrap(): void {
           break;
         case 'U15':
           save.tutorialDone = true;
-          openLevel(4);
+          openLevel(4, undefined, false, true);
           applyWeatherMood('starry_breeze', true);
           screen = 'rescue';
           syncBackdropStage();
@@ -1628,6 +1809,7 @@ function bootstrap(): void {
       const gNeed = Math.max(1, lvDef.quotas.reduce((s, q) => s + q.need, 0));
       const gDone = lvDef.quotas.reduce((s, q) => s + Math.min(q.need, stSnap.quotaDone[q.sku] ?? 0), 0);
       hud.motion.snapAll(screen, Math.min(1, gDone / gNeed), Math.min(1, save.dailyCheckedDays.length / 15));
+      hud.snapOverlayEnvelopes(activeTool === 'smash' || activeTool === 'clearCol', code === 'U03A');
       hud.markDirty();
       return screen;
     },
@@ -1642,7 +1824,32 @@ function bootstrap(): void {
       hasActiveArcs: hud.vfx.hasActiveArcs(),
     }),
     bestMove: () => engine.pickBestMove(),
-    level: (n: number) => openLevel(n - 1),
+    level: (n: number, skipIntro = false) => openLevel(n - 1, undefined, false, skipIntro),
+    /** Deterministic QA preview of Pure-ACNH Level-Start Showcase & Fly-To-HUD states! */
+    previewIntro: (levelNum: number, stage: 'showcase' | 'fly' = 'showcase', goalMode: 'auto' | 'modeA' | 'modeB' = 'modeA') => {
+      save.tutorialDone = true;
+      openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)), undefined, false, false);
+      goalDisplayOverride = goalMode;
+      applyWeatherMood('sunny', true);
+      hud.intro.jumpForQa(stage, (it) => hud.resolveIntroGoalTarget(it), curW, curH);
+      hud.markDirty();
+      return { level: engine.getLevel().id, tier: hud.intro.tier, phase: hud.intro.phase, blur: hud.intro.getBackdropState().blur01 };
+    },
+    /** Deterministic QA preview of Non-Interrupting 店长阿柴 Narrator states! */
+    previewNarrator: (mood: NarratorMood, theme: NarratorTheme, text: string, canSkip = false) => {
+      hud.intro.skipToDone();
+      postfx.setBackdropFocus(0);
+      hud.narrator.show({ id: `qa_${mood}`, mood, theme, text, canSkip });
+      hud.narrator.snapVisibleForQa();
+      hud.markDirty();
+      return { mood, theme };
+    },
+    introState: () => ({
+      phase: hud.intro.phase,
+      tier: hud.intro.tier,
+      blur: hud.intro.getBackdropState().blur01,
+      narratorId: hud.narrator.getCurrentId(),
+    }),
     weather: (id: WeatherId, instant = true) => {
       save.autoWeather = false;
       if (instant) boardView.setTimeCycleSpeed(0);

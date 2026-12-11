@@ -29,6 +29,12 @@ LARGE_IDS = {
     "banner_daily_sunset_blank": (640, 220, 82),
     "stamp_wells_arch_3x": (600, 240, 84),
     "order_dual_cards_blank": (660, 190, 84),
+    "intro_card_pebble_cream": (260, 360, 86),
+    "intro_card_pebble_yellow": (280, 360, 86),
+    "shiba_narrator_guide": (220, 220, 85),
+    "shiba_narrator_cheer": (220, 220, 85),
+    "shiba_narrator_wink": (220, 220, 85),
+    "shiba_narrator_alert": (220, 220, 85),
 }
 
 def target_limits(sid: str, category: str) -> tuple[int, int, int]:

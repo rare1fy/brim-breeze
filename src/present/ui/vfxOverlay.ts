@@ -452,24 +452,65 @@ export class BrimVfxOverlay {
       kit.drawContain(ctx, p.spriteId, p.x, p.y, sz, sz, p.rot, alpha);
     }
 
-    // 2. Non-Blocking Fly-To-Goal Score Pills (zipping cleanly from board to top Goal HUD!)
+    // 2. Non-Blocking Fly-To-Goal Score Pills (silky tapered comet ribbon + elastic arc -> top Goal HUD!)
     for (const a of this.arcs) {
       const u = Math.min(1, a.t / a.dur);
-      // Ease-in-out cubic along parabolic Bezier arc
-      const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) * 0.5;
+      // Smooth cubic ease-in-out along parabolic Bezier arc
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) * 0.5;
       const inv = 1 - e;
       const px = inv * inv * a.fromX + 2 * inv * e * a.ctrlX + e * e * a.toX;
       const py = inv * inv * a.fromY + 2 * inv * e * a.ctrlY + e * e * a.toY;
 
-      // Hand-painted NB3 golden star breadcrumb trail behind the flying score badge!
-      for (let tr = 1; tr <= 3; tr++) {
-        const te = Math.max(0, e - tr * 0.065);
+      const fadeEnd = u > 0.80 ? Math.max(0, 1 - (u - 0.80) / 0.20) : 1;
+      const ribbonOuter =
+        a.arcKind === 'cooler' ? '#f6c93b' : a.arcKind === 'stamp' ? '#ee6a59' : '#34bfb0';
+      const ribbonCore = '#fff8cf';
+
+      // Continuous 10-segment tapered luminous ribbon trail (ZERO choppy sparse dots!)
+      const segs = 10;
+      const trailSpan = 0.22;
+      let prevX = px;
+      let prevY = py;
+      for (let tr = 1; tr <= segs; tr++) {
+        const tu = Math.max(0, u - (tr / segs) * trailSpan);
+        const te = tu < 0.5 ? 4 * tu * tu * tu : 1 - Math.pow(-2 * tu + 2, 3) * 0.5;
         const tinv = 1 - te;
         const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
         const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
-        const sz = (12.5 - tr * 2.4) * a.scale;
-        const ta = (0.74 - tr * 0.18) * (1 - Math.max(0, (u - 0.78) / 0.22));
-        kit.drawContain(ctx, 'vfx_pt_star_gold', tx, ty, sz, sz, tr * 0.65 + u * 4.5, ta);
+        const frac = 1 - tr / segs;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = ribbonOuter;
+        ctx.globalAlpha = frac * frac * 0.44 * fadeEnd;
+        ctx.lineWidth = (2 + frac * 11) * a.scale;
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        ctx.strokeStyle = ribbonCore;
+        ctx.globalAlpha = frac * frac * 0.72 * fadeEnd;
+        ctx.lineWidth = (1 + frac * 5.2) * a.scale;
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.restore();
+
+        prevX = tx;
+        prevY = ty;
+      }
+
+      // 2 sparkling golden stars riding smoothly in the wake
+      for (let tr = 1; tr <= 2; tr++) {
+        const te = Math.max(0, e - tr * 0.08);
+        const tinv = 1 - te;
+        const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
+        const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
+        const sz = (11.5 - tr * 2.5) * a.scale;
+        const ta = (0.78 - tr * 0.22) * fadeEnd;
+        kit.drawContain(ctx, 'vfx_pt_star_gold', tx, ty, sz, sz, tr * 0.7 + u * 5.0, ta);
       }
 
       // Cute elastic launch pop + squash on arrival!
