@@ -1035,7 +1035,7 @@ export class LevelIntroController {
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
     if (it.kind === 'cocktail') {
-      kit.drawContain(ctx, 'icon_goal_cocktail', cx, cy, sz, sz * 1.06);
+      kit.drawContain(ctx, 'icon_goal_cocktail', cx, cy, sz * 1.18, sz * 0.96);
     } else if (it.kind === 'cooler') {
       kit.drawContain(ctx, 'icon_goal_cooler', cx, cy, sz * 1.04, sz * 0.90);
     } else if (it.sku) {

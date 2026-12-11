@@ -1,14 +1,24 @@
 // Animal Crossing: New Horizons (动森) Dynamic Time-of-Day & Weather Atmosphere Presets.
-// 4 clean, matte, zero-grease island moods that cross-fade smoothly across sky, clouds, sun/moon/stars,
+// 6 cozy sunlit coastal moods that cross-fade smoothly across sky, clouds, sun/moon/stars,
 // ocean, directional sun shadow angle, hemisphere bounce, post-FX grade, and live 3D weather particles!
+// NOTE: Rainy Mint decouples outdoor misty rain ocean from indoor warm café awning bounce so the wooden tabletop
+// stays appetizing honey-caramel (ZERO sickly olive-grey wood!).
 
 import * as THREE from 'three';
 
-export type WeatherId = 'sunny' | 'sakura_sunset' | 'rainy_mint' | 'starry_breeze';
+export type WeatherId =
+  | 'morning_dew'
+  | 'sunny'
+  | 'sakura_sunset'
+  | 'lavender_dusk'
+  | 'rainy_mint'
+  | 'starry_breeze';
 
 export const WEATHER_ORDER: readonly WeatherId[] = [
+  'morning_dew',
   'sunny',
   'sakura_sunset',
+  'lavender_dusk',
   'rainy_mint',
   'starry_breeze',
 ];
@@ -39,13 +49,13 @@ export interface WeatherPreset {
   rainStrength: number; // 0..1 slanted rain + sea ripples
   petalStrength: number; // 0..1 drifting cherry blossom petals
   fireflyStrength: number; // 0..1 warm glowing fireflies
-  // Vista 3D tree/awning lighting
+  // Vista 3D tree/island lighting
   vistaHemiSky: number;
   vistaHemiGround: number;
   vistaHemiInt: number;
   vistaSunColor: number;
   vistaSunInt: number;
-  // Main 3D bar & board studio lighting (sun literally sweeps across the counter!)
+  // Main 3D bar & board studio lighting (sun sweeps across counter; warm awning bounce keeps counter cozy!)
   keyPos: [number, number, number];
   keyColor: number;
   keyIntensity: number;
@@ -66,117 +76,211 @@ export interface WeatherPreset {
 }
 
 export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
+  morning_dew: {
+    id: 'morning_dew',
+    label: '晨光海盐',
+    toast: '晨光海盐 · 朝霞微风',
+    clearHex: 0x8cc9f8,
+    skyTop: 0x62a8f0,
+    skyMid: 0xa2d4fa,
+    skyLow: 0xffe4bc,
+    cloudTop: 0xfffaf0,
+    cloudShade: 0xe6d4dc,
+    cloudCover: 0.92,
+    seaFar: 0x3492c8,
+    seaMid: 0x42b4c8,
+    seaNear: 0x6ad8ca,
+    foamColor: 0xfffef8,
+    sandColor: 0xfde0a4,
+    sunStrength: 0.86,
+    sunColor: 0xfff0b2,
+    sunX: -0.26,
+    sunY: 0.14,
+    moonStrength: 0.0,
+    starStrength: 0.0,
+    rainStrength: 0.0,
+    petalStrength: 0.0,
+    fireflyStrength: 0.0,
+    vistaHemiSky: 0xfffaf0,
+    vistaHemiGround: 0xf6e6cc,
+    vistaHemiInt: 1.06,
+    vistaSunColor: 0xfff1cc,
+    vistaSunInt: 2.20,
+    keyPos: [-6.4, 7.2, 3.2],
+    keyColor: 0xfff0d4,
+    keyIntensity: 1.94,
+    fillPos: [4.8, 6.8, 5.6],
+    fillColor: 0xedf9ff,
+    fillIntensity: 0.58,
+    hemiSky: 0xe6f5ff,
+    hemiGround: 0xffe0b8,
+    hemiIntensity: 0.90,
+    exposure: 1.06,
+    vignette: 0.02,
+    saturation: 1.09,
+    highTint: [1.035, 1.008, 0.968],
+    lowTint: [0.995, 0.998, 1.015],
+    pageGradient: 'radial-gradient(ellipse at 50% 18%, #9cd8fc 0%, #d8f4ee 54%, #ffefd2 100%)',
+  },
+
   sunny: {
     id: 'sunny',
     label: '晴朗午后',
     toast: '晴朗午后 · 海岛微风',
     clearHex: 0x7ab8fb,
-    skyTop: 0x5e98f4,
-    skyMid: 0x7cb9fb,
-    skyLow: 0xb6defa,
+    skyTop: 0x5292f4,
+    skyMid: 0x78b8fc,
+    skyLow: 0xb6e0fc,
     cloudTop: 0xffffff,
-    cloudShade: 0xd2def4,
-    cloudCover: 1.0,
-    seaFar: 0x3a7fcf,
-    seaMid: 0x4598c8,
-    seaNear: 0x58c2c6,
+    cloudShade: 0xd2e0f6,
+    cloudCover: 0.98,
+    seaFar: 0x2e82d2,
+    seaMid: 0x3ea0cc,
+    seaNear: 0x54c8cc,
     foamColor: 0xffffff,
     sandColor: 0xfcdf9c,
-    sunStrength: 0.24,
+    sunStrength: 0.34,
     sunColor: 0xfff8dc,
-    sunX: -0.26,
-    sunY: 0.36,
+    sunX: -0.22,
+    sunY: 0.34,
     moonStrength: 0.0,
     starStrength: 0.0,
     rainStrength: 0.0,
     petalStrength: 0.0,
     fireflyStrength: 0.0,
     vistaHemiSky: 0xffffff,
-    vistaHemiGround: 0xf0e4cc,
-    vistaHemiInt: 1.08,
+    vistaHemiGround: 0xf2e6ce,
+    vistaHemiInt: 1.10,
     vistaSunColor: 0xfff9ec,
-    vistaSunInt: 2.25,
+    vistaSunInt: 2.30,
     keyPos: [-4.8, 8.6, 3.6],
     keyColor: 0xfff5e4,
-    keyIntensity: 1.92,
+    keyIntensity: 1.96,
     fillPos: [4.6, 6.6, 5.8],
     fillColor: 0xf4fbff,
-    fillIntensity: 0.56,
-    hemiSky: 0xdcf2ff,
-    hemiGround: 0xffdeb4,
-    hemiIntensity: 0.90,
-    exposure: 1.05,
+    fillIntensity: 0.58,
+    hemiSky: 0xe0f4ff,
+    hemiGround: 0xffe0b6,
+    hemiIntensity: 0.92,
+    exposure: 1.06,
     vignette: 0.02,
-    saturation: 1.09,
-    highTint: [1.03, 1.005, 0.975],
-    lowTint: [0.99, 0.995, 1.02],
+    saturation: 1.10,
+    highTint: [1.032, 1.006, 0.974],
+    lowTint: [0.992, 0.996, 1.018],
     pageGradient: 'radial-gradient(ellipse at 50% 18%, #7ed5fc 0%, #c6f3ef 56%, #fff1d4 100%)',
   },
 
   sakura_sunset: {
     id: 'sakura_sunset',
-    label: '橘粉黄昏',
-    toast: '橘粉黄昏 · 樱花微风',
+    label: '蜜桃晚霞',
+    toast: '蜜桃晚霞 · 樱花微风',
     clearHex: 0xf0b0a8,
     skyTop: 0x6a80bf,
     skyMid: 0xe99db0,
     skyLow: 0xffcb92,
     cloudTop: 0xffe8d4,
     cloudShade: 0xc88aa6,
-    cloudCover: 1.08,
+    cloudCover: 1.06,
     seaFar: 0x6a7cb2,
     seaMid: 0x8c90b8,
     seaNear: 0xe3b49c,
     foamColor: 0xfff2e4,
     sandColor: 0xeabb86,
-    sunStrength: 0.94,
+    sunStrength: 0.96,
     sunColor: 0xffe896,
-    sunX: -0.14,
-    sunY: 0.11,
+    sunX: -0.06,
+    sunY: 0.095,
     moonStrength: 0.0,
     starStrength: 0.08,
     rainStrength: 0.0,
     petalStrength: 1.0,
     fireflyStrength: 0.0,
     vistaHemiSky: 0xffefe6,
-    vistaHemiGround: 0xe8ced6,
-    vistaHemiInt: 0.88,
+    vistaHemiGround: 0xebd0d4,
+    vistaHemiInt: 0.92,
     vistaSunColor: 0xffd8b2,
-    vistaSunInt: 2.10,
-    // Low raking sunset sun casts warm cozy long diagonal shadows (vibrant ACNH peach-sakura sunset!)
-    keyPos: [-7.4, 5.2, 1.6],
-    keyColor: 0xffddb8,
-    keyIntensity: 1.95,
+    vistaSunInt: 2.15,
+    keyPos: [-7.0, 5.6, 2.0],
+    keyColor: 0xffdfb8,
+    keyIntensity: 1.98,
     fillPos: [4.8, 6.4, 5.4],
-    fillColor: 0xfff0f6,
-    fillIntensity: 0.48,
-    hemiSky: 0xffece2,
-    hemiGround: 0xebd0cc,
-    hemiIntensity: 0.64,
-    exposure: 1.02,
-    vignette: 0.06,
-    saturation: 1.06,
-    highTint: [1.036, 0.998, 0.962],
-    lowTint: [0.985, 0.975, 1.034],
+    fillColor: 0xfff2f6,
+    fillIntensity: 0.52,
+    hemiSky: 0xffeee4,
+    hemiGround: 0xf0d2c8,
+    hemiIntensity: 0.72,
+    exposure: 1.04,
+    vignette: 0.05,
+    saturation: 1.08,
+    highTint: [1.038, 1.000, 0.962],
+    lowTint: [0.992, 0.984, 1.028],
     pageGradient: 'radial-gradient(ellipse at 50% 18%, #f9acc4 0%, #ffe0b8 55%, #fff2dc 100%)',
+  },
+
+  lavender_dusk: {
+    id: 'lavender_dusk',
+    label: '紫霞微醺',
+    toast: '紫霞微醺 · 晚风灯影',
+    clearHex: 0x9c8ec8,
+    skyTop: 0x565ba4,
+    skyMid: 0xa689c6,
+    skyLow: 0xf6b8c4,
+    cloudTop: 0xffdce6,
+    cloudShade: 0x8c78b4,
+    cloudCover: 0.96,
+    seaFar: 0x4b5d9a,
+    seaMid: 0x6f7cb6,
+    seaNear: 0xb69ec2,
+    foamColor: 0xffeef2,
+    sandColor: 0xdab89c,
+    sunStrength: 0.22,
+    sunColor: 0xffd0a8,
+    sunX: 0.14,
+    sunY: 0.04,
+    moonStrength: 0.55,
+    starStrength: 0.48,
+    rainStrength: 0.0,
+    petalStrength: 0.45,
+    fireflyStrength: 0.42,
+    vistaHemiSky: 0xeadcff,
+    vistaHemiGround: 0xdcc4d4,
+    vistaHemiInt: 0.80,
+    vistaSunColor: 0xffdcbe,
+    vistaSunInt: 1.72,
+    // Warm cozy beach-cafe overhead lantern glow paired with dreamy lilac-rose dusk sky!
+    keyPos: [4.2, 7.6, 3.4],
+    keyColor: 0xffe6c2,
+    keyIntensity: 1.88,
+    fillPos: [-4.6, 6.4, 5.2],
+    fillColor: 0xeadcff,
+    fillIntensity: 0.48,
+    hemiSky: 0xf2e8ff,
+    hemiGround: 0xefd0b6,
+    hemiIntensity: 0.70,
+    exposure: 1.01,
+    vignette: 0.06,
+    saturation: 1.07,
+    highTint: [1.032, 1.000, 0.980],
+    lowTint: [0.988, 0.982, 1.036],
+    pageGradient: 'radial-gradient(ellipse at 50% 18%, #9b8ed6 0%, #e8b4d0 55%, #fae6dc 100%)',
   },
 
   rainy_mint: {
     id: 'rainy_mint',
-    label: '薄荷阵雨',
-    toast: '薄荷阵雨 · 治愈听雨',
-    clearHex: 0x93a9b6,
-    skyTop: 0x6e889c,
-    skyMid: 0x92a8b6,
-    skyLow: 0xbccacd,
-    cloudTop: 0xdbe2e6,
-    cloudShade: 0x8797a3,
-    cloudCover: 1.48,
-    seaFar: 0x3c6b7a,
-    seaMid: 0x4d8086,
-    seaNear: 0x7fa8a2,
-    foamColor: 0xe6eeec,
-    sandColor: 0xd6c194,
+    label: '暖棚听雨',
+    toast: '暖棚听雨 · 治愈小雨',
+    clearHex: 0x8fb4c2,
+    skyTop: 0x648ca0,
+    skyMid: 0x8cb4c2,
+    skyLow: 0xbcd4d6,
+    cloudTop: 0xe2ecee,
+    cloudShade: 0x849ea8,
+    cloudCover: 1.44,
+    seaFar: 0x366e80,
+    seaMid: 0x488890,
+    seaNear: 0x74b2ae,
+    foamColor: 0xedf5f4,
+    sandColor: 0xdec89c,
     sunStrength: 0.0,
     sunColor: 0xe8f6fa,
     sunX: 0.0,
@@ -186,33 +290,34 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     rainStrength: 1.0,
     petalStrength: 0.0,
     fireflyStrength: 0.0,
-    vistaHemiSky: 0xf2fbfe,
-    vistaHemiGround: 0xc4dce0,
-    vistaHemiInt: 0.95,
-    vistaSunColor: 0xf4fcff,
-    vistaSunInt: 1.10,
-    // Fresh airy ACNH coastal rain shower!
-    keyPos: [-2.2, 9.6, 4.2],
-    keyColor: 0xecf5fa,
-    keyIntensity: 1.18,
-    fillPos: [4.2, 7.0, 5.6],
-    fillColor: 0xecfafd,
-    fillIntensity: 0.48,
-    hemiSky: 0xf2fbfe,
-    hemiGround: 0xd4e6ea,
-    hemiIntensity: 0.72,
-    exposure: 0.94,
-    vignette: 0.06,
-    saturation: 0.96,
-    highTint: [0.986, 1.006, 1.022],
-    lowTint: [0.962, 0.996, 1.034],
-    pageGradient: 'radial-gradient(ellipse at 50% 18%, #88c8de 0%, #bfe8ea 55%, #eaf4ef 100%)',
+    // Outdoor vista stays fresh misty coastal rain!
+    vistaHemiSky: 0xedf8fc,
+    vistaHemiGround: 0xc2dce0,
+    vistaHemiInt: 0.98,
+    vistaSunColor: 0xf0fafd,
+    vistaSunInt: 1.24,
+    // Covered café countertop receives WARM HONEY AWNING / PENDANT LAMP BOUNCE -> zero muddy grey-olive wood!
+    keyPos: [-2.4, 9.2, 4.0],
+    keyColor: 0xffebd0,
+    keyIntensity: 1.82,
+    fillPos: [4.4, 7.0, 5.6],
+    fillColor: 0xfff4e6,
+    fillIntensity: 0.56,
+    hemiSky: 0xfff6ea,
+    hemiGround: 0xf4d2aa,
+    hemiIntensity: 0.80,
+    exposure: 1.02,
+    vignette: 0.04,
+    saturation: 1.07,
+    highTint: [1.032, 1.006, 0.972],
+    lowTint: [1.012, 0.996, 0.986],
+    pageGradient: 'radial-gradient(ellipse at 50% 18%, #82c4da 0%, #bce6e8 55%, #f5ece0 100%)',
   },
 
   starry_breeze: {
     id: 'starry_breeze',
-    label: '星月晚风',
-    toast: '星月晚风 · 萤火晚安',
+    label: '星月萤火',
+    toast: '星月萤火 · 晚风轻拂',
     clearHex: 0x1f3c78,
     skyTop: 0x0e2150,
     skyMid: 0x1f3c78,
@@ -236,39 +341,52 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     fireflyStrength: 1.0,
     vistaHemiSky: 0xbadcff,
     vistaHemiGround: 0x7e9ec2,
-    vistaHemiInt: 0.62,
+    vistaHemiInt: 0.66,
     vistaSunColor: 0xe6f4ff,
-    vistaSunInt: 1.40,
-    // Magical ACNH moonlit meteor night with warm cafe lamp glow sweeping cleanly to the left!
-    keyPos: [5.4, 8.0, 3.2],
-    keyColor: 0xfff0ce,
-    keyIntensity: 1.82,
+    vistaSunInt: 1.44,
+    // Warm cozy beach-stall overhead lantern glow against deep starry sapphire bay!
+    keyPos: [5.0, 8.2, 3.4],
+    keyColor: 0xffecd0,
+    keyIntensity: 1.88,
     fillPos: [-4.8, 6.4, 4.8],
-    fillColor: 0xc8e4fc,
-    fillIntensity: 0.44,
-    hemiSky: 0xc8e2fa,
-    hemiGround: 0x98b2d0,
-    hemiIntensity: 0.54,
-    exposure: 0.95,
-    vignette: 0.08,
-    saturation: 1.04,
-    highTint: [1.028, 1.004, 0.972],
-    lowTint: [0.925, 0.974, 1.055],
+    fillColor: 0xd4e8fc,
+    fillIntensity: 0.46,
+    hemiSky: 0xd6e8fa,
+    hemiGround: 0xc2b6aa,
+    hemiIntensity: 0.60,
+    exposure: 0.98,
+    vignette: 0.07,
+    saturation: 1.06,
+    highTint: [1.032, 1.006, 0.970],
+    lowTint: [0.955, 0.980, 1.032],
     pageGradient: 'radial-gradient(ellipse at 50% 18%, #4878c0 0%, #7aaee0 55%, #c4d8ec 100%)',
   },
 };
 
-/** Default signature island weather across all 100 levels (player can override anytime with 1 tap!). */
+/** Default signature island weather across all 100 levels (cycles across all 6 cozy moods!). */
 export function defaultWeatherForLevel(levelId: number): WeatherId {
   if (levelId === 1 || levelId === 2) return 'sunny';
+  if (levelId === 3) return 'morning_dew';
   if (levelId === 999) return 'sakura_sunset';
   const pos = (levelId - 1) % 5;
   const chapter = Math.floor((levelId - 1) / 5);
-  // Every 5th Super Hard Boss level alternates dramatic Sakura Sunset & Starry Breeze!
+  // Every 5th Super Hard Boss level alternates dramatic Peach Sunset, Lavender Dusk & Starry Night!
   if (pos === 4) {
-    return chapter % 2 === 0 ? 'sakura_sunset' : 'starry_breeze';
+    const bossMoods: WeatherId[] = ['sakura_sunset', 'lavender_dusk', 'starry_breeze'];
+    return bossMoods[chapter % bossMoods.length];
   }
-  const cycle: WeatherId[] = ['sunny', 'sunny', 'sakura_sunset', 'rainy_mint', 'sunny', 'starry_breeze', 'rainy_mint', 'sakura_sunset'];
+  const cycle: WeatherId[] = [
+    'sunny',
+    'morning_dew',
+    'sakura_sunset',
+    'rainy_mint',
+    'sunny',
+    'lavender_dusk',
+    'morning_dew',
+    'starry_breeze',
+    'rainy_mint',
+    'sakura_sunset',
+  ];
   return cycle[(levelId - 1) % cycle.length];
 }
 
@@ -338,7 +456,7 @@ export function createBlendedWeather(initId: WeatherId = 'sunny'): BlendedWeathe
     sunY: p.sunY,
     moonStrength: p.moonStrength,
     moonX: -0.04,
-    moonY: initId === 'starry_breeze' ? 0.172 : -0.15,
+    moonY: initId === 'starry_breeze' ? 0.172 : initId === 'lavender_dusk' ? 0.11 : -0.15,
     starStrength: p.starStrength,
     rainStrength: p.rainStrength,
     petalStrength: p.petalStrength,
@@ -370,22 +488,25 @@ const tmpColorB = new THREE.Color();
 const tmpVecA = new THREE.Vector3();
 const tmpVecB = new THREE.Vector3();
 
-/** Natural real-time island day cycle order: Sunny Afternoon -> Sakura Sunset -> Starry Night -> Mint Morning Rain -> Sunny! */
+/** Natural 6-phase real-time island day cycle: Morning -> Sunny -> Peach Sunset -> Lavender Dusk -> Starry Night -> Cozy Rain! */
 export const DAY_CYCLE_ORDER: readonly WeatherId[] = [
+  'morning_dew',
   'sunny',
   'sakura_sunset',
+  'lavender_dusk',
   'starry_breeze',
   'rainy_mint',
 ];
+export const DAY_CYCLE_LEN = DAY_CYCLE_ORDER.length;
 
 export function phaseForWeather(id: WeatherId): number {
   const idx = DAY_CYCLE_ORDER.indexOf(id);
-  return idx >= 0 ? idx : 0;
+  return idx >= 0 ? idx : 1;
 }
 
 export function dominantWeatherForPhase(phase: number): WeatherId {
-  const wrapped = ((phase % 4) + 4) % 4;
-  return DAY_CYCLE_ORDER[Math.round(wrapped) % 4];
+  const wrapped = ((phase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
+  return DAY_CYCLE_ORDER[Math.round(wrapped) % DAY_CYCLE_LEN];
 }
 
 function lerpHexPair(dst: THREE.Color, hexA: number, hexB: number, t: number): void {
@@ -395,16 +516,14 @@ function lerpHexPair(dst: THREE.Color, hexA: number, hexB: number, t: number): v
 }
 
 /**
- * Samples a continuous, butter-smooth real-time island time-of-day state at `phase` in [0, 4):
- * - 0.0 = Sunny Afternoon, 1.0 = Sakura Sunset, 2.0 = Starry Breeze Night, 3.0 = Mint Rainy Morning
- * - Smoothly sweeps sky, sea, clouds, sun/moon/stars, rain/petals/fireflies, studio shadow arc & post-FX grade!
+ * Samples a continuous, butter-smooth real-time island time-of-day state at `phase` in [0, 6):
+ * - 0.0 Morning Dew, 1.0 Sunny Noon, 2.0 Peach Sunset, 3.0 Lavender Dusk, 4.0 Starry Night, 5.0 Cozy Café Rain
  */
 export function sampleContinuousWeather(state: BlendedWeather, phase: number): void {
-  const wrapped = ((phase % 4) + 4) % 4;
-  const idxA = Math.floor(wrapped) % 4;
-  const idxB = (idxA + 1) % 4;
+  const wrapped = ((phase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
+  const idxA = Math.floor(wrapped) % DAY_CYCLE_LEN;
+  const idxB = (idxA + 1) % DAY_CYCLE_LEN;
   const rawT = wrapped - Math.floor(wrapped);
-  // Smooth Hermite S-curve ease so each mood lingers peacefully then glides silkily into the next!
   const t = rawT * rawT * (3 - 2 * rawT);
 
   const a = WEATHER_PRESETS[DAY_CYCLE_ORDER[idxA]];
@@ -424,58 +543,58 @@ export function sampleContinuousWeather(state: BlendedWeather, phase: number): v
   lerpHexPair(state.foamColor, a.foamColor, b.foamColor, t);
   lerpHexPair(state.sandColor, a.sandColor, b.sandColor, t);
 
-  // ── True Celestial Orbital Motion (Sun rises/arcs/sets cleanly below sea; Moon rises/arcs/sets cleanly!) ──
-  // Continuous phase in [0, 4): 0=Sunny, 1=Sakura Sunset, 2=Starry Night, 3=Rainy Dawn/Morning
   const smoothstep01 = (e0: number, e1: number, x: number) => {
     const u = THREE.MathUtils.clamp((x - e0) / Math.max(0.0001, e1 - e0), 0, 1);
     return u * u * (3 - 2 * u);
   };
 
-  // Sun travels along an authentic elevated sky arc from dawn (3.25) -> noon/afternoon (0.0) -> sunset (1.0) -> sets (1.52)
-  if (wrapped < 1.60) {
-    // 0.0 -> 1.0: sunny high arc (-0.20, 0.24) descending smoothly to glowing horizon sunset (-0.02, 0.072)
-    // 1.0 -> 1.55: physically sinks below ocean horizon (+0.072 -> -0.15)
+  // True celestial sun arc across [5.30..6.0 -> 0.0 Morning -> 1.0 Sunny -> 2.0 Sunset -> 3.15 sets below horizon]
+  if (wrapped <= 3.15) {
     if (wrapped <= 1.0) {
-      const u = wrapped;
-      const e = u * u * (3 - 2 * u);
+      const e = smoothstep01(0, 1, wrapped);
+      state.sunX = THREE.MathUtils.lerp(-0.28, -0.20, e);
+      state.sunY = THREE.MathUtils.lerp(0.135, 0.25, e) + Math.sin(wrapped * Math.PI) * 0.02;
+      state.sunStrength = THREE.MathUtils.lerp(0.86, 0.64, e);
+    } else if (wrapped <= 2.0) {
+      const u = wrapped - 1.0;
+      const e = smoothstep01(0, 1, u);
       state.sunX = THREE.MathUtils.lerp(-0.20, -0.02, e);
-      state.sunY = THREE.MathUtils.lerp(0.24, 0.072, e) + Math.sin(u * Math.PI) * 0.032;
-      state.sunStrength = THREE.MathUtils.lerp(0.68, 0.98, e);
+      state.sunY = THREE.MathUtils.lerp(0.25, 0.078, e) + Math.sin(u * Math.PI) * 0.028;
+      state.sunStrength = THREE.MathUtils.lerp(0.64, 0.98, e);
     } else {
-      const u = THREE.MathUtils.clamp((wrapped - 1.0) / 0.55, 0, 1);
-      const e = u * u * (3 - 2 * u);
-      state.sunX = THREE.MathUtils.lerp(-0.02, 0.14, e);
-      state.sunY = THREE.MathUtils.lerp(0.072, -0.15, e);
-      state.sunStrength = (1 - smoothstep01(0.55, 1.0, u)) * 0.98;
+      const u = THREE.MathUtils.clamp((wrapped - 2.0) / 1.15, 0, 1);
+      const e = smoothstep01(0, 1, u);
+      state.sunX = THREE.MathUtils.lerp(-0.02, 0.18, e);
+      state.sunY = THREE.MathUtils.lerp(0.078, -0.15, e);
+      state.sunStrength = (1 - smoothstep01(0.45, 0.96, u)) * 0.98;
     }
-  } else if (wrapped > 3.10) {
-    // 3.10 -> 4.0: morning Sun rises up OUT of the sea (-0.15 -> +0.24) as rain clears!
-    const u = THREE.MathUtils.clamp((wrapped - 3.10) / 0.90, 0, 1);
-    const e = u * u * (3 - 2 * u);
-    state.sunX = THREE.MathUtils.lerp(-0.34, -0.20, e);
-    state.sunY = THREE.MathUtils.lerp(-0.14, 0.24, e) + Math.sin(u * Math.PI) * 0.025;
-    state.sunStrength = smoothstep01(0.08, 0.65, u) * 0.68;
+  } else if (wrapped > 5.20) {
+    const u = THREE.MathUtils.clamp((wrapped - 5.20) / 0.80, 0, 1);
+    const e = smoothstep01(0, 1, u);
+    state.sunX = THREE.MathUtils.lerp(-0.36, -0.28, e);
+    state.sunY = THREE.MathUtils.lerp(-0.14, 0.135, e);
+    state.sunStrength = smoothstep01(0.06, 0.65, u) * 0.86;
   } else {
-    state.sunX = 0.18;
+    state.sunX = 0.20;
     state.sunY = -0.18;
     state.sunStrength = 0.0;
   }
   lerpHexPair(state.sunColor, a.sunColor, b.sunColor, t);
 
-  // Crescent Moon rises up out of eastern sea (1.22 -> 2.0), crowns starry night (-0.04, 0.172) cleanly below HUD on 9:16 & tall screens, then sets west!
-  if (wrapped >= 1.20 && wrapped <= 2.90) {
-    if (wrapped <= 2.0) {
-      const u = THREE.MathUtils.clamp((wrapped - 1.20) / 0.80, 0, 1);
-      const e = u * u * (3 - 2 * u);
+  // Crescent Moon rises cleanly during Lavender Dusk (2.4..3.0), crowns Starry Night (4.0), sets into Rainy dawn (4.9)
+  if (wrapped >= 2.35 && wrapped <= 4.95) {
+    if (wrapped <= 4.0) {
+      const u = THREE.MathUtils.clamp((wrapped - 2.35) / 1.65, 0, 1);
+      const e = smoothstep01(0, 1, u);
       state.moonX = THREE.MathUtils.lerp(0.24, -0.04, e);
-      state.moonY = THREE.MathUtils.lerp(-0.14, 0.172, e) + Math.sin(u * Math.PI) * 0.024;
-      state.moonStrength = smoothstep01(0.08, 0.55, u);
+      state.moonY = THREE.MathUtils.lerp(-0.14, 0.172, e) + Math.sin(u * Math.PI) * 0.022;
+      state.moonStrength = smoothstep01(0.10, 0.52, u);
     } else {
-      const u = THREE.MathUtils.clamp((wrapped - 2.0) / 0.85, 0, 1);
-      const e = u * u * (3 - 2 * u);
+      const u = THREE.MathUtils.clamp((wrapped - 4.0) / 0.95, 0, 1);
+      const e = smoothstep01(0, 1, u);
       state.moonX = THREE.MathUtils.lerp(-0.04, -0.30, e);
-      state.moonY = THREE.MathUtils.lerp(0.172, -0.15, e) + Math.sin(u * Math.PI) * 0.018;
-      state.moonStrength = 1 - smoothstep01(0.50, 0.96, u);
+      state.moonY = THREE.MathUtils.lerp(0.172, -0.15, e) + Math.sin(u * Math.PI) * 0.016;
+      state.moonStrength = 1 - smoothstep01(0.45, 0.96, u);
     }
   } else {
     state.moonX = 0.26;
@@ -494,13 +613,12 @@ export function sampleContinuousWeather(state: BlendedWeather, phase: number): v
   lerpHexPair(state.vistaSunColor, a.vistaSunColor, b.vistaSunColor, t);
   state.vistaSunInt = THREE.MathUtils.lerp(a.vistaSunInt, b.vistaSunInt, t);
 
-  // Continuous gentle orbital sun/moon shadow sweep across the blonde wood counter!
   tmpVecA.set(...a.keyPos);
   tmpVecB.set(...b.keyPos);
   state.keyPos.copy(tmpVecA).lerp(tmpVecB, t);
-  const microArc = Math.sin(wrapped * Math.PI * 0.5) * 0.85;
-  state.keyPos.x += Math.cos(wrapped * Math.PI * 0.5) * 0.45;
-  state.keyPos.z += microArc * 0.35;
+  const arcAng = (wrapped / DAY_CYCLE_LEN) * Math.PI * 2;
+  state.keyPos.x += Math.cos(arcAng) * 0.42;
+  state.keyPos.z += Math.sin(arcAng) * 0.30;
 
   lerpHexPair(state.keyColor, a.keyColor, b.keyColor, t);
   state.keyIntensity = THREE.MathUtils.lerp(a.keyIntensity, b.keyIntensity, t);

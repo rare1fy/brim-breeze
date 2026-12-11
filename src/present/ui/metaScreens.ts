@@ -6,6 +6,8 @@ import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
 import { SKU_BY_ID, SKU_LIST, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef } from '../../core/types';
 import type { SafeArea } from '../../platform/index';
+import type { TableThemeId } from '../look/materials';
+import type { VistaThemeId } from '../look/seasideVista';
 import type { WeatherId } from '../look/weather';
 import {
   drawArcedRoundedText,
@@ -70,6 +72,9 @@ export interface MetaRenderState {
   skuServedCounts: Record<SkuId, number>;
   leaderboardTab: 'friends' | 'global';
   weather: WeatherId;
+  vistaTheme: VistaThemeId;
+  tableTheme: TableThemeId;
+  jukeboxTab: 'weather' | 'vista' | 'table';
   autoWeather: boolean;
   bgmVolume: number; // 0..1
   sfxVolume: number; // 0..1
@@ -91,19 +96,36 @@ export const VINYL_TRACKS: readonly string[] = [
   '星空露台 Ukulele',
 ];
 
-const WEATHER_CARDS: ReadonlyArray<{ id: WeatherId; sprite: BrimSpriteId; label: string }> = [
-  { id: 'sunny', sprite: 'weather_card_sunny', label: '晴空海风' },
-  { id: 'sakura_sunset', sprite: 'weather_card_sunset', label: '樱花日落' },
-  { id: 'starry_breeze', sprite: 'weather_card_starry', label: '星空露台' },
-  { id: 'rainy_mint', sprite: 'weather_card_rain', label: '薄荷细雨' },
+const WEATHER_CARDS: ReadonlyArray<{ id: WeatherId; sprite: BrimSpriteId | null; label: string }> = [
+  { id: 'morning_dew', sprite: null, label: '晨光海盐' },
+  { id: 'sunny', sprite: 'weather_card_sunny', label: '晴朗午后' },
+  { id: 'sakura_sunset', sprite: 'weather_card_sunset', label: '蜜桃晚霞' },
+  { id: 'lavender_dusk', sprite: null, label: '紫霞微醺' },
+  { id: 'rainy_mint', sprite: 'weather_card_rain', label: '暖棚听雨' },
+  { id: 'starry_breeze', sprite: 'weather_card_starry', label: '星月萤火' },
 ];
 
 const WEATHER_SHORT: Record<WeatherId, string> = {
-  sunny: '晴空海风',
-  sakura_sunset: '樱花日落',
-  starry_breeze: '星空露台',
-  rainy_mint: '薄荷细雨',
+  morning_dew: '晨光海盐',
+  sunny: '晴朗午后',
+  sakura_sunset: '蜜桃晚霞',
+  lavender_dusk: '紫霞微醺',
+  rainy_mint: '暖棚听雨',
+  starry_breeze: '星月萤火',
 };
+
+const VISTA_CARDS: ReadonlyArray<{ id: VistaThemeId; label: string; sub: string }> = [
+  { id: 'palm_cove', label: '椰林帆影湾', sub: '碧海白帆 · 椰树蜜桃岛' },
+  { id: 'sakura_lighthouse', label: '灯塔樱花堤', sub: '红白灯塔 · 樱瓣木栈桥' },
+  { id: 'coral_windmill', label: '珊瑚风车礁', sub: '蓝顶风车 · 珊瑚拱门热气球' },
+];
+
+const TABLE_CARDS: ReadonlyArray<{ id: TableThemeId; label: string }> = [
+  { id: 'honey_wood', label: '蜂蜜原木台' },
+  { id: 'mosaic_tile', label: '海盐马赛克' },
+  { id: 'white_driftwood', label: '白沙漂流木' },
+  { id: 'rattan_linen', label: '奶油藤编垫' },
+];
 
 const SKU_BOOK_META: Record<SkuId, { short: string; unlockLv: number; note: string }> = {
   rose_martini: { short: '红粉佳人', unlockLv: 1, note: '红粉佳人 · 海边人气果味气泡饮，冰镇覆盆子酸甜清爽！' },
@@ -1338,7 +1360,7 @@ function drawU09DailySpecial(
   const ctaW = innerW * 0.84;
   const ctaX = m.x + (m.w - ctaW) * 0.5;
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
-  kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 22, ctaY + ctaH * 0.45, ctaH * 0.82, ctaH * 0.86);
+  kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 24, ctaY + ctaH * 0.45, ctaH * 0.96, ctaH * 0.80);
   drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日挑战' : '开始今日挑战', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(16, ctaH * 0.36),
@@ -1503,7 +1525,320 @@ function drawU10Leaderboard(
   hits.push({ id: 'start_play', x: ctaX, y: ctaY, w: ctaW, h: ctaH });
 }
 
-// ── U11: 吧台氛围与点唱机 (Ambience & Vinyl Jukebox) ──
+/** Paints cozy ACNH-matched mini postcards for Morning Dew & Lavender Dusk (matches NB3 weather_card_* framing!). */
+function drawCustomWeatherPostcard(
+  ctx: CanvasRenderingContext2D,
+  id: WeatherId,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  ctx.save();
+  const skyH = h * 0.58;
+  const gSky = ctx.createLinearGradient(x, y, x, y + skyH);
+  if (id === 'morning_dew') {
+    gSky.addColorStop(0, '#78d4f4');
+    gSky.addColorStop(0.55, '#c6f0f8');
+    gSky.addColorStop(1, '#ffefd0');
+  } else {
+    gSky.addColorStop(0, '#726cc8');
+    gSky.addColorStop(0.52, '#c894d8');
+    gSky.addColorStop(1, '#ffc4ae');
+  }
+  ctx.fillStyle = gSky;
+  ctx.fillRect(x, y, w, skyH);
+
+  // Soft sunlit orb + glow
+  const sx = id === 'morning_dew' ? x + w * 0.32 : x + w * 0.68;
+  const sy = y + skyH * (id === 'morning_dew' ? 0.56 : 0.72);
+  const orbR = h * 0.16;
+  const gOrb = ctx.createRadialGradient(sx, sy, orbR * 0.2, sx, sy, orbR * 2.4);
+  gOrb.addColorStop(0, id === 'morning_dew' ? 'rgba(255,250,214,0.98)' : 'rgba(255,204,158,0.95)');
+  gOrb.addColorStop(0.5, id === 'morning_dew' ? 'rgba(255,244,196,0.42)' : 'rgba(255,168,148,0.38)');
+  gOrb.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gOrb;
+  ctx.fillRect(x, y, w, skyH);
+  ctx.fillStyle = id === 'morning_dew' ? '#fffbe0' : '#ffcf9e';
+  ctx.beginPath();
+  ctx.arc(sx, sy, orbR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Puffy flat-bottomed ACNH clouds
+  ctx.fillStyle = id === 'morning_dew' ? 'rgba(255,254,248,0.92)' : 'rgba(255,222,232,0.88)';
+  for (const [cx, cy, cr] of [
+    [x + w * 0.68, y + skyH * 0.36, h * 0.11],
+    [x + w * 0.78, y + skyH * 0.38, h * 0.09],
+    [x + w * 0.22, y + skyH * 0.30, h * 0.08],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (id === 'lavender_dusk') {
+    // Twinkling first evening stars
+    ctx.fillStyle = '#fff9d6';
+    for (const [px, py, pr] of [
+      [x + w * 0.18, y + skyH * 0.24, 1.8],
+      [x + w * 0.44, y + skyH * 0.18, 2.1],
+      [x + w * 0.84, y + skyH * 0.22, 1.6],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Sparkling lagoon sea + sandy shore
+  const seaY = y + skyH;
+  const seaH = h - skyH;
+  const gSea = ctx.createLinearGradient(x, seaY, x, y + h);
+  if (id === 'morning_dew') {
+    gSea.addColorStop(0, '#5ad0dc');
+    gSea.addColorStop(0.65, '#8eead8');
+    gSea.addColorStop(1, '#f7e6c4');
+  } else {
+    gSea.addColorStop(0, '#5c66a8');
+    gSea.addColorStop(0.62, '#8b7cb8');
+    gSea.addColorStop(1, '#e6bda4');
+  }
+  ctx.fillStyle = gSea;
+  ctx.fillRect(x, seaY, w, seaH);
+
+  // Shimmer streaks & tiny foreground islet mounds
+  ctx.fillStyle = id === 'morning_dew' ? 'rgba(255,253,234,0.72)' : 'rgba(255,204,174,0.68)';
+  ctx.fillRect(sx - w * 0.09, seaY + seaH * 0.18, w * 0.18, 2.2);
+  ctx.fillRect(sx - w * 0.06, seaY + seaH * 0.42, w * 0.12, 1.8);
+
+  // Twin side green headlands framing the bay
+  ctx.fillStyle = id === 'morning_dew' ? '#66c96e' : '#586a76';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.08, seaY + seaH * 0.12, w * 0.20, h * 0.13, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.92, seaY + seaH * 0.14, w * 0.18, h * 0.11, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Paints crisp miniature preview thumbnails for our 3 Seaside Vistas in U11 Tab 2! */
+function drawVistaMiniPreview(
+  ctx: CanvasRenderingContext2D,
+  id: VistaThemeId,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  ctx.save();
+  const hor = y + h * 0.56;
+  const gSky = ctx.createLinearGradient(x, y, x, hor);
+  if (id === 'palm_cove') {
+    gSky.addColorStop(0, '#62c4fb');
+    gSky.addColorStop(1, '#d8f6ff');
+  } else if (id === 'sakura_lighthouse') {
+    gSky.addColorStop(0, '#72cbf8');
+    gSky.addColorStop(0.65, '#ffe0e8');
+    gSky.addColorStop(1, '#fff2dc');
+  } else {
+    gSky.addColorStop(0, '#5ec2f7');
+    gSky.addColorStop(0.65, '#b6eefc');
+    gSky.addColorStop(1, '#e8fbfa');
+  }
+  ctx.fillStyle = gSky;
+  ctx.fillRect(x, y, w, h * 0.58);
+
+  const gSea = ctx.createLinearGradient(x, hor, x, y + h);
+  gSea.addColorStop(0, id === 'sakura_lighthouse' ? '#58c9dc' : '#4cc6dc');
+  gSea.addColorStop(0.7, '#8bece0');
+  gSea.addColorStop(1, '#f6e1b8');
+  ctx.fillStyle = gSea;
+  ctx.fillRect(x, hor, w, h - (hor - y));
+
+  // Green coastal island headlands
+  ctx.fillStyle = '#d99a64';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.16, hor + h * 0.10, w * 0.24, h * 0.14, 0, Math.PI, 0);
+  ctx.ellipse(x + w * 0.84, hor + h * 0.10, w * 0.24, h * 0.14, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#6ad062';
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.16, hor + h * 0.04, w * 0.22, h * 0.10, 0, Math.PI, 0);
+  ctx.ellipse(x + w * 0.84, hor + h * 0.04, w * 0.22, h * 0.10, 0, Math.PI, 0);
+  ctx.fill();
+
+  if (id === 'palm_cove') {
+    // Classic palm silhouette + pastel sailboat
+    ctx.strokeStyle = '#9a6840';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.18, hor);
+    ctx.quadraticCurveTo(x + w * 0.22, hor - h * 0.20, x + w * 0.25, hor - h * 0.34);
+    ctx.stroke();
+    ctx.fillStyle = '#4eb849';
+    for (let k = -2; k <= 2; k++) {
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.25 + k * 6, hor - h * 0.34 + Math.abs(k) * 2.5, 9, 3.2, k * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Sailboat
+    ctx.fillStyle = '#fff9ee';
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.56, hor + 4);
+    ctx.lineTo(x + w * 0.56, hor - 14);
+    ctx.lineTo(x + w * 0.67, hor + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f28c6e';
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.50, hor + 4, w * 0.20, 5, 2.5);
+    ctx.fill();
+  } else if (id === 'sakura_lighthouse') {
+    // Coral-cream striped lighthouse on right headland + pink sakura trees on left!
+    ctx.fillStyle = '#ff9cb8';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.18, hor - h * 0.18, h * 0.16, 0, Math.PI * 2);
+    ctx.arc(x + w * 0.28, hor - h * 0.14, h * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    // Wooden pier
+    ctx.fillStyle = '#c88e56';
+    ctx.fillRect(x + w * 0.34, hor + h * 0.14, w * 0.28, 4.5);
+    // Striped Lighthouse
+    const lx = x + w * 0.78;
+    const ly = hor + h * 0.02;
+    ctx.fillStyle = '#fff8ea';
+    ctx.beginPath();
+    ctx.moveTo(lx - 7, ly);
+    ctx.lineTo(lx - 4.5, ly - 24);
+    ctx.lineTo(lx + 4.5, ly - 24);
+    ctx.lineTo(lx + 7, ly);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f06a5a';
+    ctx.fillRect(lx - 6, ly - 8, 12, 4.5);
+    ctx.fillRect(lx - 5.2, ly - 17, 10.4, 4.2);
+    ctx.beginPath();
+    ctx.arc(lx, ly - 25, 5.2, Math.PI, 0);
+    ctx.fill();
+    // Warm beacon glow
+    ctx.fillStyle = 'rgba(255, 240, 150, 0.85)';
+    ctx.beginPath();
+    ctx.arc(lx, ly - 22, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Coral Windmill Cottage on left + terracotta sea-arch on right + hot-air balloon!
+    const wx = x + w * 0.22;
+    const wy = hor + h * 0.02;
+    ctx.fillStyle = '#fff6e4';
+    ctx.fillRect(wx - 8, wy - 18, 16, 18);
+    ctx.fillStyle = '#38bfb4';
+    ctx.beginPath();
+    ctx.arc(wx, wy - 18, 9, Math.PI, 0);
+    ctx.fill();
+    // Windmill blades
+    ctx.strokeStyle = '#c98548';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(wx - 11, wy - 20);
+    ctx.lineTo(wx + 11, wy - 6);
+    ctx.moveTo(wx + 11, wy - 20);
+    ctx.lineTo(wx - 11, wy - 6);
+    ctx.stroke();
+    // Terracotta arch on right
+    ctx.strokeStyle = '#e08b60';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.78, hor + 5, 11, Math.PI, 0);
+    ctx.stroke();
+    // Pastel hot-air balloon
+    ctx.fillStyle = '#ff9282';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.56, y + h * 0.26, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe278';
+    ctx.fillRect(x + w * 0.54, y + h * 0.20, 4, 12);
+  }
+  ctx.restore();
+}
+
+/** Paints tactile material swatch thumbnails for our 4 Procedural Tabletops in U11 Tab 3! */
+function drawTableSwatchPreview(
+  ctx: CanvasRenderingContext2D,
+  id: TableThemeId,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  ctx.save();
+  if (id === 'honey_wood') {
+    const ph = h / 3;
+    const cols = ['#e5b583', '#d9a46f', '#ecc090'];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = cols[i];
+      ctx.fillRect(x, y + i * ph, w, ph - 1.5);
+      ctx.fillStyle = 'rgba(130, 76, 40, 0.35)';
+      ctx.fillRect(x, y + (i + 1) * ph - 1.5, w, 1.5);
+    }
+    ctx.fillStyle = '#fff5e4';
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.22, y + h * 0.22, w * 0.56, h * 0.56, 6);
+    ctx.fill();
+  } else if (id === 'mosaic_tile') {
+    ctx.fillStyle = '#efe4d0';
+    ctx.fillRect(x, y, w, h);
+    const pal = ['#8de0d0', '#fff7e8', '#b4ece2', '#ffdfc6', '#7bd4c4', '#fff2d8'];
+    const cols = 6;
+    const rows = 4;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = pal[(r * 3 + c * 2) % pal.length];
+        ctx.beginPath();
+        ctx.roundRect(x + c * cw + 1.5, y + r * ch + 1.5, cw - 3, ch - 3, 2.5);
+        ctx.fill();
+      }
+    }
+  } else if (id === 'white_driftwood') {
+    const ph = h / 3;
+    const cols = ['#f5f0e7', '#ebe4d8', '#f8f4ec'];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = cols[i];
+      ctx.fillRect(x, y + i * ph, w, ph - 1.5);
+      ctx.fillStyle = 'rgba(150, 138, 120, 0.35)';
+      ctx.fillRect(x, y + (i + 1) * ph - 1.5, w, 1.5);
+    }
+    ctx.fillStyle = '#e2eff5';
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.22, y + h * 0.22, w * 0.56, h * 0.56, 6);
+    ctx.fill();
+  } else {
+    // Woven rattan basketweave
+    ctx.fillStyle = '#cf9e66';
+    ctx.fillRect(x, y, w, h);
+    const cols = 7;
+    const rows = 4;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#f0cf9e' : '#dfb37a';
+        ctx.fillRect(x + c * cw + 1, y + r * ch + 1, cw - 2, ch - 2);
+      }
+    }
+    ctx.fillStyle = '#fff5e0';
+    ctx.strokeStyle = '#f2a67a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.24, y + h * 0.24, w * 0.52, h * 0.52, 6);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ── U11: 海边装扮与点唱机 (3-Tab Weather / Vista / Tabletop + Persistent Vinyl Jukebox!) ──
 function drawU11Jukebox(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1514,81 +1849,243 @@ function drawU11Jukebox(
   hits: HitRegion[],
 ): void {
   const m = drawCloudModalShell(ctx, W, H, safe, kit, hits);
-  const hdrY = m.y + m.h * 0.068;
+  const hdrY = m.y + m.h * 0.062;
 
-  drawRoundedText(ctx, '海边天气与点唱机', m.x + m.w * 0.46, hdrY, {
+  drawRoundedText(ctx, '海边装扮与点唱机', m.x + m.w * 0.46, hdrY, {
     weight: 900,
-    size: Math.max(20, m.w * 0.060),
+    size: Math.max(19, m.w * 0.058),
     color: '#5a3d29',
   });
 
-  const pad = m.w * 0.062;
+  const pad = m.w * 0.056;
   const innerW = m.w - pad * 2;
 
-  // Section 1: 海滩天色光影
-  const sec1Y = m.y + m.h * 0.135;
+  // ── 3-Tab Segmented Switcher Pill (天色天气 | 海边风景 | 吧台桌面) ──
+  const tabY = m.y + m.h * 0.115;
+  const tabH = Math.max(30, m.h * 0.052);
   ctx.save();
-  roundRectPath(ctx, m.x + pad, sec1Y - 12, 134, 24, 12);
-  ctx.fillStyle = '#f5e7c9';
+  roundRectPath(ctx, m.x + pad, tabY, innerW, tabH, tabH * 0.5);
+  ctx.fillStyle = '#f3e5c7';
   ctx.fill();
+  ctx.strokeStyle = '#e5d1ac';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
   ctx.restore();
-  drawRoundedText(ctx, '〜 海滩天色光影', m.x + pad + 10, sec1Y + 0.5, {
-    weight: 800,
-    size: 13.5,
-    color: '#5e412c',
-    align: 'left',
-  });
 
-  // 2×2 Weather Postcards (strictly native 1.60 postcard aspect ratio, zero squash!)
-  const cardGap = Math.max(9, m.w * 0.028);
-  const cardW = (innerW - cardGap) * 0.5;
-  const imgH = (cardW - 10) / 1.60;
-  const cardH = imgH + 26;
-  const gridTop = sec1Y + 18;
-
-  for (let i = 0; i < WEATHER_CARDS.length; i++) {
-    const wc = WEATHER_CARDS[i];
-    const r = Math.floor(i / 2);
-    const c = i % 2;
-    const cx = m.x + pad + c * (cardW + cardGap);
-    const cy = gridTop + r * (cardH + cardGap);
-    const active = st.weather === wc.id;
-
-    // Cream Polaroid frame
-    ctx.save();
-    roundRectPath(ctx, cx, cy, cardW, cardH, 12);
-    ctx.fillStyle = '#fffdf7';
-    ctx.shadowColor = 'rgba(72, 50, 32, 0.14)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    ctx.fill();
-    ctx.lineWidth = active ? 3.0 : 1.5;
-    ctx.strokeStyle = active ? '#28b8a4' : '#ead9bd';
-    ctx.stroke();
-    ctx.restore();
-
-    // Clean postcard art inside frame
-    ctx.save();
-    roundRectPath(ctx, cx + 5, cy + 5, cardW - 10, imgH, 8);
-    ctx.clip();
-    kit.draw(ctx, wc.sprite, cx + 5, cy + 5, cardW - 10, imgH);
-    ctx.restore();
-
-    drawRoundedText(ctx, wc.label, cx + cardW * 0.5, cy + imgH + 15.5, {
-      weight: 800,
-      size: Math.max(12.5, cardW * 0.085),
-      color: '#5a3d29',
-    });
-
+  const tabs: ReadonlyArray<{ id: 'weather' | 'vista' | 'table'; label: string }> = [
+    { id: 'weather', label: '天色天气' },
+    { id: 'vista', label: '海边风景' },
+    { id: 'table', label: '吧台桌面' },
+  ];
+  const segW = (innerW - 6) / 3;
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i];
+    const tx = m.x + pad + 3 + i * segW;
+    const ty = tabY + 3;
+    const th = tabH - 6;
+    const active = st.jukeboxTab === t.id;
     if (active) {
-      kit.drawContain(ctx, 'icon_check_green', cx + cardW - 4, cy + 4, 22, 22);
+      ctx.save();
+      roundRectPath(ctx, tx, ty, segW, th, th * 0.5);
+      ctx.fillStyle = '#31bca8';
+      ctx.shadowColor = 'rgba(42, 146, 132, 0.25)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+      ctx.fill();
+      ctx.restore();
     }
-
-    hits.push({ id: 'set_weather', x: cx, y: cy, w: cardW, h: cardH, payload: wc.id });
+    drawRoundedText(ctx, t.label, tx + segW * 0.5, ty + th * 0.50, {
+      weight: 900,
+      size: Math.max(11.5, m.w * 0.034),
+      color: active ? '#fffef8' : '#7a5c44',
+    });
+    hits.push({ id: 'jukebox_tab', x: tx, y: tabY - 2, w: segW, h: tabH + 4, payload: t.id });
   }
 
-  // Dashed wave divider
-  const divY = gridTop + cardH * 2 + cardGap + 12;
+  // Reserve bottom space cleanly for Persistent Jukebox + Auto Toggle + Apply CTA so ZERO overlap on SE/iPhone15!
+  const ctaH = Math.max(42, m.h * 0.070);
+  const ctaW = innerW * 0.78;
+  const ctaX = m.x + (m.w - ctaW) * 0.5;
+  const ctaY = m.y + m.h - ctaH - m.h * 0.032;
+
+  const togH = Math.max(30, m.h * 0.049);
+  const togY = ctaY - togH - Math.max(7, m.h * 0.013);
+
+  const jbH = Math.min(m.h * 0.115, innerW * (263 / 1231));
+  const jbY = togY - jbH - Math.max(8, m.h * 0.015);
+  const divY = jbY - Math.max(8, m.h * 0.014);
+
+  const contentTop = tabY + tabH + Math.max(9, m.h * 0.016);
+  const contentH = Math.max(148, divY - contentTop - 6);
+
+  if (st.jukeboxTab === 'weather') {
+    // ── Tab 1: 3×2 Cozy Weather Grid (6 moods!) ──
+    const cols = 3;
+    const rows = 2;
+    const gapX = Math.max(7, m.w * 0.020);
+    const gapY = Math.max(7, m.h * 0.014);
+    const cardW = (innerW - gapX * (cols - 1)) / cols;
+    const cardH = Math.min((contentH - gapY * (rows - 1)) / rows, cardW * 0.94);
+    const totalH = cardH * rows + gapY * (rows - 1);
+    const startY = contentTop + Math.max(0, (contentH - totalH) * 0.5);
+
+    for (let i = 0; i < WEATHER_CARDS.length; i++) {
+      const wc = WEATHER_CARDS[i];
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const cx = m.x + pad + c * (cardW + gapX);
+      const cy = startY + r * (cardH + gapY);
+      const active = st.weather === wc.id;
+
+      ctx.save();
+      roundRectPath(ctx, cx, cy, cardW, cardH, 11);
+      ctx.fillStyle = '#fffdf7';
+      ctx.shadowColor = 'rgba(72, 50, 32, 0.13)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2.5;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.8 : 1.4;
+      ctx.strokeStyle = active ? '#28b8a4' : '#ead9bd';
+      ctx.stroke();
+      ctx.restore();
+
+      const imgPad = 4;
+      const lblH = Math.max(19, cardH * 0.25);
+      const imgW = cardW - imgPad * 2;
+      const imgH = Math.max(24, cardH - lblH - imgPad * 1.5);
+      ctx.save();
+      roundRectPath(ctx, cx + imgPad, cy + imgPad, imgW, imgH, 7);
+      ctx.clip();
+      if (wc.sprite) {
+        kit.draw(ctx, wc.sprite, cx + imgPad, cy + imgPad, imgW, imgH);
+      } else {
+        drawCustomWeatherPostcard(ctx, wc.id, cx + imgPad, cy + imgPad, imgW, imgH);
+      }
+      ctx.restore();
+
+      drawRoundedText(ctx, wc.label, cx + cardW * 0.5, cy + imgPad + imgH + lblH * 0.50, {
+        weight: 800,
+        size: Math.max(10.5, Math.min(12.5, cardW * 0.125)),
+        color: active ? '#1e8a7a' : '#5a3d29',
+      });
+
+      if (active) {
+        kit.drawContain(ctx, 'icon_check_green', cx + cardW - 3, cy + 3, 20, 20);
+      }
+      hits.push({ id: 'set_weather', x: cx, y: cy, w: cardW, h: cardH, payload: wc.id });
+    }
+  } else if (st.jukeboxTab === 'vista') {
+    // ── Tab 2: 3 Seaside Vista Horizontal Cards (Palm Cove / Sakura Lighthouse / Coral Windmill) ──
+    const gapY = Math.max(7, m.h * 0.014);
+    const cardH = Math.min((contentH - gapY * 2) / 3, 74);
+    const totalH = cardH * 3 + gapY * 2;
+    const startY = contentTop + Math.max(0, (contentH - totalH) * 0.5);
+
+    for (let i = 0; i < VISTA_CARDS.length; i++) {
+      const vc = VISTA_CARDS[i];
+      const cy = startY + i * (cardH + gapY);
+      const active = st.vistaTheme === vc.id;
+
+      ctx.save();
+      roundRectPath(ctx, m.x + pad, cy, innerW, cardH, 13);
+      ctx.fillStyle = active ? '#f3fcf9' : '#fffdf7';
+      ctx.shadowColor = 'rgba(72, 50, 32, 0.12)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2.5;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.8 : 1.4;
+      ctx.strokeStyle = active ? '#28b8a4' : '#ead9bd';
+      ctx.stroke();
+      ctx.restore();
+
+      const thumbH = cardH - 10;
+      const thumbW = Math.min(innerW * 0.36, thumbH * 1.75);
+      const tx = m.x + pad + 6;
+      const ty = cy + 5;
+      ctx.save();
+      roundRectPath(ctx, tx, ty, thumbW, thumbH, 8);
+      ctx.clip();
+      drawVistaMiniPreview(ctx, vc.id, tx, ty, thumbW, thumbH);
+      ctx.restore();
+
+      const textX = tx + thumbW + 12;
+      const textMaxW = m.x + pad + innerW - textX - 28;
+      drawRoundedText(ctx, vc.label, textX, cy + cardH * 0.37, {
+        weight: 900,
+        size: Math.max(13.5, m.w * 0.041),
+        color: active ? '#1e8a7a' : '#5a3d29',
+        align: 'left',
+        maxWidth: textMaxW,
+      });
+      drawRoundedText(ctx, vc.sub, textX, cy + cardH * 0.70, {
+        weight: 700,
+        size: Math.max(10.5, m.w * 0.031),
+        color: '#8c6f58',
+        align: 'left',
+        maxWidth: textMaxW,
+      });
+
+      if (active) {
+        kit.drawContain(ctx, 'icon_check_green', m.x + pad + innerW - 18, cy + cardH * 0.5, 22, 22);
+      }
+      hits.push({ id: 'set_vista', x: m.x + pad, y: cy, w: innerW, h: cardH, payload: vc.id });
+    }
+  } else {
+    // ── Tab 3: 2×2 Procedural Tabletop Material Cards (0 KB bundle!) ──
+    const cols = 2;
+    const rows = 2;
+    const gapX = Math.max(9, m.w * 0.026);
+    const gapY = Math.max(8, m.h * 0.015);
+    const cardW = (innerW - gapX) * 0.5;
+    const cardH = Math.min((contentH - gapY) * 0.5, cardW * 0.74);
+    const totalH = cardH * 2 + gapY;
+    const startY = contentTop + Math.max(0, (contentH - totalH) * 0.5);
+
+    for (let i = 0; i < TABLE_CARDS.length; i++) {
+      const tc = TABLE_CARDS[i];
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const cx = m.x + pad + c * (cardW + gapX);
+      const cy = startY + r * (cardH + gapY);
+      const active = st.tableTheme === tc.id;
+
+      ctx.save();
+      roundRectPath(ctx, cx, cy, cardW, cardH, 12);
+      ctx.fillStyle = '#fffdf7';
+      ctx.shadowColor = 'rgba(72, 50, 32, 0.13)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2.5;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.8 : 1.4;
+      ctx.strokeStyle = active ? '#28b8a4' : '#ead9bd';
+      ctx.stroke();
+      ctx.restore();
+
+      const lblH = 22;
+      const swX = cx + 5;
+      const swY = cy + 5;
+      const swW = cardW - 10;
+      const swH = Math.max(28, cardH - lblH - 7);
+      ctx.save();
+      roundRectPath(ctx, swX, swY, swW, swH, 8);
+      ctx.clip();
+      drawTableSwatchPreview(ctx, tc.id, swX, swY, swW, swH);
+      ctx.restore();
+
+      drawRoundedText(ctx, tc.label, cx + cardW * 0.5, swY + swH + lblH * 0.52, {
+        weight: 800,
+        size: Math.max(12, cardW * 0.088),
+        color: active ? '#1e8a7a' : '#5a3d29',
+      });
+
+      if (active) {
+        kit.drawContain(ctx, 'icon_check_green', cx + cardW - 4, cy + 4, 21, 21);
+      }
+      hits.push({ id: 'set_table', x: cx, y: cy, w: cardW, h: cardH, payload: tc.id });
+    }
+  }
+
+  // Dashed wave divider above persistent Jukebox strip
   ctx.save();
   ctx.strokeStyle = 'rgba(72, 186, 170, 0.45)';
   ctx.setLineDash([6, 5]);
@@ -1599,84 +2096,61 @@ function drawU11Jukebox(
   ctx.stroke();
   ctx.restore();
 
-  // Section 2: 黑胶唱片曲目
-  const sec2Y = divY + 18;
-  ctx.save();
-  roundRectPath(ctx, m.x + pad, sec2Y - 11, 130, 22, 11);
-  ctx.fillStyle = '#f5e7c9';
-  ctx.fill();
-  ctx.restore();
-  drawRoundedText(ctx, '〜 黑胶唱片曲目', m.x + pad + 10, sec2Y + 0.5, {
-    weight: 800,
-    size: 13,
-    color: '#5e412c',
-    align: 'left',
-  });
+  // Persistent Vinyl Jukebox Player Bar (aspect-safe!)
+  const jbW = Math.min(innerW, jbH * (1231 / 263));
+  const jbX = m.x + (m.w - jbW) * 0.5;
+  kit.draw(ctx, 'jukebox_player_bar_blank', jbX, jbY, jbW, jbH);
 
-  // Jukebox Player Bar locked strictly to native 1231x263 aspect ratio!
-  const jbY = sec2Y + 16;
-  const jbH = innerW * (263 / 1231);
-  kit.draw(ctx, 'jukebox_player_bar_blank', m.x + pad, jbY, innerW, jbH);
-
-  // Track title & live playing status pill
-  const textCx = m.x + pad + innerW * 0.62;
+  const textCx = jbX + jbW * 0.62;
   drawRoundedText(ctx, VINYL_TRACKS[st.trackIdx] ?? VINYL_TRACKS[0], textCx, jbY + jbH * 0.35, {
     weight: 800,
-    size: Math.max(11.5, innerW * 0.040),
+    size: Math.max(11, jbW * 0.038),
     color: '#5a3d29',
-    maxWidth: innerW * 0.45,
+    maxWidth: jbW * 0.45,
   });
 
-  const statW = 68;
-  const statH = 18;
+  const statW = 64;
+  const statH = 17;
   const statX = textCx - statW * 0.5;
   const statY = jbY + jbH * 0.56;
   ctx.save();
-  roundRectPath(ctx, statX, statY, statW, statH, 9);
+  roundRectPath(ctx, statX, statY, statW, statH, 8.5);
   ctx.fillStyle = st.muted ? '#b89f85' : '#2ebca7';
   ctx.fill();
   ctx.restore();
   drawRoundedText(ctx, st.muted ? '已静音' : '播放中 ♪', textCx, statY + statH * 0.50, {
     weight: 800,
-    size: 10,
+    size: 9.8,
     color: '#fffef8',
   });
   hits.push({ id: 'toggle_mute', x: statX - 6, y: statY - 4, w: statW + 12, h: statH + 8 });
+  hits.push({ id: 'track_prev', x: jbX + jbW * 0.28, y: jbY, w: jbW * 0.14, h: jbH });
+  hits.push({ id: 'track_next', x: jbX + jbW * 0.84, y: jbY, w: jbW * 0.16, h: jbH });
 
-  // Previous / Next track arrow hit regions matching the circles on jukebox_player_bar_blank
-  hits.push({ id: 'track_prev', x: m.x + pad + innerW * 0.28, y: jbY, w: innerW * 0.14, h: jbH });
-  hits.push({ id: 'track_next', x: m.x + pad + innerW * 0.84, y: jbY, w: innerW * 0.16, h: jbH });
-
-  // Bottom CTA anchored cleanly, Auto-weather toggle strip centered cleanly in the gap between jukebox and CTA!
-  const ctaH = Math.max(44, m.h * 0.074);
-  const ctaW = innerW * 0.78;
-  const ctaX = m.x + (m.w - ctaW) * 0.5;
-  const ctaY = m.y + m.h - ctaH - m.h * 0.036;
-
-  const togH = 34;
-  const togY = jbY + jbH + Math.max(8, (ctaY - (jbY + jbH) - togH) * 0.5);
+  // Auto-Follow Chapter Ambience toggle strip
   ctx.save();
-  roundRectPath(ctx, m.x + pad, togY, innerW, togH, 17);
+  roundRectPath(ctx, m.x + pad, togY, innerW, togH, togH * 0.5);
   ctx.fillStyle = '#f5e7c9';
   ctx.fill();
   ctx.restore();
-  drawRoundedText(ctx, '跟随关卡自动切换天色', m.x + pad + 14, togY + togH * 0.52, {
+  drawRoundedText(ctx, '跟随关卡自动切换氛围', m.x + pad + 14, togY + togH * 0.52, {
     weight: 800,
-    size: Math.max(12.5, m.w * 0.035),
+    size: Math.max(12, m.w * 0.034),
     color: '#5a3d29',
     align: 'left',
   });
-  const swW = 50;
-  const swH = 24;
+  const swW = 48;
+  const swH = 22;
   const swX = m.x + m.w - pad - swW - 8;
   const swY = togY + (togH - swH) * 0.5;
   drawToggleSwitch(ctx, kit, swX, swY, swW, swH, st.autoWeather, false);
   hits.push({ id: 'toggle_auto_weather', x: swX - 10, y: togY, w: swW + 20, h: togH });
 
+  // Apply CTA
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
   drawRoundedText(ctx, '应用到海滩', m.x + m.w * 0.5, ctaY + ctaH * 0.46, {
     weight: 900,
-    size: Math.max(16, ctaH * 0.36),
+    size: Math.max(15.5, ctaH * 0.36),
     color: '#fffef8',
   });
   hits.push({ id: 'close_modal', x: ctaX, y: ctaY, w: ctaW, h: ctaH });
@@ -2233,7 +2707,7 @@ function drawU15RescueModal(
   const rx = boxX + btnW + gap;
   st.motion.withButtonTransform(ctx, 'rescue_smash', rx + btnW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'btn_cta_yellow_stripe', rx, btnY, btnW, btnH, 0.30);
-    kit.drawContain(ctx, 'icon_tool_hammer', rx + 22, btnY + btnH * 0.50, 25, 25);
+    kit.drawContain(ctx, 'icon_tool_hammer', rx + 23, btnY + btnH * 0.50, 27, 27);
     drawRoundedText(ctx, '敲开空位', rx + btnW * 0.59, btnY + btnH * 0.505, {
       weight: 900,
       size: Math.max(13.5, btnH * 0.33),

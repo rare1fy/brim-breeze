@@ -1342,50 +1342,50 @@ export class SkuModelFactory {
     frostTop.dispose();
     cutSliceGeo.dispose();
 
-    // ── 6. CARAMEL PUDDING (焦糖布丁) — 1:1 Match with U08: Porcelain Saucer + Glossy Caramel Pool + Silky Flan + Twin Mint! ──
+    // ── 6. CARAMEL PUDDING (焦糖布丁) — Extra-Chubby Plump Japanese Purin Dome + Glossy Caramel + Cream + Twin Mint! ──
     const flanRadiusAtY = (y: number) => {
-      const u = THREE.MathUtils.clamp((y - 0.016) / 0.164, 0, 1);
-      return THREE.MathUtils.lerp(0.112, 0.074, Math.pow(u, 0.90));
+      const u = THREE.MathUtils.clamp((y - 0.016) / 0.194, 0, 1);
+      return THREE.MathUtils.lerp(0.118, 0.086, Math.pow(u, 0.85));
     };
     this.g('pudding_custard', () => {
       const pts = [
         new THREE.Vector2(0.001, 0.016),
-        new THREE.Vector2(0.112, 0.020),
-        new THREE.Vector2(0.110, 0.062),
-        new THREE.Vector2(0.098, 0.120),
-        new THREE.Vector2(0.082, 0.162),
-        new THREE.Vector2(0.052, 0.178),
-        new THREE.Vector2(0.001, 0.181),
+        new THREE.Vector2(0.118, 0.020),
+        new THREE.Vector2(0.118, 0.068),
+        new THREE.Vector2(0.109, 0.132),
+        new THREE.Vector2(0.092, 0.186),
+        new THREE.Vector2(0.062, 0.206),
+        new THREE.Vector2(0.001, 0.210),
       ];
-      // Smooth silky Japanese purin (gentle classic dome, zero harsh ridged grooves!)
+      // Plump silky Japanese purin (juicy chunky dome!)
       const geo = new THREE.LatheGeometry(pts, 30);
       // Map vertical V cleanly [0..1] for makeCaramelCustardTexture()
       const pos = geo.attributes.position;
       const uv = geo.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
-        const v = 1.0 - THREE.MathUtils.clamp((pos.getY(i) - 0.016) / 0.165, 0, 1);
+        const v = 1.0 - THREE.MathUtils.clamp((pos.getY(i) - 0.016) / 0.194, 0, 1);
         uv.setY(i, v);
       }
       uv.needsUpdate = true;
       return geo;
     });
     const caramelDripBlanket = buildContinuousDripGlazeGeo(
+      0.215,
+      0.092,
       0.186,
-      0.082,
-      0.162,
-      0.122,
-      0.038,
+      0.134,
+      0.044,
       7,
       flanRadiusAtY,
       44,
       10,
     );
-    const caramelPuddleDisc = new THREE.CylinderGeometry(0.118, 0.120, 0.007, 26);
+    const caramelPuddleDisc = new THREE.CylinderGeometry(0.120, 0.121, 0.008, 26);
     this.g('pudding_matte', () =>
       bakeAndMerge([
         ...saucerParts,
-        // Plump snow-white whipped-cream dollop right at top center (1:1 with sku_caramel_pudding!)
-        { geo: cakeRosette, color: 0xffffff, ao: [0, 0.056, 0.95, 1.0], pos: [0, 0.180, 0], scale: [1.06, 0.90, 1.06] },
+        // Extra-plump snow-white whipped-cream dollop right at top center!
+        { geo: cakeRosette, color: 0xffffff, ao: [0, 0.056, 0.95, 1.0], pos: [0, 0.208, 0], scale: [1.18, 1.02, 1.18] },
       ]),
     );
     this.g('pudding_gloss', () =>
@@ -1398,8 +1398,8 @@ export class SkuModelFactory {
     this.g('pudding_mint', () =>
       mergeTextured([
         // Twin cute plump botanical mint leaves nestled symmetrically on the cream dollop!
-        { geo: mintLeafGeo, pos: [-0.008, 0.228, 0.004], rot: [-0.34, -1.85, -0.14], scale: [0.92, 0.92, 0.92] },
-        { geo: mintLeafGeo, pos: [0.008, 0.228, 0.004], rot: [-0.34, 1.85, 0.14], scale: [0.92, 0.92, 0.92] },
+        { geo: mintLeafGeo, pos: [-0.010, 0.262, 0.004], rot: [-0.34, -1.85, -0.14], scale: [1.04, 1.04, 1.04] },
+        { geo: mintLeafGeo, pos: [0.010, 0.262, 0.004], rot: [-0.34, 1.85, 0.14], scale: [1.04, 1.04, 1.04] },
       ]),
     );
     caramelPuddleDisc.dispose();
@@ -1498,8 +1498,18 @@ export class SkuModelFactory {
     const root = new THREE.Group();
     root.name = `sku_${sku}`;
     const inner = new THREE.Group();
-    // Strictly 100% uniform 1:1:1 scale calibrated to SLOT_OFFSETS (±0.352, ±0.216) for cozy fullness with ZERO neighbor clipping!
-    inner.scale.setScalar(1.18);
+    // Optical chubby volume-balanced scales calibrated strictly inside SLOT_OFFSETS (±0.352, ±0.216) for zero clipping!
+    const SKU_OPTICAL_SCALE: Record<SkuId, number> = {
+      caramel_pudding: 1.38,
+      choco_cupcake: 1.30,
+      peach_bellini: 1.28,
+      berry_cake: 1.26,
+      matcha_mousse: 1.26,
+      rose_martini: 1.24,
+      blue_mojito: 1.24,
+      violet_fizz: 1.24,
+    };
+    inner.scale.setScalar(SKU_OPTICAL_SCALE[sku] ?? 1.24);
     root.add(inner);
 
     switch (sku) {

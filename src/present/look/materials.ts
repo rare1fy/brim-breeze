@@ -1000,6 +1000,407 @@ export function createSloshLiquidMaterial(
   return { mat, uniforms };
 }
 
+export type TableThemeId = 'honey_wood' | 'mosaic_tile' | 'white_driftwood' | 'rattan_linen';
+
+export const TABLE_THEME_ORDER: readonly TableThemeId[] = [
+  'honey_wood',
+  'mosaic_tile',
+  'white_driftwood',
+  'rattan_linen',
+];
+
+export const TABLE_THEME_LABELS: Record<TableThemeId, string> = {
+  honey_wood: '蜂蜜原木台',
+  mosaic_tile: '海盐马赛克',
+  white_driftwood: '白沙漂流木',
+  rattan_linen: '奶油藤编垫',
+};
+
+export function defaultTableForLevel(levelId: number): TableThemeId {
+  const ch = Math.floor((Math.max(1, levelId) - 1) / 5);
+  return TABLE_THEME_ORDER[ch % TABLE_THEME_ORDER.length] ?? 'honey_wood';
+}
+
+interface TableThemePack {
+  counterMap: THREE.CanvasTexture;
+  counterNormal: THREE.CanvasTexture;
+  counterRoughness: number;
+  counterClearcoat: number;
+  counterNormalScale: number;
+  wallMap: THREE.CanvasTexture;
+  boardMap: THREE.CanvasTexture;
+  boardBump: THREE.CanvasTexture;
+  pocketMap: THREE.CanvasTexture;
+  outerWoodTint: number;
+  darkWoodTint: number;
+  boardTint: number;
+  pocketTint: number;
+  rimTint: number;
+}
+
+/** 512×512 Glazed Sea-Salt Mint, Butter-Cream & Pastel Peach ACNH Cafe Mosaic Tiles (0 KB bundle!). */
+function createMosaicTilePack(): TableThemePack {
+  const size = 512;
+  const cells = 8;
+  const step = size / cells;
+  const grout = 5;
+
+  const cMap = makeCanvas(size, size);
+  const ctxM = cMap.getContext('2d')!;
+  const cHeight = makeCanvas(size, size);
+  const ctxH = cHeight.getContext('2d')!;
+
+  ctxM.fillStyle = '#efe4d0';
+  ctxM.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#242424';
+  ctxH.fillRect(0, 0, size, size);
+
+  const palette = [
+    '#9ae0d2', // Sea-salt mint
+    '#fff6e4', // Warm milk cream
+    '#bcece2', // Airy aqua pastel
+    '#fff1d6', // Soft butter cream
+    '#87d6c8', // Fresh lagoon tile
+    '#ffdec6', // Subtle warm apricot accent
+    '#f8f5ec', // Porcelain white
+    '#b2e6dc', // Pale seafoam
+  ];
+  const rnd = seededRandom(77319);
+  for (let r = 0; r < cells; r++) {
+    for (let c = 0; c < cells; c++) {
+      const x = c * step + grout * 0.5;
+      const y = r * step + grout * 0.5;
+      const w = step - grout;
+      const idx = (r * 3 + c * 5 + Math.floor(rnd() * 3)) % palette.length;
+      const baseCol = palette[idx];
+      ctxM.save();
+      ctxM.beginPath();
+      ctxM.roundRect(x, y, w, w, 7);
+      ctxM.fillStyle = baseCol;
+      ctxM.fill();
+      // Subtle ceramic glaze pillow gradient (hand-crafted glossy zellige feel!)
+      const gl = ctxM.createLinearGradient(x, y, x + w, y + w);
+      gl.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      gl.addColorStop(0.55, 'rgba(255, 255, 255, 0.02)');
+      gl.addColorStop(1, 'rgba(72, 138, 132, 0.14)');
+      ctxM.fillStyle = gl;
+      ctxM.fill();
+      ctxM.restore();
+
+      ctxH.fillStyle = '#dedede';
+      ctxH.beginPath();
+      ctxH.roundRect(x + 2, y + 2, w - 4, w - 4, 6);
+      ctxH.fill();
+    }
+  }
+
+  const counterMap = new THREE.CanvasTexture(cMap);
+  counterMap.wrapS = THREE.RepeatWrapping;
+  counterMap.wrapT = THREE.RepeatWrapping;
+  counterMap.anisotropy = 4;
+  counterMap.colorSpace = THREE.SRGBColorSpace;
+  const counterNormal = heightCanvasToNormalTexture(cHeight, 3.0);
+
+  // Soft pastel mint-cream vertical coastal beadboard front wall
+  const cWall = makeCanvas(512, 512);
+  const ctxW = cWall.getContext('2d')!;
+  const pw = 512 / 6;
+  for (let i = 0; i < 6; i++) {
+    const x = i * pw;
+    const g = ctxW.createLinearGradient(x, 0, x + pw, 0);
+    g.addColorStop(0, '#c8e9e1');
+    g.addColorStop(0.2, '#e4f6f1');
+    g.addColorStop(0.82, '#d8f1ea');
+    g.addColorStop(1, '#c0e4db');
+    ctxW.fillStyle = g;
+    ctxW.fillRect(x, 0, pw, 512);
+    ctxW.fillStyle = 'rgba(76, 132, 124, 0.45)';
+    ctxW.fillRect(x, 0, 3.5, 512);
+    ctxW.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctxW.fillRect(x + 3.5, 0, 2, 512);
+  }
+  const wallMap = new THREE.CanvasTexture(cWall);
+  wallMap.wrapS = THREE.RepeatWrapping;
+  wallMap.wrapT = THREE.RepeatWrapping;
+  wallMap.anisotropy = 4;
+  wallMap.colorSpace = THREE.SRGBColorSpace;
+
+  // Clean cream-porcelain board slab with gentle sea-salt speckle
+  const cBoard = makeCanvas(512, 512);
+  const ctxB = cBoard.getContext('2d')!;
+  ctxB.fillStyle = '#fff9ef';
+  ctxB.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 420; i++) {
+    const px = rnd() * 512;
+    const py = rnd() * 512;
+    const rad = 1.0 + rnd() * 2.4;
+    ctxB.fillStyle = i % 3 === 0 ? 'rgba(130, 210, 198, 0.14)' : 'rgba(218, 194, 162, 0.16)';
+    ctxB.beginPath();
+    ctxB.arc(px, py, rad, 0, Math.PI * 2);
+    ctxB.fill();
+  }
+  const boardMap = new THREE.CanvasTexture(cBoard);
+  boardMap.wrapS = THREE.RepeatWrapping;
+  boardMap.wrapT = THREE.RepeatWrapping;
+  boardMap.colorSpace = THREE.SRGBColorSpace;
+  boardMap.anisotropy = 4;
+
+  const cBump = makeCanvas(256, 256);
+  const ctxBb = cBump.getContext('2d')!;
+  ctxBb.fillStyle = '#808080';
+  ctxBb.fillRect(0, 0, 256, 256);
+  const boardBump = new THREE.CanvasTexture(cBump);
+  boardBump.wrapS = THREE.RepeatWrapping;
+  boardBump.wrapT = THREE.RepeatWrapping;
+
+  const pocketMap = createCoasterPocketTexture(cBoard);
+  return {
+    counterMap,
+    counterNormal,
+    counterRoughness: 0.36,
+    counterClearcoat: 0.56,
+    counterNormalScale: 0.85,
+    wallMap,
+    boardMap,
+    boardBump,
+    pocketMap,
+    outerWoodTint: 0xeaf8f4,
+    darkWoodTint: 0xbce2d8,
+    boardTint: 0xfffcf6,
+    pocketTint: 0xe6f4ef,
+    rimTint: 0xdef2ec,
+  };
+}
+
+/** 512×512 Sun-Bleached Whitewashed Coastal Driftwood Boardwalk Planks (0 KB bundle!). */
+function createWhiteDriftwoodPack(): TableThemePack {
+  const size = 512;
+  const planks = 5;
+  const ph = size / planks;
+  const gap = 5;
+
+  const cMap = makeCanvas(size, size);
+  const ctxM = cMap.getContext('2d')!;
+  const cHeight = makeCanvas(size, size);
+  const ctxH = cHeight.getContext('2d')!;
+
+  ctxM.fillStyle = '#c8baa6';
+  ctxM.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#181818';
+  ctxH.fillRect(0, 0, size, size);
+
+  const rnd = seededRandom(55109);
+  for (let p = 0; p < planks; p++) {
+    const y = p * ph + gap * 0.5;
+    const h = ph - gap;
+    const joint = Math.floor((0.22 + ((p * 0.43) % 1) * 0.58) * size);
+    for (const [x0, x1] of [
+      [0, joint - gap * 0.5],
+      [joint + gap * 0.5, size],
+    ] as Array<[number, number]>) {
+      const light = 88 + (rnd() - 0.5) * 6;
+      const sat = 18 + (rnd() - 0.5) * 8;
+      const hue = 36 + (rnd() - 0.5) * 6;
+      const g = ctxM.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, `hsl(${hue}, ${sat}%, ${Math.min(97, light + 3)}%)`);
+      g.addColorStop(0.5, `hsl(${hue}, ${sat}%, ${light}%)`);
+      g.addColorStop(1, `hsl(${hue}, ${sat + 3}%, ${light - 4}%)`);
+      ctxM.fillStyle = g;
+      ctxM.fillRect(x0, y, x1 - x0, h);
+
+      const hg = ctxH.createLinearGradient(0, y, 0, y + h);
+      hg.addColorStop(0, '#969696');
+      hg.addColorStop(0.14, '#ebebeb');
+      hg.addColorStop(0.86, '#ebebeb');
+      hg.addColorStop(1, '#969696');
+      ctxH.fillStyle = hg;
+      ctxH.fillRect(x0, y, x1 - x0, h);
+    }
+    ctxM.save();
+    ctxM.beginPath();
+    ctxM.rect(0, y, size, h);
+    ctxM.clip();
+    for (let k = 0; k < 6; k++) {
+      strokeGrain(
+        ctxM,
+        false,
+        size,
+        y + h * (0.10 + rnd() * 0.80),
+        2 + rnd() * 4,
+        1 + Math.floor(rnd() * 2),
+        rnd() * Math.PI * 2,
+        2.5 + rnd() * 6,
+        k % 2 === 0 ? `rgba(176, 158, 134, ${0.14 + rnd() * 0.08})` : `rgba(255, 253, 248, ${0.32 + rnd() * 0.14})`,
+      );
+    }
+    ctxM.restore();
+    ctxM.fillStyle = 'rgba(154, 136, 114, 0.50)';
+    ctxM.fillRect(joint - gap * 0.5, y, gap, h);
+  }
+
+  const counterMap = new THREE.CanvasTexture(cMap);
+  counterMap.wrapS = THREE.RepeatWrapping;
+  counterMap.wrapT = THREE.RepeatWrapping;
+  counterMap.anisotropy = 4;
+  counterMap.colorSpace = THREE.SRGBColorSpace;
+  const counterNormal = heightCanvasToNormalTexture(cHeight, 2.3);
+
+  // Airy sky-white washed vertical beadboard wall
+  const cWall = makeCanvas(512, 512);
+  const ctxW = cWall.getContext('2d')!;
+  const pw = 512 / 6;
+  for (let i = 0; i < 6; i++) {
+    const x = i * pw;
+    const g = ctxW.createLinearGradient(x, 0, x + pw, 0);
+    g.addColorStop(0, '#e3e8ee');
+    g.addColorStop(0.2, '#f7fafc');
+    g.addColorStop(0.82, '#eef3f7');
+    g.addColorStop(1, '#dce3ea');
+    ctxW.fillStyle = g;
+    ctxW.fillRect(x, 0, pw, 512);
+    ctxW.fillStyle = 'rgba(130, 146, 162, 0.42)';
+    ctxW.fillRect(x, 0, 3.5, 512);
+    ctxW.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctxW.fillRect(x + 3.5, 0, 2, 512);
+  }
+  const wallMap = new THREE.CanvasTexture(cWall);
+  wallMap.wrapS = THREE.RepeatWrapping;
+  wallMap.wrapT = THREE.RepeatWrapping;
+  wallMap.anisotropy = 4;
+  wallMap.colorSpace = THREE.SRGBColorSpace;
+
+  const woodBase = createHoneyWoodTextures();
+  const pocketMap = createCoasterPocketTexture(woodBase.map.image as HTMLCanvasElement);
+  return {
+    counterMap,
+    counterNormal,
+    counterRoughness: 0.72,
+    counterClearcoat: 0.08,
+    counterNormalScale: 0.68,
+    wallMap,
+    boardMap: woodBase.map,
+    boardBump: woodBase.bumpMap,
+    pocketMap,
+    outerWoodTint: 0xf7f2ea,
+    darkWoodTint: 0xdcd3c5,
+    boardTint: 0xfffdf9,
+    pocketTint: 0xf6f1ea,
+    rimTint: 0xeef3f7,
+  };
+}
+
+/** 512×512 Warm Woven Honey-Straw Coastal Rattan & Butter-Linen Picnic Tabletop (0 KB bundle!). */
+function createRattanLinenPack(): TableThemePack {
+  const size = 512;
+  const cells = 16;
+  const step = size / cells;
+
+  const cMap = makeCanvas(size, size);
+  const ctxM = cMap.getContext('2d')!;
+  const cHeight = makeCanvas(size, size);
+  const ctxH = cHeight.getContext('2d')!;
+
+  ctxM.fillStyle = '#c89b66';
+  ctxM.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#383838';
+  ctxH.fillRect(0, 0, size, size);
+
+  const rnd = seededRandom(88421);
+  for (let r = 0; r < cells; r++) {
+    for (let c = 0; c < cells; c++) {
+      const horiz = (r + c) % 2 === 0;
+      const x = c * step;
+      const y = r * step;
+      const tone = (rnd() - 0.5) * 5;
+      const g = horiz
+        ? ctxM.createLinearGradient(x, y, x + step, y)
+        : ctxM.createLinearGradient(x, y, x, y + step);
+      g.addColorStop(0, `hsl(33, 52%, ${68 + tone}%)`);
+      g.addColorStop(0.5, `hsl(36, 58%, ${80 + tone}%)`);
+      g.addColorStop(1, `hsl(31, 50%, ${65 + tone}%)`);
+      ctxM.fillStyle = g;
+      ctxM.fillRect(x + 1, y + 1, step - 2, step - 2);
+
+      // Fine woven reed strands inside each rattan basketweave tile
+      ctxM.strokeStyle = 'rgba(148, 98, 52, 0.22)';
+      ctxM.lineWidth = 1.4;
+      for (let s = 1; s <= 3; s++) {
+        ctxM.beginPath();
+        if (horiz) {
+          const sy = y + (step * s) / 4;
+          ctxM.moveTo(x + 1, sy);
+          ctxM.lineTo(x + step - 1, sy);
+        } else {
+          const sx = x + (step * s) / 4;
+          ctxM.moveTo(sx, y + 1);
+          ctxM.lineTo(sx, y + step - 1);
+        }
+        ctxM.stroke();
+      }
+
+      const hg = horiz
+        ? ctxH.createLinearGradient(x, y, x + step, y)
+        : ctxH.createLinearGradient(x, y, x, y + step);
+      hg.addColorStop(0, '#5a5a5a');
+      hg.addColorStop(0.5, '#efefef');
+      hg.addColorStop(1, '#5a5a5a');
+      ctxH.fillStyle = hg;
+      ctxH.fillRect(x + 1, y + 1, step - 2, step - 2);
+    }
+  }
+
+  const counterMap = new THREE.CanvasTexture(cMap);
+  counterMap.wrapS = THREE.RepeatWrapping;
+  counterMap.wrapT = THREE.RepeatWrapping;
+  counterMap.anisotropy = 4;
+  counterMap.colorSpace = THREE.SRGBColorSpace;
+  const counterNormal = heightCanvasToNormalTexture(cHeight, 3.2);
+
+  // Soft cream-apricot gingham picnic linen front skirt!
+  const cWall = makeCanvas(512, 512);
+  const ctxW = cWall.getContext('2d')!;
+  ctxW.fillStyle = '#fff6e4';
+  ctxW.fillRect(0, 0, 512, 512);
+  const sq = 64;
+  for (let y = 0; y < 512; y += sq) {
+    for (let x = 0; x < 512; x += sq) {
+      const ix = (x / sq) | 0;
+      const iy = (y / sq) | 0;
+      if (ix % 2 === 0 && iy % 2 === 0) {
+        ctxW.fillStyle = 'rgba(246, 178, 128, 0.44)';
+        ctxW.fillRect(x, y, sq, sq);
+      } else if ((ix + iy) % 2 === 1) {
+        ctxW.fillStyle = 'rgba(250, 208, 168, 0.28)';
+        ctxW.fillRect(x, y, sq, sq);
+      }
+    }
+  }
+  const wallMap = new THREE.CanvasTexture(cWall);
+  wallMap.wrapS = THREE.RepeatWrapping;
+  wallMap.wrapT = THREE.RepeatWrapping;
+  wallMap.anisotropy = 4;
+  wallMap.colorSpace = THREE.SRGBColorSpace;
+
+  const woodBase = createHoneyWoodTextures();
+  const pocketMap = createCoasterPocketTexture(woodBase.map.image as HTMLCanvasElement);
+  return {
+    counterMap,
+    counterNormal,
+    counterRoughness: 0.80,
+    counterClearcoat: 0.04,
+    counterNormalScale: 0.92,
+    wallMap,
+    boardMap: woodBase.map,
+    boardBump: woodBase.bumpMap,
+    pocketMap,
+    outerWoodTint: 0xf7e1c2,
+    darkWoodTint: 0xdfb98a,
+    boardTint: 0xfff7e8,
+    pocketTint: 0xf5e2c6,
+    rimTint: 0xfbe8cc,
+  };
+}
+
 export interface SalonMaterialBank {
   marbleTex: THREE.CanvasTexture;
   shadowTex: THREE.CanvasTexture;
@@ -1056,6 +1457,8 @@ export interface SalonMaterialBank {
   marbleTable: THREE.MeshStandardMaterial;
   boardMat: THREE.MeshStandardMaterial;
   dockBase: THREE.MeshStandardMaterial;
+  applyTableTheme(theme: TableThemeId): void;
+  getTableTheme(): TableThemeId;
 }
 
 export function createSalonMaterials(): SalonMaterialBank {
@@ -1200,6 +1603,110 @@ export function createSalonMaterials(): SalonMaterialBank {
   });
   enhanceSoftFoodPbr(raisedBoardMat, 0.05, 0.05);
 
+  const goldRimMat = new THREE.MeshStandardMaterial({
+    color: 0xf9ebdc,
+    metalness: 0.0,
+    roughness: 0.54,
+    envMapIntensity: 0.34,
+  });
+
+  const coasterHoverMat = new THREE.MeshStandardMaterial({
+    map: pocketTex,
+    color: 0x9cf0dc,
+    emissive: 0x4ecfb4,
+    emissiveIntensity: 0.52,
+    roughness: 0.52,
+  });
+
+  // Lazily cached 4-theme procedural tabletop texture bank (0 KB bundle overhead!)
+  const honeyPack: TableThemePack = {
+    counterMap: tileSet.map,
+    counterNormal: tileSet.normalMap,
+    counterRoughness: 0.85,
+    counterClearcoat: 0.12,
+    counterNormalScale: 0.75,
+    wallMap: wallTileMap,
+    boardMap: woodSet.map,
+    boardBump: woodSet.bumpMap,
+    pocketMap: pocketTex,
+    outerWoodTint: 0xfaeadb,
+    darkWoodTint: 0xe9c9ab,
+    boardTint: 0xfff8f0,
+    pocketTint: 0xf6e4d2,
+    rimTint: 0xf9ebdc,
+  };
+  const themePacks: Partial<Record<TableThemeId, TableThemePack>> = {
+    honey_wood: honeyPack,
+  };
+  let activeTableTheme: TableThemeId = 'honey_wood';
+
+  const getPack = (theme: TableThemeId): TableThemePack => {
+    const existing = themePacks[theme];
+    if (existing) return existing;
+    const built =
+      theme === 'mosaic_tile'
+        ? createMosaicTilePack()
+        : theme === 'white_driftwood'
+          ? createWhiteDriftwoodPack()
+          : theme === 'rattan_linen'
+            ? createRattanLinenPack()
+            : honeyPack;
+    themePacks[theme] = built;
+    return built;
+  };
+
+  const applyTableTheme = (theme: TableThemeId): void => {
+    const pack = getPack(theme);
+    activeTableTheme = theme;
+
+    // Preserve active counter UV repeat scaling set by BoardPropFactory.createCafeEnvironment()
+    const repX = tileCounterMat.map?.repeat.x ?? 1;
+    const repY = tileCounterMat.map?.repeat.y ?? 1;
+    const wRepX = tileWallMat.map?.repeat.x ?? 3.2;
+    const wRepY = tileWallMat.map?.repeat.y ?? 0.9;
+
+    pack.counterMap.repeat.set(repX, repY);
+    pack.counterNormal.repeat.set(repX, repY);
+    pack.wallMap.repeat.set(wRepX, wRepY);
+
+    tileCounterMat.map = pack.counterMap;
+    tileCounterMat.normalMap = pack.counterNormal;
+    tileCounterMat.normalScale.set(pack.counterNormalScale, pack.counterNormalScale);
+    tileCounterMat.roughness = pack.counterRoughness;
+    tileCounterMat.clearcoat = pack.counterClearcoat;
+    tileCounterMat.roughnessMap = theme === 'honey_wood' ? tileSet.roughnessMap : null;
+    tileCounterMat.needsUpdate = true;
+
+    tileWallMat.map = pack.wallMap;
+    tileWallMat.needsUpdate = true;
+
+    honeyWoodMat.map = pack.boardMap;
+    honeyWoodMat.bumpMap = pack.boardBump;
+    honeyWoodMat.color.setHex(pack.outerWoodTint);
+    honeyWoodMat.needsUpdate = true;
+
+    honeyWoodDarkMat.map = pack.boardMap;
+    honeyWoodDarkMat.bumpMap = pack.boardBump;
+    honeyWoodDarkMat.color.setHex(pack.darkWoodTint);
+    honeyWoodDarkMat.needsUpdate = true;
+
+    raisedBoardMat.map = pack.boardMap;
+    raisedBoardMat.bumpMap = pack.boardBump;
+    raisedBoardMat.color.setHex(pack.boardTint);
+    raisedBoardMat.needsUpdate = true;
+
+    coasterBaseMat.map = pack.pocketMap;
+    coasterBaseMat.bumpMap = pack.boardBump;
+    coasterBaseMat.color.setHex(pack.pocketTint);
+    coasterBaseMat.needsUpdate = true;
+
+    coasterHoverMat.map = pack.pocketMap;
+    coasterHoverMat.needsUpdate = true;
+
+    goldRimMat.color.setHex(pack.rimTint);
+    goldRimMat.needsUpdate = true;
+  };
+
   return {
     marbleTex,
     shadowTex,
@@ -1218,13 +1725,8 @@ export function createSalonMaterials(): SalonMaterialBank {
       clearcoat: 0.50,
       envMapIntensity: 0.82,
     }),
-    // Smooth clean milky-maple carved pocket chamfer lip (blends naturally into the raised maple tray!)
-    gold: new THREE.MeshStandardMaterial({
-      color: 0xf9ebdc,
-      metalness: 0.0,
-      roughness: 0.54,
-      envMapIntensity: 0.34,
-    }),
+    // Smooth clean carved pocket chamfer lip (adapts seamlessly with tabletop theme!)
+    gold: goldRimMat,
     // Crisp warm biscuit-cream ceramic rim for serving plates (gives plates crisp outline!)
     roseGold: new THREE.MeshStandardMaterial({
       color: 0xf0e4d2,
@@ -1425,13 +1927,7 @@ export function createSalonMaterials(): SalonMaterialBank {
       roughness: 0.62,
     }),
     coasterBase: coasterBaseMat,
-    coasterHover: new THREE.MeshStandardMaterial({
-      map: pocketTex,
-      color: 0x9cf0dc,
-      emissive: 0x4ecfb4,
-      emissiveIntensity: 0.52,
-      roughness: 0.52,
-    }),
+    coasterHover: coasterHoverMat,
     coasterPackGlow: new THREE.MeshStandardMaterial({
       color: 0xffe48c,
       emissive: 0xf5be42,
@@ -1451,5 +1947,7 @@ export function createSalonMaterials(): SalonMaterialBank {
       metalness: 0.0,
       envMapIntensity: 0.30,
     }),
+    applyTableTheme,
+    getTableTheme: () => activeTableTheme,
   };
 }

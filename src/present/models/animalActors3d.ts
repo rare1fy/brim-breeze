@@ -89,8 +89,12 @@ export function decodePackedAnimalGeometry(asset: PackedAnimalAsset): THREE.Buff
 
   const j0Off = cur.p;
   const j1Off = j0Off + vc;
-  const w0Off = j1Off + vc;
-  cur.p = w0Off + vc;
+  const j2Off = j1Off + vc;
+  const j3Off = j2Off + vc;
+  const w0Off = j3Off + vc;
+  const w1Off = w0Off + vc;
+  const w2Off = w1Off + vc;
+  cur.p = w2Off + vc;
 
   const idxCount = tc * 3;
   const indices = new Uint16Array(idxCount);
@@ -109,7 +113,7 @@ export function decodePackedAnimalGeometry(asset: PackedAnimalAsset): THREE.Buff
   const [spX, spY, spZ] = asset.span;
   const invP = 1 / 2047;
   const invU = 1 / 1023;
-  const invW = 1 / 63;
+  const invW = 1 / 255;
 
   // Quantized integer spatial key (exact safe integer < 2^53) for UV-seam-free smooth normal welding!
   const weldKeys = new Float64Array(vc);
@@ -126,12 +130,18 @@ export function decodePackedAnimalGeometry(asset: PackedAnimalAsset): THREE.Buff
     uv[i * 2] = qu[i] * invU;
     uv[i * 2 + 1] = qv[i] * invU;
 
-    const w0 = raw[w0Off + i] * invW;
-    const w1 = 1 - w0;
+    const rw0 = raw[w0Off + i];
+    const rw1 = raw[w1Off + i];
+    const rw2 = raw[w2Off + i];
+    const rw3 = Math.max(0, 255 - rw0 - rw1 - rw2);
     skinIndex[i * 4] = raw[j0Off + i];
     skinIndex[i * 4 + 1] = raw[j1Off + i];
-    skinWeight[i * 4] = w0;
-    skinWeight[i * 4 + 1] = w1;
+    skinIndex[i * 4 + 2] = raw[j2Off + i];
+    skinIndex[i * 4 + 3] = raw[j3Off + i];
+    skinWeight[i * 4] = rw0 * invW;
+    skinWeight[i * 4 + 1] = rw1 * invW;
+    skinWeight[i * 4 + 2] = rw2 * invW;
+    skinWeight[i * 4 + 3] = rw3 * invW;
   }
 
   // Reconstruct welded area-weighted smooth normals so UV seams NEVER show shading creases!
@@ -812,116 +822,133 @@ export class CafeGuestActor {
     let headRy = halfBeat * 0.075 * groove + this.curLookX * 0.24 * this.curLookWeight;
     let headRz = halfBeat * 0.065 * groove;
 
-    let earL_Rz = 0.05 + Math.abs(beat) * 0.11 * groove;
-    let earR_Rz = -0.05 - Math.abs(beat) * 0.11 * groove;
-    let earRx = beat * 0.04 * groove;
+    let earL_Rz = 0.04 + Math.abs(beat) * 0.085 * groove;
+    let earR_Rz = -0.04 - Math.abs(beat) * 0.085 * groove;
+    let earRx = beat * 0.03 * groove;
 
-    // Gentle resting arms slightly forward/relaxed along the bar edge
-    let armL_Rx = 0.14 + beat * 0.05 * groove;
-    let armL_Ry = -0.12;
-    let armL_Rz = 0.16 + Math.sin(t * 2.6 + 0.4) * 0.06 * groove;
-    let foreL_Rz = 0.06;
-    let armR_Rx = 0.14 - beat * 0.05 * groove;
-    let armR_Ry = 0.12;
-    let armR_Rz = -0.16 - Math.sin(t * 2.6 + 0.4) * 0.06 * groove;
-    let foreR_Rz = -0.06;
+    // Gentle relaxed arms along the wooden bar edge (anatomically natural stubby chibi rest pose!)
+    let armL_Rx = 0.12 + beat * 0.04 * groove;
+    let armL_Ry = -0.08;
+    let armL_Rz = 0.14 + Math.sin(t * 2.6 + 0.4) * 0.05 * groove;
+    let foreL_Rz = 0.08;
+    let armL_Lift = 0;
+    let armR_Rx = 0.12 - beat * 0.04 * groove;
+    let armR_Ry = 0.08;
+    let armR_Rz = -0.14 - Math.sin(t * 2.6 + 0.4) * 0.05 * groove;
+    let foreR_Rz = -0.08;
+    let armR_Lift = 0;
 
     let tailRy = Math.sin(t * 4.4) * 0.22;
 
     if (this.worried && this.state === 'idle') {
-      // Cute nervous tremble & paws brought forward in front of cheeks when board has only 1 slot left!
-      const shiver = Math.sin(t * 14.0) * 0.045;
-      spineRx = 0.06;
-      spineRz = Math.sin(t * 3.8) * 0.06;
-      headRx = 0.05;
-      headRy = shiver * 1.8;
-      headRz = 0.11 + Math.sin(t * 3.8) * 0.05;
-      earL_Rz = -0.22;
-      earR_Rz = 0.22;
-      armL_Rx = 0.18;
-      armL_Ry = -0.52;
-      armL_Rz = 0.92;
-      foreL_Rz = 0.18;
-      armR_Rx = 0.18;
-      armR_Ry = 0.52;
-      armR_Rz = -0.92;
-      foreR_Rz = -0.18;
+      // Cute timid shiver & gentle paw tuck-in (zero chest-crushing inward twist!)
+      const shiver = Math.sin(t * 12.5) * 0.035;
+      spineRx = 0.05;
+      spineRz = Math.sin(t * 3.6) * 0.045;
+      headRx = 0.04;
+      headRy = shiver * 1.5;
+      headRz = 0.09 + Math.sin(t * 3.6) * 0.04;
+      earL_Rz = -0.15;
+      earR_Rz = 0.15;
+      armL_Rx = 0.16;
+      armL_Ry = -0.22;
+      armL_Rz = 0.44;
+      foreL_Rz = 0.20;
+      armL_Lift = 0.008;
+      armR_Rx = 0.16;
+      armR_Ry = 0.22;
+      armR_Rz = -0.44;
+      foreR_Rz = -0.20;
+      armR_Lift = 0.008;
     } else if (this.state === 'perk') {
       const u = Math.min(1, this.stateT / Math.max(0.01, this.stateDur));
       const env = Math.sin(u * Math.PI);
-      rootY = env * 0.07;
-      squash = Math.sin(u * Math.PI * 2) * 0.05 * (1 - u);
-      headRx = -0.12 * env;
-      earL_Rz += 0.24 * env;
-      earR_Rz -= 0.24 * env;
-      armL_Rz += 0.62 * env;
-      armR_Rz -= 0.62 * env;
-      tailRy = Math.sin(t * 11.0) * 0.38;
+      const earLag = Math.sin(Math.max(0, u - 0.08) * Math.PI);
+      rootY = env * 0.065;
+      squash = Math.sin(u * Math.PI * 2) * 0.045 * (1 - u);
+      headRx = -0.10 * env;
+      earL_Rz += 0.16 * earLag;
+      earR_Rz -= 0.16 * earLag;
+      armL_Rz += 0.42 * env;
+      foreL_Rz += 0.16 * env;
+      armL_Lift = 0.010 * env;
+      armR_Rz -= 0.42 * env;
+      foreR_Rz -= 0.16 * env;
+      armR_Lift = 0.010 * env;
+      tailRy = Math.sin(t * 11.0) * 0.36;
     } else if (this.state === 'match') {
-      // Joyful single-pack high paw Wave + happy bounce (angled out-up-forward so paw clears the chibi head!)
+      // Joyful single-pack high wave with smooth anticipation, shoulder lift & forearm follow-through (zero armpit pinch!)
       const u = Math.min(1, this.stateT / Math.max(0.01, this.stateDur));
-      const env = u < 0.16 ? u / 0.16 : u > 0.78 ? (1 - u) / 0.22 : 1.0;
-      const hop = Math.max(0, Math.sin(u * Math.PI * 2.0)) * (1 - u * 0.35);
-      rootY = hop * 0.11;
-      squash = Math.sin(u * Math.PI * 4.0) * Math.exp(-u * 2.2) * 0.085;
-      const waveOsc = Math.sin(u * Math.PI * 5.0);
+      const env = u < 0.16 ? THREE.MathUtils.smoothstep(u / 0.16, 0, 1) : u > 0.78 ? THREE.MathUtils.smoothstep((1 - u) / 0.22, 0, 1) : 1.0;
+      const hop = Math.max(0, Math.sin(u * Math.PI * 2.0)) * (1 - u * 0.30);
+      rootY = hop * 0.095;
+      squash = Math.sin(u * Math.PI * 4.0) * Math.exp(-u * 2.2) * 0.065;
+      const waveOsc = Math.sin(u * Math.PI * 4.5);
+      const waveLag = Math.sin(u * Math.PI * 4.5 - 0.55);
 
-      spineRx = -0.05 * env;
-      spineRz = -0.08 * env + waveOsc * 0.04 * env;
-      headRx = -0.08 * env;
-      headRy = -0.08 * env;
-      headRz = 0.15 * env + waveOsc * 0.06 * env;
-      earL_Rz = 0.26 * env + waveOsc * 0.12 * env;
-      earR_Rz = -0.26 * env + waveOsc * 0.10 * env;
+      spineRx = -0.04 * env;
+      spineRz = -0.075 * env + waveOsc * 0.03 * env;
+      headRx = -0.07 * env;
+      headRy = -0.07 * env;
+      headRz = 0.13 * env + waveLag * 0.045 * env;
+      earL_Rz = (0.18 + waveLag * 0.09) * env;
+      earR_Rz = (-0.18 + waveLag * 0.07) * env;
 
-      // Raise viewer-right (char's Left) arm to ~45 deg out & up (+1.50 rad) + slightly forward to wave cleanly against the sea!
-      armL_Rx = THREE.MathUtils.lerp(armL_Rx, 0.12, env);
-      armL_Ry = THREE.MathUtils.lerp(armL_Ry, -0.24, env);
-      armL_Rz = THREE.MathUtils.lerp(armL_Rz, 1.50 + waveOsc * 0.24, env);
-      foreL_Rz = THREE.MathUtils.lerp(foreL_Rz, 0.14 + waveOsc * 0.22, env);
-      // Other arm pops cheerfully out slightly
-      armR_Rx = THREE.MathUtils.lerp(armR_Rx, 0.14, env);
-      armR_Ry = THREE.MathUtils.lerp(armR_Ry, 0.16, env);
-      armR_Rz = THREE.MathUtils.lerp(armR_Rz, -0.48, env);
-      tailRy = Math.sin(t * 12.0) * 0.45;
-    } else if (this.state === 'combo' || this.state === 'win') {
-      // Ecstatic High V-Arm Celebration Cheer (both arms at ~45 deg out & up, completely clear of the round chibi head!)
-      const isWin = this.state === 'win';
-      const u = isWin ? (t * 0.85) % 1.0 : Math.min(1, this.stateT / Math.max(0.01, this.stateDur));
-      const env = isWin ? 1.0 : u < 0.12 ? u / 0.12 : u > 0.80 ? (1 - u) / 0.20 : 1.0;
-      const amp = isWin ? 1.05 : this.comboIntensity;
-      const hopPhase = isWin ? t * 7.2 : u * Math.PI * 3.0;
-      const hop = Math.abs(Math.sin(hopPhase));
-
-      rootY = hop * 0.135 * amp * env;
-      squash = Math.cos(hopPhase * 2.0) * 0.08 * env;
-      const cheerPump = Math.sin(hopPhase * 1.5);
-
-      spineRx = -0.09 * env + hop * 0.04 * env;
-      spineRz = Math.sin(hopPhase * 0.5) * 0.09 * env;
-      headRx = -0.12 * env - hop * 0.05 * env;
-      headRy = Math.sin(hopPhase * 0.5) * 0.12 * env;
-      headRz = Math.sin(hopPhase * 0.5) * 0.12 * env;
-      earL_Rz = (0.34 + hop * 0.22) * env;
-      earR_Rz = (-0.34 - hop * 0.22) * env;
-
-      // BOTH arms thrown outward & upward in a bright open V celebration (+1.52 rad Left, -1.52 rad Right)!
+      // Split arm elevation naturally across UpperArm (~54°) + ForeArm (~20°) + tiny shoulder lift -> crisp high wave, ZERO stripe folding!
       armL_Rx = THREE.MathUtils.lerp(armL_Rx, 0.10, env);
-      armL_Ry = THREE.MathUtils.lerp(armL_Ry, -0.24, env);
-      armL_Rz = THREE.MathUtils.lerp(armL_Rz, 1.52 + cheerPump * 0.18, env);
-      foreL_Rz = THREE.MathUtils.lerp(foreL_Rz, 0.12 + cheerPump * 0.12, env);
+      armL_Ry = THREE.MathUtils.lerp(armL_Ry, -0.14, env);
+      armL_Rz = THREE.MathUtils.lerp(armL_Rz, 0.90 + waveOsc * 0.16, env);
+      foreL_Rz = THREE.MathUtils.lerp(foreL_Rz, 0.28 + waveLag * 0.20, env);
+      armL_Lift = 0.022 * env;
 
-      armR_Rx = THREE.MathUtils.lerp(armR_Rx, 0.10, env);
-      armR_Ry = THREE.MathUtils.lerp(armR_Ry, 0.24, env);
-      armR_Rz = THREE.MathUtils.lerp(armR_Rz, -1.52 - cheerPump * 0.18, env);
-      foreR_Rz = THREE.MathUtils.lerp(foreR_Rz, -0.12 - cheerPump * 0.12, env);
-      tailRy = Math.sin(t * 15.0) * 0.55;
+      armR_Rx = THREE.MathUtils.lerp(armR_Rx, 0.12, env);
+      armR_Ry = THREE.MathUtils.lerp(armR_Ry, 0.12, env);
+      armR_Rz = THREE.MathUtils.lerp(armR_Rz, -0.34, env);
+      foreR_Rz = THREE.MathUtils.lerp(foreR_Rz, -0.10, env);
+      armR_Lift = 0.008 * env;
+      tailRy = Math.sin(t * 12.0) * 0.42;
+    } else if (this.state === 'combo' || this.state === 'win') {
+      // Ecstatic ACNH V-Cheer Hop with natural 56° shoulder + 18° forearm split, shoulder lift & delayed ear bounce!
+      const isWin = this.state === 'win';
+      const u = isWin ? (t * 0.82) % 1.0 : Math.min(1, this.stateT / Math.max(0.01, this.stateDur));
+      const env = isWin ? 1.0 : u < 0.14 ? THREE.MathUtils.smoothstep(u / 0.14, 0, 1) : u > 0.78 ? THREE.MathUtils.smoothstep((1 - u) / 0.22, 0, 1) : 1.0;
+      const amp = isWin ? 1.0 : Math.min(1.12, this.comboIntensity);
+      const hopPhase = isWin ? t * 6.8 : u * Math.PI * 3.0;
+      const hop = Math.abs(Math.sin(hopPhase));
+      const hopLag = Math.abs(Math.sin(hopPhase - 0.42));
+
+      rootY = hop * 0.12 * amp * env;
+      squash = Math.cos(hopPhase * 2.0) * 0.062 * env;
+      const cheerPump = Math.sin(hopPhase * 1.5);
+      const cheerLag = Math.sin(hopPhase * 1.5 - 0.45);
+
+      spineRx = -0.07 * env + hop * 0.03 * env;
+      spineRz = Math.sin(hopPhase * 0.5) * 0.075 * env;
+      headRx = -0.10 * env - hopLag * 0.04 * env;
+      headRy = Math.sin(hopPhase * 0.5) * 0.10 * env;
+      headRz = Math.sin(hopPhase * 0.5) * 0.10 * env;
+      earL_Rz = (0.18 + hopLag * 0.14) * env;
+      earR_Rz = (-0.18 - hopLag * 0.14) * env;
+
+      // Joyful open V celebration split smoothly across shoulder + forearm + subtle shoulder lift!
+      armL_Rx = THREE.MathUtils.lerp(armL_Rx, 0.08, env);
+      armL_Ry = THREE.MathUtils.lerp(armL_Ry, -0.16, env);
+      armL_Rz = THREE.MathUtils.lerp(armL_Rz, 0.94 + cheerPump * 0.12, env);
+      foreL_Rz = THREE.MathUtils.lerp(foreL_Rz, 0.24 + cheerLag * 0.12, env);
+      armL_Lift = (0.024 + hop * 0.008) * env;
+
+      armR_Rx = THREE.MathUtils.lerp(armR_Rx, 0.08, env);
+      armR_Ry = THREE.MathUtils.lerp(armR_Ry, 0.16, env);
+      armR_Rz = THREE.MathUtils.lerp(armR_Rz, -0.94 - cheerPump * 0.12, env);
+      foreR_Rz = THREE.MathUtils.lerp(foreR_Rz, -0.24 - cheerLag * 0.12, env);
+      armR_Lift = (0.024 + hop * 0.008) * env;
+      tailRy = Math.sin(t * 14.0) * 0.48;
     }
 
-    // Apply position & volume-preserving squash-and-stretch on Root
+    // Apply position & gentle volume-preserving squash-and-stretch on Root
     this.root.position.set(this.basePos.x, this.basePos.y + enterDropY, this.basePos.z);
     r.offsetPos('Root', 0, rootY / this.baseScale, 0);
-    const sx = 1 - squash * 0.58;
+    const sx = 1 - squash * 0.52;
     const sy = 1 + squash;
     r.setBoneScale('Root', sx, sy, sx);
 
@@ -930,6 +957,8 @@ export class CafeGuestActor {
     r.rotWorld('Head', headRx, headRy, headRz);
     r.rotWorld('Ear_L', earRx, 0, earL_Rz);
     r.rotWorld('Ear_R', earRx, 0, earR_Rz);
+    if (armL_Lift > 0.0005) r.offsetPos('UpperArm_L', 0, armL_Lift, 0);
+    if (armR_Lift > 0.0005) r.offsetPos('UpperArm_R', 0, armR_Lift, 0);
     r.rotWorld('UpperArm_L', armL_Rx, armL_Ry, armL_Rz);
     r.rotWorld('ForeArm_L', 0, 0, foreL_Rz);
     r.rotWorld('UpperArm_R', armR_Rx, armR_Ry, armR_Rz);

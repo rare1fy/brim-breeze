@@ -10,11 +10,12 @@ import {
   type PreviewResult,
 } from '../core/types';
 import { makeCanvas } from '../platform/index';
-import { createSalonMaterials, type SalonMaterialBank } from './look/materials';
-import { MiamiSeasideVista } from './look/seasideVista';
+import { createSalonMaterials, type SalonMaterialBank, type TableThemeId } from './look/materials';
+import { MiamiSeasideVista, type VistaThemeId } from './look/seasideVista';
 import { buildStudioLighting, fitSalonCamera, type SalonStudio } from './look/studio';
 import {
   createBlendedWeather,
+  DAY_CYCLE_LEN,
   dominantWeatherForPhase,
   phaseForWeather,
   sampleContinuousWeather,
@@ -140,6 +141,17 @@ export interface BoardAudioHooks {
   onGoalArrive?(sku: SkuId): void;
 }
 
+const RADIAL_SLOT_YAWS: readonly number[] = [-0.26, 0.19, -0.16, 0.24, -0.21, 0.17];
+const WEDGE_SLOT_YAWS: readonly number[] = [-0.15, 0.05, 0.15, -0.10, 0.11, -0.06];
+
+/** Deterministic lively handmade orientation per slot (breaks stiff clone look while keeping wedge cut-faces camera-facing!). */
+function computeSlotNaturalYaw(sku: SkuId, slot: number, salt: number): number {
+  const isWedge = sku === 'berry_cake' || sku === 'matcha_mousse';
+  const base = (isWedge ? WEDGE_SLOT_YAWS : RADIAL_SLOT_YAWS)[slot % 6] ?? 0;
+  const micro = Math.sin(salt * 1.73 + slot * 2.19) * (isWedge ? 0.045 : 0.11);
+  return base + micro;
+}
+
 export class SalonBoardView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(33, 1, 0.2, 60);
@@ -159,9 +171,9 @@ export class SalonBoardView {
   private backdropStage: BackdropStage = 'lobby';
   private barRig: BarEnvironmentRig | null = null;
   private musicPlaying = true;
-  private dayPhase = 0; // Continuous [0, 4): 0=Sunny -> 1=Sakura Sunset -> 2=Starry Night -> 3=Rainy Mint -> 0
+  private dayPhase = 1; // Continuous [0, DAY_CYCLE_LEN): 0=Morning -> 1=Sunny -> 2=Sunset -> 3=Lavender -> 4=Rainy -> 5=Starry
   private phaseGlideTarget: number | null = null;
-  private timeCycleSpeed = 1.0; // 1.0 = ~168s silky full island day-night cycle (0 = static)
+  private timeCycleSpeed = 1.0; // 1.0 = silky full 6-mood island day-night cycle (0 = static)
   readonly weatherState: BlendedWeather = createBlendedWeather('sunny');
   private readonly envGroup = new THREE.Group();
   private readonly boardGroup = new THREE.Group();
@@ -326,7 +338,7 @@ export class SalonBoardView {
   }
 
   setDayPhaseInstant(phase: number): void {
-    this.dayPhase = ((phase % 4) + 4) % 4;
+    this.dayPhase = ((phase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
     this.phaseGlideTarget = null;
     sampleContinuousWeather(this.weatherState, this.dayPhase);
     this.studio.applyWeather(this.weatherState);
@@ -337,6 +349,22 @@ export class SalonBoardView {
       this.weatherState.petalStrength,
       this.weatherState.fireflyStrength,
     );
+  }
+
+  setVistaTheme(id: VistaThemeId): void {
+    this.vista.setTheme(id);
+  }
+
+  getVistaTheme(): VistaThemeId {
+    return this.vista.getTheme();
+  }
+
+  setTableTheme(id: TableThemeId): void {
+    this.mats.applyTableTheme(id);
+  }
+
+  getTableTheme(): TableThemeId {
+    return this.mats.getTableTheme();
   }
 
   setWeather(id: WeatherId, instant = false): void {
@@ -354,10 +382,9 @@ export class SalonBoardView {
         this.weatherState.fireflyStrength,
       );
     } else {
-      // Always advance naturally forward along the 24-hour celestial arc (Sunny -> Sunset -> Starry -> Dawn -> Sunny)
-      // so the player visibly watches real sunrise/sunset & moonrise/moonset instead of snapping or running backward!
-      const curMod = ((this.dayPhase % 4) + 4) % 4;
-      let diff = ((dest - curMod) % 4 + 4) % 4;
+      // Advance smoothly forward along the 6-mood celestial arc (Morning -> Sunny -> Sunset -> Lavender -> Rain -> Starry)
+      const curMod = ((this.dayPhase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
+      const diff = ((dest - curMod) % DAY_CYCLE_LEN + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
       if (diff < 0.01) {
         this.phaseGlideTarget = null;
       } else {
@@ -738,6 +765,9 @@ export class SalonBoardView {
             const inst = this.skuFactory.create(u.sku);
             const sp = this.slotWorldPos(r, c, s);
             inst.root.position.copy(sp);
+            const yaw = computeSlotNaturalYaw(u.sku, s, u.uid);
+            inst.root.rotation.y = yaw;
+            inst.root.userData.baseYaw = yaw;
             this.itemsGroup.add(inst.root);
             this.liveItems.set(u.uid, {
               uid: u.uid,
@@ -819,6 +849,9 @@ export class SalonBoardView {
           const inst = this.skuFactory.create(u.sku);
           const [ox, oz] = SLOT_OFFSETS[s];
           inst.root.position.set(ox, 0.068, oz);
+          const yaw = computeSlotNaturalYaw(u.sku, s, u.uid + i * 7);
+          inst.root.rotation.y = yaw;
+          inst.root.userData.baseYaw = yaw;
           root.add(inst.root);
           items.push(inst);
         }
@@ -1011,6 +1044,7 @@ export class SalonBoardView {
       const dur = 0.30;
       maxFlightEnd = Math.max(maxFlightEnd, delay + dur);
       this.flights.push({ uid: tr.uid, inst: live.inst, from, to, delay, dur, t: 0, done: false });
+      live.inst.root.rotation.y = computeSlotNaturalYaw(tr.sku, tr.toSlot, tr.uid);
       live.row = tr.toRow;
       live.col = tr.toCol;
       live.slot = tr.toSlot;
@@ -1562,7 +1596,7 @@ export class SalonBoardView {
             -0.40,
             0.40,
           );
-          it.root.rotation.set(swayX, 0, swayZ);
+          it.root.rotation.set(swayX, (it.root.userData.baseYaw as number) ?? 0, swayZ);
 
           if (it.isDessert) {
             const jiggle = Math.sin(this.clock * 14.0 + ph) * wobbleEnergy + wPop * 0.12;
@@ -1616,7 +1650,7 @@ export class SalonBoardView {
             const idleAmp = isSelected ? 0.055 : 0;
             it.root.rotation.set(
               Math.sin(this.clock * 5.2 + ph) * idleAmp + wWave * 0.14 * Math.cos(ph),
-              0,
+              (it.root.userData.baseYaw as number) ?? 0,
               Math.cos(this.clock * 4.8 + ph) * idleAmp + wWave * 0.16 * Math.sin(ph + 0.6),
             );
             const j = wPop * (it.isDessert ? 0.14 : 0.06);
@@ -1686,9 +1720,13 @@ export class SalonBoardView {
         fl.inst.root.scale.set(1 / Math.sqrt(airScale), airScale, 1 / Math.sqrt(airScale));
         if (fl.t >= 1) {
           fl.done = true;
-          fl.inst.root.rotation.set(0, 0, 0);
-          fl.inst.root.scale.set(1, 1, 1);
           const live = this.liveItems.get(fl.uid);
+          const yaw = live
+            ? computeSlotNaturalYaw(live.sku, live.slot, live.uid)
+            : ((fl.inst.root.userData.baseYaw as number) ?? 0);
+          fl.inst.root.userData.baseYaw = yaw;
+          fl.inst.root.rotation.set(0, yaw, 0);
+          fl.inst.root.scale.set(1, 1, 1);
           if (live) {
             live.bounceT = 0;
             live.sloshVx = dx * 4.2;
@@ -1856,16 +1894,16 @@ export class SalonBoardView {
     if (this.phaseGlideTarget !== null) {
       const diff = this.phaseGlideTarget - this.dayPhase;
       if (Math.abs(diff) < 0.006) {
-        this.dayPhase = ((this.phaseGlideTarget % 4) + 4) % 4;
+        this.dayPhase = ((this.phaseGlideTarget % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
         this.phaseGlideTarget = null;
       } else {
-        // Cinematic bounded orbital speed (~0.72 phases/s max, silky smooth ease-out into target mood)
-        const desiredStep = Math.sign(diff) * Math.min(Math.abs(diff), Math.max(0.22, Math.abs(diff) * 1.45) * cdt, 0.78 * cdt);
+        // Cinematic bounded orbital speed (~0.92 phases/s max, silky smooth ease-out into target mood)
+        const desiredStep = Math.sign(diff) * Math.min(Math.abs(diff), Math.max(0.28, Math.abs(diff) * 1.65) * cdt, 0.96 * cdt);
         this.dayPhase += desiredStep;
       }
     } else if (this.timeCycleSpeed > 0.001) {
-      // 1 full gentle 4-mood island day = 160s at 1.0x speed (slow, soothing, unmistakable shadow & sky evolution!)
-      this.dayPhase = (this.dayPhase + (cdt * this.timeCycleSpeed) / 40) % 4;
+      // Gentle continuous 6-mood island day (~216s full cycle at 1.0x speed!)
+      this.dayPhase = (this.dayPhase + (cdt * this.timeCycleSpeed) / 36) % DAY_CYCLE_LEN;
     }
     sampleContinuousWeather(this.weatherState, this.dayPhase);
     this.studio.applyWeather(this.weatherState);

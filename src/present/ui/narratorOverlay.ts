@@ -128,8 +128,11 @@ export class NarratorOverlayController {
   private swapT = 1; // 0..1 smooth expression/theme crossfade & bounce on line swap!
   private shownSec = 0;
   private revealedChars = 0;
+  private lastSpokenCharIdx = -1;
+  private chirpCooldown = 0;
 
   onPopSound: ((mood: NarratorMood) => void) | null = null;
+  onSpeakChirp: ((mood: NarratorMood, charIdx: number) => void) | null = null;
 
   isActive(): boolean {
     return this.state !== 'hidden' && this.activeMsg !== null;
@@ -155,6 +158,8 @@ export class NarratorOverlayController {
       this.swapT = 0;
       this.shownSec = 0;
       this.revealedChars = 0;
+      this.lastSpokenCharIdx = -1;
+      this.chirpCooldown = 0;
       this.state = 'visible';
     } else {
       this.prevMood = msg.mood;
@@ -165,6 +170,8 @@ export class NarratorOverlayController {
       this.swapT = 1;
       this.shownSec = 0;
       this.revealedChars = 0;
+      this.lastSpokenCharIdx = -1;
+      this.chirpCooldown = 0;
       this.state = 'entering';
     }
     this.onPopSound?.(msg.mood);
@@ -187,6 +194,8 @@ export class NarratorOverlayController {
     this.swapT = 1;
     this.shownSec = 0;
     this.revealedChars = 0;
+    this.lastSpokenCharIdx = -1;
+    this.chirpCooldown = 0;
   }
 
   /** Snaps current message to settled full-visible state (for deterministic QA captures!). */
@@ -196,7 +205,9 @@ export class NarratorOverlayController {
     this.enterT = 1;
     this.exitT = 0;
     this.swapT = 1;
-    this.revealedChars = Array.from(this.activeMsg.text).length;
+    const len = Array.from(this.activeMsg.text).length;
+    this.revealedChars = len;
+    this.lastSpokenCharIdx = len;
   }
 
   update(dt: number): boolean {
@@ -220,10 +231,24 @@ export class NarratorOverlayController {
       this.swapT = Math.min(1, this.swapT + cdt / 0.28);
     }
 
-    // Crisp readable typewriter reveal (~48 chars/sec -> full line ready within ~0.4s!)
-    const totalChars = Array.from(this.activeMsg.text).length;
+    // Crisp readable typewriter reveal (~34 chars/sec -> lively Animalese vowel chirps synced to dialogue!)
+    const chars = Array.from(this.activeMsg.text);
+    const totalChars = chars.length;
+    if (this.chirpCooldown > 0) {
+      this.chirpCooldown = Math.max(0, this.chirpCooldown - cdt);
+    }
     if (this.revealedChars < totalChars) {
-      this.revealedChars = Math.min(totalChars, this.revealedChars + cdt * 48);
+      this.revealedChars = Math.min(totalChars, this.revealedChars + cdt * 34);
+      const curIdx = Math.floor(this.revealedChars) - 1;
+      if (curIdx > this.lastSpokenCharIdx && curIdx >= 0 && curIdx < totalChars) {
+        const ch = chars[curIdx];
+        const isPunct = /[\s，。！？：；、·「」『』（）()~～—…!?,.:;]/.test(ch);
+        if (!isPunct && this.chirpCooldown <= 0 && (curIdx - this.lastSpokenCharIdx >= 2 || this.lastSpokenCharIdx < 0)) {
+          this.onSpeakChirp?.(this.activeMsg.mood, curIdx);
+          this.lastSpokenCharIdx = curIdx;
+          this.chirpCooldown = 0.072;
+        }
+      }
     }
 
     // Auto-dismiss timer for non-persistent narrative/tactical tips

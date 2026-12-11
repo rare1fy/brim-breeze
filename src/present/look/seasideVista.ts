@@ -8,6 +8,7 @@
 //   Turquoise/Moonlit Ocean, Animated Raindrop Ripples & Live 3D Rain / Sakura Petals / Fireflies!
 
 import * as THREE from 'three';
+import { makeCanvas } from '../../platform/index';
 import {
   bakeAndMerge,
   type BakePart,
@@ -35,6 +36,26 @@ import {
   mergeSculptedGeos,
   placeSculptedGeo,
 } from '../models/acnhSculpt';
+import { createVistaLandmarkMesh } from '../models/vistaLandmarks3d';
+
+export type VistaThemeId = 'palm_cove' | 'sakura_lighthouse' | 'coral_windmill';
+
+export const VISTA_THEME_ORDER: readonly VistaThemeId[] = [
+  'palm_cove',
+  'sakura_lighthouse',
+  'coral_windmill',
+];
+
+export const VISTA_THEME_LABELS: Record<VistaThemeId, string> = {
+  palm_cove: '椰林帆影湾',
+  sakura_lighthouse: '灯塔樱花堤',
+  coral_windmill: '珊瑚风车礁',
+};
+
+export function defaultVistaForLevel(levelId: number): VistaThemeId {
+  const ch = Math.floor((Math.max(1, levelId) - 1) / 5);
+  return VISTA_THEME_ORDER[ch % VISTA_THEME_ORDER.length] ?? 'palm_cove';
+}
 
 interface IslandClusterRig {
   root: THREE.Group;
@@ -283,6 +304,23 @@ export class MiamiSeasideVista {
   private readonly islandRight: THREE.Group;
   private readonly palmCrownLeft: THREE.Group;
   private readonly palmCrownRight: THREE.Group;
+  private readonly palmCoveGroup = new THREE.Group();
+
+  // Vista Theme 2: Sakura Lighthouse Pier (灯塔樱花堤 — Hunyuan3D Coral-Cream Lighthouse + Pink Sakura + Wooden Pier!)
+  private readonly sakuraGroup = new THREE.Group();
+  private readonly sakuraLeft: THREE.Group;
+  private readonly sakuraRight: THREE.Group;
+  private readonly lighthouseBeacon: THREE.Sprite;
+  private readonly sakuraRowboat: THREE.Group;
+  private readonly harborBuoy: THREE.Group;
+
+  // Vista Theme 3: Coral Windmill Cove (珊瑚风车礁 — Hunyuan3D Turquoise Windmill + Terracotta Sea-Arch + Hot-Air Balloon!)
+  private readonly windmillGroup = new THREE.Group();
+  private readonly windmillLeft: THREE.Group;
+  private readonly windmillRight: THREE.Group;
+  private readonly hotAirBalloon: THREE.Group;
+
+  private vistaTheme: VistaThemeId = 'palm_cove';
   private readonly farIsletMat: THREE.MeshBasicMaterial;
   private readonly awningGroup = new THREE.Group();
   private readonly fairyGroup = new THREE.Group();
@@ -688,7 +726,366 @@ export class MiamiSeasideVista {
     this.islandRight.position.set(2.38, 0.16, -8.5);
     this.islandRight.scale.setScalar(0.86);
 
-    this.scene.add(this.islandLeft, this.islandRight);
+    this.palmCoveGroup.add(this.islandLeft, this.islandRight);
+    this.scene.add(this.palmCoveGroup);
+
+    // ── Vista Theme 2: Sakura Lighthouse Pier (灯塔樱花堤 — Hunyuan3D Lighthouse + Pink Sakura Bluff + Pier!) ──
+    const sakuraCanvas = makeCanvas(256, 256);
+    const sCtx = sakuraCanvas.getContext('2d')!;
+    sCtx.fillStyle = '#ffbdd4';
+    sCtx.fillRect(0, 0, 256, 256);
+    const petalCols = ['#ffeef5', '#ffd2e4', '#ffaac8', '#ff92b8', '#fff5f8'];
+    let sr = 31337;
+    const nextS = () => ((sr = (Math.imul(sr, 1664525) + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 240; i++) {
+      const px = nextS() * 256;
+      const py = nextS() * 256;
+      const rx = 9 + nextS() * 14;
+      const ry = 6 + nextS() * 10;
+      sCtx.fillStyle = petalCols[i % petalCols.length];
+      for (let ox = -256; ox <= 256; ox += 256) {
+        for (let oy = -256; oy <= 256; oy += 256) {
+          if (px + ox < -24 || px + ox > 280 || py + oy < -24 || py + oy > 280) continue;
+          sCtx.beginPath();
+          sCtx.ellipse(px + ox, py + oy, rx, ry, nextS() * Math.PI, 0, Math.PI * 2);
+          sCtx.fill();
+        }
+      }
+    }
+    const sakuraLeafMap = new THREE.CanvasTexture(sakuraCanvas);
+    sakuraLeafMap.wrapS = THREE.RepeatWrapping;
+    sakuraLeafMap.wrapT = THREE.RepeatWrapping;
+    sakuraLeafMap.colorSpace = THREE.SRGBColorSpace;
+
+    const sakuraCanopyMat = makeAcnhMat(
+      {
+        map: sakuraLeafMap,
+        normalMap: leafTex.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        color: 0xffffff,
+        emissive: new THREE.Color(0xffb6d0),
+        emissiveIntensity: 0.24,
+        roughness: 0.58,
+        vertexColors: true,
+      },
+      0.12,
+      0.06,
+    );
+
+    /** Replaces green foliage vertex colors with luminous sunlit pastel-pink cherry-blossom vertical AO! */
+    const tintSakuraCrownGeo = (geo: THREE.BufferGeometry): THREE.BufferGeometry => {
+      const pos = geo.attributes.position;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      const span = Math.max(0.01, maxY - minY);
+      const colTop = new THREE.Color(0xfff4f8);
+      const colBot = new THREE.Color(0xf698ba);
+      const tmp = new THREE.Color();
+      const cols = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const t = THREE.MathUtils.clamp((pos.getY(i) - minY) / span, 0, 1);
+        tmp.copy(colBot).lerp(colTop, Math.pow(t, 0.75));
+        cols[i * 3] = tmp.r;
+        cols[i * 3 + 1] = tmp.g;
+        cols[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      return geo;
+    };
+
+    const buildSakuraHeadland = (dir: 1 | -1, withLighthouse: boolean): THREE.Group => {
+      const grp = new THREE.Group();
+      const mainT = buildSculptedAcnhTerracePair(1.78, 1.36, 0.36, 10, dir > 0 ? 17 : 29);
+      const upperT = buildSculptedAcnhTerracePair(1.16, 0.88, 0.42, 8, dir > 0 ? 23 : 31);
+      const cM = placeSculptedGeo(mainT.cliffGeo, [-dir * 0.55, -1.72, -0.35]);
+      const cU = placeSculptedGeo(upperT.cliffGeo, [-dir * 1.18, -1.52, -0.96]);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([cM, cU]), sharedIslandMats.cliffMat));
+      mainT.cliffGeo.dispose(); upperT.cliffGeo.dispose(); cM.dispose(); cU.dispose();
+
+      const tM = placeSculptedGeo(mainT.turfGeo, [-dir * 0.55, -1.72, -0.35]);
+      const tU = placeSculptedGeo(upperT.turfGeo, [-dir * 1.18, -1.52, -0.96]);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([tM, tU]), sharedIslandMats.turfMat));
+      mainT.turfGeo.dispose(); upperT.turfGeo.dispose(); tM.dispose(); tU.dispose();
+
+      const solid: BakePart[] = [];
+      const apron = new THREE.SphereGeometry(2.22, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      apron.scale(1.08, 0.085, 0.78);
+      solid.push({ geo: apron, color: 0xf6daa0, ao: [0, 0.16, 0.88, 1.0], pos: [-dir * 0.55, -1.76, -0.30] });
+      apron.dispose();
+
+      // Blooming pink sakura trees framing the harbor headland
+      const trunks: THREE.BufferGeometry[] = [];
+      const crowns: THREE.BufferGeometry[] = [];
+      const treeSpots: Array<[number, number, number, number]> = withLighthouse
+        ? [[-dir * 1.08, -1.16, -0.82, 1.18]]
+        : [
+            [-dir * 0.12, -1.36, -0.18, 1.34],
+            [-dir * 0.92, -1.16, -0.78, 1.24],
+          ];
+      for (let ti = 0; ti < treeSpots.length; ti++) {
+        const [tx, ty, tz, sc] = treeSpots[ti];
+        const rawTr = buildSculptedHardwoodTrunkGeo(0.92 * sc * 0.82, 0.20, 0.11, ti + (dir > 0 ? 4 : 9));
+        trunks.push(placeSculptedGeo(rawTr, [tx, ty, tz]));
+        rawTr.dispose();
+        const rawCr = tintSakuraCrownGeo(buildSculptedAcnhTreeCrownGeo(1.26 * sc * 0.88, ti * 7 + (dir > 0 ? 5 : 11)));
+        crowns.push(placeSculptedGeo(rawCr, [tx, ty + 0.58 * sc, tz]));
+        rawCr.dispose();
+      }
+      if (trunks.length > 0) {
+        grp.add(new THREE.Mesh(mergeSculptedGeos(trunks), sharedIslandMats.palmBarkMat));
+        for (const g of trunks) g.dispose();
+      }
+      if (crowns.length > 0) {
+        grp.add(new THREE.Mesh(mergeSculptedGeos(crowns), sakuraCanopyMat));
+        for (const g of crowns) g.dispose();
+      }
+
+      // Left headland gets a cozy honey-wood seaside boardwalk pier jutting over the shallows!
+      if (!withLighthouse) {
+        const plankG = new THREE.BoxGeometry(0.24, 0.055, 0.64);
+        const postG = new THREE.CylinderGeometry(0.048, 0.056, 0.52, 8);
+        for (let k = 0; k < 6; k++) {
+          const px = 0.28 + k * 0.27;
+          solid.push({ geo: plankG, color: k % 2 === 0 ? 0xdca066 : 0xd09258, pos: [px, -1.48, 0.28] });
+          if (k === 1 || k === 5) {
+            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.62, 0.56] });
+            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.62, 0.00] });
+          }
+        }
+        plankG.dispose();
+        postG.dispose();
+      }
+
+      // Sculpted coastal boulders & coral/pink wildflowers
+      const vGeos: THREE.BufferGeometry[] = [];
+      for (const [rx, ry, rz, sd, pos] of [
+        [0.26, 0.15, 0.20, 5, [dir * 0.68, -1.52, 0.18]],
+        [0.18, 0.11, 0.14, 11, [dir * 0.90, -1.56, 0.26]],
+      ] as Array<[number, number, number, number, [number, number, number]]>) {
+        const b = buildSculptedCoastalBoulderGeo(rx, ry, rz, sd);
+        vGeos.push(placeSculptedGeo(b, pos));
+        b.dispose();
+      }
+      for (const [fx, fy, fz, col] of [
+        [-dir * 0.30, -1.12, 0.14, 0xff8ab0],
+        [-dir * 0.66, -1.06, 0.18, 0xfff7e6],
+        [dir * 0.18, -1.18, 0.16, 0xffe068],
+      ] as Array<[number, number, number, number]>) {
+        const fl = buildAcnhWildflowerGeo(col, 0xffa638);
+        vGeos.push(placeSculptedGeo(fl, [fx, fy, fz]));
+        fl.dispose();
+      }
+
+      const baked = bakeAndMerge(solid);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([baked, ...vGeos]), sharedIslandMats.matteMat));
+      baked.dispose();
+      for (const g of vGeos) g.dispose();
+
+      // Right headland hosts our Hunyuan3D Coral-Cream Striped Lighthouse standing proudly overlooking the bay!
+      if (withLighthouse) {
+        const lh = createVistaLandmarkMesh('lighthouse');
+        lh.scale.setScalar(2.42);
+        lh.position.set(dir * 0.14, -1.44, -0.14);
+        lh.rotation.y = -0.35;
+        grp.add(lh);
+      }
+      return grp;
+    };
+
+    this.sakuraLeft = buildSakuraHeadland(1, false);
+    this.sakuraLeft.position.set(-2.38, 0.16, -8.5);
+    this.sakuraLeft.scale.setScalar(0.86);
+
+    this.sakuraRight = buildSakuraHeadland(-1, true);
+    this.sakuraRight.position.set(2.38, 0.16, -8.5);
+    this.sakuraRight.scale.setScalar(0.86);
+
+    // Warm glowing lantern beacon sprite perched inside the Hunyuan3D Lighthouse cupola!
+    this.lighthouseBeacon = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: 0xffe890,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    this.lighthouseBeacon.position.set(-0.14, 0.72, 0.16);
+    this.lighthouseBeacon.scale.setScalar(1.05);
+    this.sakuraRight.add(this.lighthouseBeacon);
+
+    // Cute striped mint-coral harbor buoy bobbing off the pier!
+    this.harborBuoy = new THREE.Group();
+    const buoyBase = new THREE.CylinderGeometry(0.11, 0.13, 0.16, 12);
+    const buoyTop = new THREE.ConeGeometry(0.085, 0.16, 10);
+    const buoyLamp = new THREE.SphereGeometry(0.036, 8, 8);
+    this.harborBuoy.add(
+      new THREE.Mesh(
+        bakeAndMerge([
+          { geo: buoyBase, color: 0xf46c5e, pos: [0, 0.04, 0] },
+          { geo: buoyTop, color: 0xfff8ea, pos: [0, 0.18, 0] },
+          { geo: buoyLamp, color: 0xffe26a, pos: [0, 0.28, 0] },
+        ]),
+        sharedIslandMats.matteMat,
+      ),
+    );
+    buoyBase.dispose(); buoyTop.dispose(); buoyLamp.dispose();
+    this.harborBuoy.position.set(-0.72, -0.58, -8.7);
+
+    // Adorable wooden coastal rowboat gently bobbing in the sakura bay
+    this.sakuraRowboat = new THREE.Group();
+    const hull = new THREE.SphereGeometry(0.32, 16, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+    hull.scale(1.35, 0.52, 0.68);
+    const seat = new THREE.BoxGeometry(0.10, 0.025, 0.34);
+    const rimB = new THREE.TorusGeometry(0.30, 0.024, 7, 18);
+    rimB.rotateX(Math.PI * 0.5);
+    rimB.scale(1.35, 1.0, 0.68);
+    this.sakuraRowboat.add(
+      new THREE.Mesh(
+        bakeAndMerge([
+          { geo: hull, color: 0x62cfc2, pos: [0, 0.02, 0] },
+          { geo: rimB, color: 0xfff6e4, pos: [0, 0.02, 0] },
+          { geo: seat, color: 0xdca064, pos: [0, -0.02, 0] },
+        ]),
+        sharedIslandMats.matteMat,
+      ),
+    );
+    hull.dispose(); seat.dispose(); rimB.dispose();
+    this.sakuraRowboat.position.set(0.45, -0.44, -9.0);
+
+    this.sakuraGroup.add(this.sakuraLeft, this.sakuraRight, this.harborBuoy, this.sakuraRowboat);
+    this.sakuraGroup.visible = false;
+    this.scene.add(this.sakuraGroup);
+
+    // ── Vista Theme 3: Coral Windmill Cove (珊瑚风车礁 — Hunyuan3D Windmill + Terracotta Sea-Arch + Hot-Air Balloon!) ──
+    const buildWindmillHeadland = (dir: 1 | -1, withWindmill: boolean): THREE.Group => {
+      const grp = new THREE.Group();
+      const mainT = buildSculptedAcnhTerracePair(1.78, 1.36, 0.36, 10, dir > 0 ? 41 : 53);
+      const upperT = buildSculptedAcnhTerracePair(1.16, 0.88, 0.42, 8, dir > 0 ? 47 : 59);
+      const cM = placeSculptedGeo(mainT.cliffGeo, [-dir * 0.55, -1.72, -0.35]);
+      const cU = placeSculptedGeo(upperT.cliffGeo, [-dir * 1.18, -1.52, -0.96]);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([cM, cU]), sharedIslandMats.cliffMat));
+      mainT.cliffGeo.dispose(); upperT.cliffGeo.dispose(); cM.dispose(); cU.dispose();
+
+      const tM = placeSculptedGeo(mainT.turfGeo, [-dir * 0.55, -1.72, -0.35]);
+      const tU = placeSculptedGeo(upperT.turfGeo, [-dir * 1.18, -1.52, -0.96]);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([tM, tU]), sharedIslandMats.turfMat));
+      mainT.turfGeo.dispose(); upperT.turfGeo.dispose(); tM.dispose(); tU.dispose();
+
+      const solid: BakePart[] = [];
+      const vGeos: THREE.BufferGeometry[] = [];
+      const apron = new THREE.SphereGeometry(2.22, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      apron.scale(1.08, 0.085, 0.78);
+      solid.push({ geo: apron, color: 0xf7dca2, ao: [0, 0.16, 0.88, 1.0], pos: [-dir * 0.55, -1.76, -0.30] });
+      apron.dispose();
+
+      if (withWindmill) {
+        // Hunyuan3D Turquoise-Dome Windmill Cottage crowning the left meadow!
+        const wm = createVistaLandmarkMesh('windmill');
+        wm.scale.setScalar(2.38);
+        wm.position.set(dir * 0.08, -1.42, -0.18);
+        wm.rotation.y = 0.28;
+        grp.add(wm);
+
+        // Warm honey-wood seaside picket fence along the bluff edge
+        const post = new THREE.CylinderGeometry(0.032, 0.036, 0.30, 7);
+        const rail = new THREE.BoxGeometry(0.86, 0.036, 0.036);
+        for (let f = 0; f < 4; f++) {
+          solid.push({ geo: post, color: 0xe6b47a, pos: [0.32 + f * 0.24, -1.32, 0.28] });
+        }
+        solid.push({ geo: rail, color: 0xf0c690, pos: [0.68, -1.25, 0.28] });
+        solid.push({ geo: rail, color: 0xe2ae72, pos: [0.68, -1.36, 0.28] });
+        post.dispose();
+        rail.dispose();
+      } else {
+        // Sculpted Warm Terracotta Coastal Sea-Arch jutting dramatically over the turquoise shallows (clear above turntable!)
+        const archPts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 16; i++) {
+          const a = (i / 16) * Math.PI;
+          archPts.push(new THREE.Vector3(Math.cos(a) * 0.94 - 0.34, Math.sin(a) * 1.24 - 1.34, 0.04));
+        }
+        const archGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 22, 0.25, 10, false);
+        solid.push({ geo: archGeo, color: 0xe69666, ao: [-1.34, -0.05, 0.78, 1.0] });
+        archGeo.dispose();
+
+        // Lush bushes & vibrant coral/yellow hibiscus blooms perched atop the raised terracotta sea-arch!
+        const bushes: THREE.BufferGeometry[] = [];
+        for (const [bx, by, bz, br, sd] of [
+          [-0.36, -0.04, 0.05, 0.32, 8],
+          [0.06, -0.22, 0.08, 0.26, 14],
+          [-0.82, -0.28, 0.02, 0.28, 19],
+          [-0.95, -1.04, -0.10, 0.36, 21],
+        ] as Array<[number, number, number, number, number]>) {
+          const b = buildSculptedTropicalBushGeo(br, sd);
+          bushes.push(placeSculptedGeo(b, [bx, by, bz]));
+          b.dispose();
+        }
+        grp.add(new THREE.Mesh(mergeSculptedGeos(bushes), sharedIslandMats.canopyMat));
+        for (const g of bushes) g.dispose();
+        // Bright island blossoms crowning the sea-arch
+        for (const [fx, fy, fz, col] of [
+          [-0.22, 0.16, 0.22, 0xff7a96],
+          [-0.50, 0.12, 0.20, 0xffe45a],
+          [0.08, -0.04, 0.22, 0xfff8eb],
+        ] as Array<[number, number, number, number]>) {
+          const fl = buildAcnhWildflowerGeo(col, 0xff9a34);
+          vGeos.push(placeSculptedGeo(fl, [fx, fy, fz], undefined, [1.15, 1.15, 1.15]));
+          fl.dispose();
+        }
+      }
+
+      for (const [fx, fy, fz, col] of [
+        [-dir * 0.32, -1.12, 0.20, 0xff7892],
+        [-dir * 0.74, -1.04, 0.18, 0xffe258],
+        [dir * 0.22, -1.16, 0.16, 0x6ce2cc],
+      ] as Array<[number, number, number, number]>) {
+        const fl = buildAcnhWildflowerGeo(col, 0xff9a34);
+        vGeos.push(placeSculptedGeo(fl, [fx, fy, fz]));
+        fl.dispose();
+      }
+
+      const baked = bakeAndMerge(solid);
+      grp.add(new THREE.Mesh(mergeSculptedGeos([baked, ...vGeos]), sharedIslandMats.matteMat));
+      baked.dispose();
+      for (const g of vGeos) g.dispose();
+      return grp;
+    };
+
+    this.windmillLeft = buildWindmillHeadland(1, true);
+    this.windmillLeft.position.set(-2.38, 0.16, -8.5);
+    this.windmillLeft.scale.setScalar(0.86);
+
+    this.windmillRight = buildWindmillHeadland(-1, false);
+    this.windmillRight.position.set(2.38, 0.16, -8.5);
+    this.windmillRight.scale.setScalar(0.86);
+
+    // Cheerful pastel coral-yellow-mint striped Hot-Air Balloon drifting peacefully across the sky!
+    this.hotAirBalloon = new THREE.Group();
+    const balParts: BakePart[] = [];
+    const envSphere = new THREE.SphereGeometry(0.28, 16, 12);
+    envSphere.scale(1.0, 1.18, 1.0);
+    const bandA = new THREE.TorusGeometry(0.265, 0.036, 8, 18);
+    bandA.rotateX(Math.PI * 0.5);
+    const bandB = new THREE.TorusGeometry(0.22, 0.032, 8, 18);
+    bandB.rotateX(Math.PI * 0.5);
+    const basket = new THREE.CylinderGeometry(0.065, 0.055, 0.095, 10);
+    balParts.push({ geo: envSphere, color: 0xff8a7a, ao: [-0.32, 0.32, 0.88, 1.0], pos: [0, 0.24, 0] });
+    balParts.push({ geo: bandA, color: 0xffe478, pos: [0, 0.24, 0] });
+    balParts.push({ geo: bandB, color: 0x6ae0cc, pos: [0, 0.11, 0] });
+    balParts.push({ geo: basket, color: 0xc88e54, pos: [0, -0.18, 0] });
+    this.hotAirBalloon.add(new THREE.Mesh(bakeAndMerge(balParts), sharedIslandMats.matteMat));
+    envSphere.dispose(); bandA.dispose(); bandB.dispose(); basket.dispose();
+    this.hotAirBalloon.position.set(0.32, 0.62, -10.2);
+
+    this.windmillGroup.add(this.windmillLeft, this.windmillRight, this.hotAirBalloon);
+    this.windmillGroup.visible = false;
+    this.scene.add(this.windmillGroup);
 
     // 3.2. Soft Atmospheric Hazy Distant Tropical Atoll Silhouette on the far horizon (genuine 3-plane depth!)
     const farIsletGrp = new THREE.Group();
@@ -707,7 +1104,7 @@ export class MiamiSeasideVista {
     // 3.5. Living Seaside Charm: Pastel Wooden Sailboat, Tapered Arched Seagulls & Cozy Awning Fairy Lights!
     this.sailboat = this.buildPastelSailboat(mats.matteDessert);
     this.sailboat.position.set(-1.1, -0.34, -9.2);
-    this.scene.add(this.sailboat);
+    this.palmCoveGroup.add(this.sailboat);
 
     const gullMat = new THREE.MeshBasicMaterial({ color: 0xfffef8 });
     const gullWingGeo = buildSculptedLeafletGeo(0.145, 0.044, 0.032);
@@ -971,11 +1368,26 @@ export class MiamiSeasideVista {
     const edgeX = Math.max(2.30, halfW * 0.84);
     this.islandLeft.position.x = -edgeX + 0.30;
     this.islandRight.position.x = edgeX - 0.30;
+    this.sakuraLeft.position.x = -edgeX + 0.30;
+    this.sakuraRight.position.x = edgeX - 0.30;
+    this.windmillLeft.position.x = -edgeX + 0.30;
+    this.windmillRight.position.x = edgeX - 0.30;
 
     if (Math.abs(edgeX - this.builtAwningSpan) > 0.35) {
       this.builtAwningSpan = edgeX;
       this.rebuildAwning(halfW + 0.5);
     }
+  }
+
+  setTheme(id: VistaThemeId): void {
+    this.vistaTheme = id;
+    this.palmCoveGroup.visible = id === 'palm_cove';
+    this.sakuraGroup.visible = id === 'sakura_lighthouse';
+    this.windmillGroup.visible = id === 'coral_windmill';
+  }
+
+  getTheme(): VistaThemeId {
+    return this.vistaTheme;
   }
 
   update(dt: number): void {
@@ -999,6 +1411,27 @@ export class MiamiSeasideVista {
     this.sailboat.scale.y = 0.88;
     this.sailboat.scale.z = 0.88;
 
+    // Vista 2 animations: warm pulsing lighthouse beacon + bobbing harbor buoy & coastal rowboat!
+    if (this.vistaTheme === 'sakura_lighthouse') {
+      const beaconPulse = 0.55 + 0.45 * Math.sin(this.clock * 2.1);
+      const nightBoost = Math.max(this.curFirefly, this.curPetal * 0.65);
+      (this.lighthouseBeacon.material as THREE.SpriteMaterial).opacity =
+        (0.38 + nightBoost * 0.58) * beaconPulse;
+      this.lighthouseBeacon.scale.setScalar(0.82 + nightBoost * 0.48 + beaconPulse * 0.18);
+      this.harborBuoy.position.y = -0.58 + Math.sin(this.clock * 2.4) * 0.032;
+      this.harborBuoy.rotation.z = Math.sin(this.clock * 1.9) * 0.10;
+      this.sakuraRowboat.position.x = 0.45 + Math.sin(this.clock * 0.42) * 0.18;
+      this.sakuraRowboat.position.y = -0.44 + Math.sin(this.clock * 2.0 + 1.1) * 0.026;
+      this.sakuraRowboat.rotation.z = Math.cos(this.clock * 1.7) * 0.055;
+    }
+
+    // Vista 3 animation: pastel hot-air balloon drifting peacefully across the sky!
+    if (this.vistaTheme === 'coral_windmill') {
+      this.hotAirBalloon.position.x = 0.18 + Math.sin(this.clock * 0.14) * 1.10;
+      this.hotAirBalloon.position.y = 0.62 + Math.sin(this.clock * 0.85) * 0.09;
+      this.hotAirBalloon.rotation.z = Math.cos(this.clock * 0.72) * 0.05;
+    }
+
     // Graceful tiny white seagulls gliding across the sunlit sky (tuck away during night/heavy rain)
     const gullVis = this.curFirefly < 0.45 && this.curRain < 0.55;
     for (const g of this.gulls) {
@@ -1012,8 +1445,11 @@ export class MiamiSeasideVista {
       g.rightW.rotation.z = flap;
     }
 
-    // Cozy glowing palm-to-palm cafe string lights blossom warmly during Sunset & Starry Night!
-    const fairyGlow = Math.min(1, Math.max(this.curPetal * 0.78, this.curFirefly * 1.05));
+    // Cozy glowing palm-to-palm cafe string lights blossom warmly during Sunset & Starry Night (Palm Cove only!)
+    const fairyGlow =
+      this.vistaTheme === 'palm_cove'
+        ? Math.min(1, Math.max(this.curPetal * 0.78, this.curFirefly * 1.05))
+        : 0;
     this.fairyGroup.visible = fairyGlow > 0.03;
     if (this.fairyGroup.visible) {
       // Subtle gentle vertical breath matching the palm breeze sway so cord stays physically alive
@@ -1053,11 +1489,13 @@ export class MiamiSeasideVista {
       this.rainLines.visible = false;
     }
 
-    // Update sakura blossom petals (sunset) OR glowing warm butter-yellow fireflies (starry night)!
-    const ambStrength = Math.max(this.curPetal, this.curFirefly);
+    // Update sakura blossom petals (sunset OR Sakura Lighthouse Pier!) OR glowing warm butter-yellow fireflies (starry night)!
+    const sakuraBonus = this.vistaTheme === 'sakura_lighthouse' && this.curRain < 0.45 ? 0.58 : 0;
+    const effPetal = Math.max(this.curPetal, sakuraBonus);
+    const ambStrength = Math.max(effPetal, this.curFirefly);
     if (ambStrength > 0.02) {
       this.ambientPoints.visible = true;
-      const isFirefly = this.curFirefly >= this.curPetal;
+      const isFirefly = this.curFirefly >= effPetal;
       this.ambientMat.color.setHex(isFirefly ? 0xffe985 : 0xffb8d0);
       this.ambientMat.size = isFirefly ? 0.22 : 0.19;
       this.ambientMat.opacity = ambStrength * (isFirefly ? 0.88 : 0.82);

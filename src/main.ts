@@ -10,7 +10,17 @@ import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
 import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
 import { SalonBoardView } from './present/boardView';
+import {
+  defaultTableForLevel,
+  TABLE_THEME_ORDER,
+  type TableThemeId,
+} from './present/look/materials';
 import { MiamiPostPipeline } from './present/look/postfx';
+import {
+  defaultVistaForLevel,
+  VISTA_THEME_ORDER,
+  type VistaThemeId,
+} from './present/look/seasideVista';
 import {
   DAY_CYCLE_ORDER,
   defaultWeatherForLevel,
@@ -47,6 +57,8 @@ interface SaveData {
   hapticsOn: boolean;
   autoWeather: boolean;
   weather: WeatherId;
+  vistaTheme: VistaThemeId;
+  tableTheme: TableThemeId;
   trackIdx: number;
   tutorialDone: boolean;
   tuning: DifficultyTuning;
@@ -88,6 +100,8 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     hapticsOn: true,
     autoWeather: true,
     weather: 'sunny',
+    vistaTheme: 'palm_cove',
+    tableTheme: 'honey_wood',
     trackIdx: 0,
     tutorialDone: false,
     tuning: { ...DEFAULT_TUNING },
@@ -118,9 +132,9 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       muted: Boolean(p.muted),
       hapticsOn: p.hapticsOn !== false,
       autoWeather: p.autoWeather !== false,
-      weather: (['sunny', 'sakura_sunset', 'starry_breeze', 'rainy_mint'].includes(p.weather)
-        ? p.weather
-        : 'sunny') as WeatherId,
+      weather: (DAY_CYCLE_ORDER.includes(p.weather) ? p.weather : 'sunny') as WeatherId,
+      vistaTheme: (VISTA_THEME_ORDER.includes(p.vistaTheme) ? p.vistaTheme : 'palm_cove') as VistaThemeId,
+      tableTheme: (TABLE_THEME_ORDER.includes(p.tableTheme) ? p.tableTheme : 'honey_wood') as TableThemeId,
       trackIdx: typeof p.trackIdx === 'number' ? ((p.trackIdx % 3) + 3) % 3 : 0,
       tutorialDone: Boolean(p.tutorialDone),
       tuning: p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
@@ -303,6 +317,7 @@ function bootstrap(): void {
   let bookTab: 'skus' | 'mechanics' = 'skus';
   let bookSelectedSku: SkuId = 'rose_martini';
   let leaderboardTab: 'friends' | 'global' = 'friends';
+  let jukeboxTab: 'weather' | 'vista' | 'table' = 'weather';
 
   let clock = 0;
   let idleClock = 0;
@@ -416,6 +431,9 @@ function bootstrap(): void {
   hud.narrator.onPopSound = (mood) => {
     audio.playNarratorPop(mood);
   };
+  hud.narrator.onSpeakChirp = (mood, charIdx) => {
+    audio.playDialogueChirp(mood, charIdx);
+  };
 
   const syncSave = () => {
     save.levelIdx = curLevelIdx;
@@ -522,8 +540,12 @@ function bootstrap(): void {
 
     if (save.autoWeather) {
       applyWeatherMood(dailyMode ? 'sakura_sunset' : defaultWeatherForLevel(effective.id), false);
+      boardView.setVistaTheme(dailyMode ? 'sakura_lighthouse' : defaultVistaForLevel(effective.id));
+      boardView.setTableTheme(defaultTableForLevel(effective.id));
     } else {
       applyWeatherMood(save.weather, false);
+      boardView.setVistaTheme(save.vistaTheme);
+      boardView.setTableTheme(save.tableTheme);
     }
 
     screen = 'gameplay';
@@ -545,9 +567,11 @@ function bootstrap(): void {
     syncSave();
   };
 
-  // Initialize board snapshot & weather cleanly behind splash/lobby
+  // Initialize board snapshot, weather, vista & tabletop cleanly behind splash/lobby
   boardView.setLevelGuest(engine.getLevel().id, false);
   boardView.syncSnapshot(engine.getState(), false);
+  boardView.setVistaTheme(save.autoWeather ? defaultVistaForLevel(engine.getLevel().id) : save.vistaTheme);
+  boardView.setTableTheme(save.autoWeather ? defaultTableForLevel(engine.getLevel().id) : save.tableTheme);
   applyWeatherMood(save.autoWeather ? defaultWeatherForLevel(engine.getLevel().id) : save.weather, true);
   syncBackdropStage();
 
@@ -664,6 +688,8 @@ function bootstrap(): void {
           comboCount: res.comboLevel,
         });
       }
+      // Expressive Breeze TTS 2 Chinese elimination voiceover synced cleanly with the 3D pack pop!
+      audio.playPackVoice(res.comboLevel, showedPerfectClearBanner, packVfxDelay + 0.04);
 
       // Stagger a crisp non-blocking score pill per packed plate, launching right as its 3D gift box pops!
       const perPackPts = Math.round(pts / res.packedPlates.length);
@@ -952,6 +978,16 @@ function bootstrap(): void {
         return true;
       }
 
+      case 'jukebox_tab': {
+        const nextTab = hit.payload;
+        if (nextTab === 'weather' || nextTab === 'vista' || nextTab === 'table') {
+          jukeboxTab = nextTab;
+          audio.playPick();
+          hud.markDirty();
+        }
+        return true;
+      }
+
       case 'set_weather': {
         const wid = hit.payload as WeatherId;
         save.autoWeather = false;
@@ -959,6 +995,32 @@ function bootstrap(): void {
         applyWeatherMood(wid, false);
         audio.playPick();
         syncSave();
+        return true;
+      }
+
+      case 'set_vista': {
+        const vid = hit.payload as VistaThemeId;
+        if (VISTA_THEME_ORDER.includes(vid)) {
+          save.autoWeather = false;
+          save.vistaTheme = vid;
+          boardView.setVistaTheme(vid);
+          audio.playPick();
+          syncSave();
+          hud.markDirty();
+        }
+        return true;
+      }
+
+      case 'set_table': {
+        const tid = hit.payload as TableThemeId;
+        if (TABLE_THEME_ORDER.includes(tid)) {
+          save.autoWeather = false;
+          save.tableTheme = tid;
+          boardView.setTableTheme(tid);
+          audio.playPick();
+          syncSave();
+          hud.markDirty();
+        }
         return true;
       }
 
@@ -1758,6 +1820,9 @@ function bootstrap(): void {
       sfxVolume: audio.sfxVolume,
       hapticsOn: save.hapticsOn,
       weather: boardView.getWeather(),
+      vistaTheme: boardView.getVistaTheme(),
+      tableTheme: boardView.getTableTheme(),
+      jukeboxTab,
       autoWeather: save.autoWeather,
       trackIdx: audio.trackIdx,
       allLevels: LEVELS,
@@ -2038,6 +2103,25 @@ function bootstrap(): void {
       if (instant) boardView.setTimeCycleSpeed(0);
       applyWeatherMood(id, instant);
       return boardView.getWeather();
+    },
+    vista: (id: VistaThemeId) => {
+      save.autoWeather = false;
+      save.vistaTheme = id;
+      boardView.setVistaTheme(id);
+      hud.markDirty();
+      return boardView.getVistaTheme();
+    },
+    table: (id: TableThemeId) => {
+      save.autoWeather = false;
+      save.tableTheme = id;
+      boardView.setTableTheme(id);
+      hud.markDirty();
+      return boardView.getTableTheme();
+    },
+    jukeboxTab: (tab: 'weather' | 'vista' | 'table') => {
+      jukeboxTab = tab;
+      hud.markDirty();
+      return jukeboxTab;
     },
     dayPhase: (p: number) => {
       boardView.setTimeCycleSpeed(0);

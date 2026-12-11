@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import type { SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
 import { makeCanvas, type SafeArea } from '../../platform/index';
+import type { TableThemeId } from '../look/materials';
+import type { VistaThemeId } from '../look/seasideVista';
 import type { WeatherId } from '../look/weather';
 import {
   drawMetaScreen,
@@ -67,6 +69,9 @@ export interface HudRenderState {
   sfxVolume: number;
   hapticsOn: boolean;
   weather: WeatherId;
+  vistaTheme: VistaThemeId;
+  tableTheme: TableThemeId;
+  jukeboxTab: 'weather' | 'vista' | 'table';
   autoWeather: boolean;
   trackIdx: number;
   allLevels: readonly LevelDef[];
@@ -615,6 +620,9 @@ export class SalonHud {
       skuServedCounts: st.skuServedCounts,
       leaderboardTab: st.leaderboardTab,
       weather: st.weather,
+      vistaTheme: st.vistaTheme,
+      tableTheme: st.tableTheme,
+      jukeboxTab: st.jukeboxTab,
       autoWeather: st.autoWeather,
       bgmVolume: st.bgmVolume,
       sfxVolume: st.sfxVolume,
@@ -1341,15 +1349,15 @@ export class SalonHud {
           );
         }
 
-        // Generous 40x44px Umbrella Cocktail POPPING OUT over the upper-left curve!
+        // Generous 50x42px 6-Pack Tray Goal Icon POPPING OUT over the upper-left curve!
         ctx.save();
-        ctx.translate(-leftW * 0.5 + 11 * s, -3 * s);
-        ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+        ctx.translate(-leftW * 0.5 + 12 * s, -2 * s);
+        ctx.rotate(-0.07 + iconSway + gWave * 0.22);
         ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
         ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
         ctx.shadowBlur = 6;
         ctx.shadowOffsetY = 2;
-        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 52 * s, 42 * s);
         ctx.restore();
 
         ctx.save();
@@ -1478,15 +1486,15 @@ export class SalonHud {
 
         this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, smoothFrac, trailFrac);
 
-        // Overflowing 40x44px Cocktail Umbrella Glass seated playfully on the left curve!
+        // Overflowing 52x42px 6-Pack Tray Goal Icon seated playfully on the left curve!
         ctx.save();
-        ctx.translate(-singleW * 0.5 + 11 * s, -3 * s);
-        ctx.rotate(-0.11 + iconSway + gWave * 0.24);
+        ctx.translate(-singleW * 0.5 + 12 * s, -2 * s);
+        ctx.rotate(-0.07 + iconSway + gWave * 0.22);
         ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
         ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
         ctx.shadowBlur = 6;
         ctx.shadowOffsetY = 2;
-        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 52 * s, 42 * s);
         ctx.restore();
 
         ctx.save();

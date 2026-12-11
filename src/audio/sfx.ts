@@ -17,6 +17,12 @@ export class SalonAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private voiceBus: GainNode | null = null;
+  private activeVoiceSrc: AudioBufferSourceNode | null = null;
+  private activeVoiceGain: GainNode | null = null;
+  private lastVoiceTime = -10;
+  private lastVoicePriority = 0;
+  private singlePackVoiceCount = 0;
   private musicBus: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private bgmSrc: AudioBufferSourceNode | null = null;
@@ -74,6 +80,11 @@ export class SalonAudio {
       this.sfxBus.gain.cancelScheduledValues(t);
       this.sfxBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.95 * this._sfxVolume, t, 0.05);
     }
+    if (this.ctx && this.voiceBus) {
+      const t = this.ctx.currentTime;
+      this.voiceBus.gain.cancelScheduledValues(t);
+      this.voiceBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.92 * this._sfxVolume, t, 0.05);
+    }
   }
 
   setTrack(idx: number): void {
@@ -107,6 +118,11 @@ export class SalonAudio {
       this.sfxBus.gain.cancelScheduledValues(t);
       this.sfxBus.gain.setTargetAtTime(val ? 0.0 : 0.95 * this._sfxVolume, t, 0.08);
     }
+    if (this.ctx && this.voiceBus) {
+      const t = this.ctx.currentTime;
+      this.voiceBus.gain.cancelScheduledValues(t);
+      this.voiceBus.gain.setTargetAtTime(val ? 0.0 : 0.92 * this._sfxVolume, t, 0.08);
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -134,6 +150,10 @@ export class SalonAudio {
           this.sfxBus = this.ctx.createGain();
           this.sfxBus.gain.value = this._muted ? 0.0 : 0.95 * this._sfxVolume;
           this.sfxBus.connect(this.masterGain);
+
+          this.voiceBus = this.ctx.createGain();
+          this.voiceBus.gain.value = this._muted ? 0.0 : 0.92 * this._sfxVolume;
+          this.voiceBus.connect(this.masterGain);
 
           // Warm vinyl shelf filter on turntable BGM so ASMR foley transients cut cleanly on top
           const lp = this.ctx.createBiquadFilter();
@@ -319,6 +339,89 @@ export class SalonAudio {
     if (!this.playSample('asmr_win', 0.98, 1.0, 0.08, 0.01)) {
       this.fallbackTone(880, 0.35, 0.10, 0.08);
     }
+    this.playWinVoice();
+  }
+
+  // ── Breeze TTS 2 Expressive Chinese Voiceovers (Non-Overlapping Priority Voice Channel!) ──
+
+  private playVoiceClip(key: string, priority: number, gain = 0.95, delay = 0): boolean {
+    if (this._muted || this._sfxVolume <= 0.01) return false;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.voiceBus) return false;
+    const buf = this.buffers.get(key);
+    if (!buf) return false;
+
+    const now = ctx.currentTime;
+    if (now - this.lastVoiceTime < 0.32 && priority < this.lastVoicePriority) {
+      return false;
+    }
+
+    // Smoothly fade out any currently speaking clip so voices NEVER talk over each other!
+    if (this.activeVoiceSrc && this.activeVoiceGain) {
+      try {
+        this.activeVoiceGain.gain.cancelScheduledValues(now);
+        this.activeVoiceGain.gain.setTargetAtTime(0.0001, now, 0.018);
+        this.activeVoiceSrc.stop(now + 0.06);
+      } catch {
+        /* ignore */
+      }
+      this.activeVoiceSrc = null;
+      this.activeVoiceGain = null;
+    }
+
+    const t0 = now + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    // Tiny natural playback micro-variation (+/- 1.5%) keeps repeated lines organic
+    src.playbackRate.value = 0.985 + Math.random() * 0.03;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.015);
+
+    src.connect(g);
+    g.connect(this.voiceBus);
+    src.start(t0);
+    src.onended = () => {
+      if (this.activeVoiceSrc === src) {
+        this.activeVoiceSrc = null;
+        this.activeVoiceGain = null;
+      }
+    };
+    this.activeVoiceSrc = src;
+    this.activeVoiceGain = g;
+    this.lastVoiceTime = now;
+    this.lastVoicePriority = priority;
+    return true;
+  }
+
+  /** Plays expressive Breeze TTS 2 Chinese elimination voiceover scaled to combo level & perfect clear! */
+  playPackVoice(comboLevel: number, isPerfectClear = false, delay = 0.06): void {
+    if (isPerfectClear) {
+      this.playVoiceClip('vo_clear', 4, 1.0, delay);
+      return;
+    }
+    if (comboLevel >= 5) {
+      this.playVoiceClip('vo_combo_5', 4, 1.0, delay);
+    } else if (comboLevel === 4) {
+      this.playVoiceClip('vo_combo_4', 3, 0.98, delay);
+    } else if (comboLevel === 3) {
+      this.playVoiceClip('vo_combo_3', 3, 0.96, delay);
+    } else if (comboLevel === 2) {
+      this.playVoiceClip('vo_combo_2', 2, 0.94, delay);
+    } else {
+      // Single-pack tasteful cadence: speaks on pack #1, #3, #5... so it feels bright & joyful, never spammy
+      this.singlePackVoiceCount++;
+      if (this.singlePackVoiceCount === 1 || this.singlePackVoiceCount % 2 === 1) {
+        const key = this.singlePackVoiceCount % 4 === 1 ? 'vo_pack_1' : 'vo_pack_2';
+        this.playVoiceClip(key, 1, 0.88, delay);
+      }
+    }
+  }
+
+  /** Plays celebratory Breeze TTS 2 Chinese victory voiceover! */
+  playWinVoice(): void {
+    this.playVoiceClip('vo_win', 5, 1.0, 0.22);
   }
 
   // ── Bespoke Nintendo-ACNH Acoustic-Modeled Intro, Difficulty & Narrator Audio Suite ──
@@ -556,28 +659,55 @@ export class SalonAudio {
     this.playSample('asmr_combo', 0.52, 1.06, 0.24, 0.02);
   }
 
-  /** Cute non-interrupting ACNH bubble-pop + Animalese voice chirps for 店长阿柴! */
+  /** Cute non-interrupting ACNH bubble-pop cue when 店长阿柴 opens a speech bubble! */
   playNarratorPop(mood: 'guide' | 'cheer' | 'wink' | 'alert' = 'guide'): void {
-    this.playStampThud(240, 0.10, 0);
+    this.playStampThud(240, 0.09, 0);
     if (mood === 'cheer') {
-      this.playAnimaleseChirp(520, 740, 0.068, 0.15, 0.02);
-      this.playAnimaleseChirp(620, 880, 0.072, 0.16, 0.10);
-      this.playAnimaleseChirp(740, 1020, 0.088, 0.15, 0.18);
-      this.playSoftBell(1318.5, 0.26, 0.09, 0.18);
+      this.playSoftBell(1318.5, 0.22, 0.075, 0.04);
     } else if (mood === 'alert') {
-      this.playAnimaleseChirp(440, 680, 0.058, 0.16, 0.01);
-      this.playAnimaleseChirp(560, 480, 0.055, 0.14, 0.08);
-      this.playAnimaleseChirp(520, 760, 0.078, 0.15, 0.15);
-      this.playMarimbaNote(880, 0.18, 0.11, 0.02, 0.26);
-    } else if (mood === 'wink') {
-      this.playAnimaleseChirp(460, 620, 0.064, 0.14, 0.02);
-      this.playAnimaleseChirp(580, 780, 0.080, 0.15, 0.10);
-    } else {
-      // guide: warm friendly ascending shiba greeting
-      this.playAnimaleseChirp(420, 560, 0.065, 0.14, 0.02);
-      this.playAnimaleseChirp(500, 660, 0.068, 0.14, 0.10);
-      this.playAnimaleseChirp(560, 720, 0.076, 0.13, 0.18);
+      this.playMarimbaNote(880, 0.16, 0.095, 0.02, 0.24);
     }
+  }
+
+  /** Expressive non-verbal Animalese vowel speech chirp synced to typewriter text reveal (ZERO spoken words!). */
+  playDialogueChirp(mood: 'guide' | 'cheer' | 'wink' | 'alert', charIndex: number): void {
+    if (this._muted || this._sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+
+    // Deterministic gentle syllable contour hash so each phrase has musical conversational prosody!
+    const h = Math.abs(Math.sin(charIndex * 12.9898 + 4.1414) * 43758.5453) % 1;
+    const h2 = Math.abs(Math.sin(charIndex * 78.233 + 1.37) * 19341.23) % 1;
+
+    let baseF = 445;
+    let glide = 1.24;
+    let dur = 0.056;
+    let vol = 0.115;
+
+    if (mood === 'cheer') {
+      baseF = 530 + h * 155;
+      glide = 1.22 + h2 * 0.18;
+      dur = 0.054 + h2 * 0.014;
+      vol = 0.125;
+    } else if (mood === 'alert') {
+      baseF = 475 + h * 130;
+      glide = charIndex % 2 === 0 ? 1.28 : 0.88;
+      dur = 0.046 + h2 * 0.012;
+      vol = 0.125;
+    } else if (mood === 'wink') {
+      baseF = 460 + h * 125;
+      glide = 1.15 + (h2 - 0.3) * 0.26;
+      dur = 0.056 + h2 * 0.016;
+      vol = 0.115;
+    } else {
+      // guide: warm gentle friendly Shiba cadence
+      baseF = 410 + h * 115;
+      glide = 1.14 + h2 * 0.16;
+      dur = 0.054 + h2 * 0.014;
+      vol = 0.11;
+    }
+
+    this.playAnimaleseChirp(baseF, baseF * glide, dur, vol, 0);
   }
 
   /** Soft gentle paper-dismiss sound when skipping/closing narrator bubble. */
