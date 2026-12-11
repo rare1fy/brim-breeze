@@ -79,6 +79,7 @@ export interface HudRenderState {
   dailyCheckedDays: number[];
   dailyPlayedToday: boolean;
   supplyClaimedToday: boolean;
+  starChestTier: number;
   levelPage: number;
   bookTab: 'skus' | 'mechanics';
   bookSelectedSku: SkuId;
@@ -183,6 +184,11 @@ export class SalonHud {
 
   isReady(): boolean {
     return this.kit.isReady();
+  }
+
+  /** Returns smooth 0..1 FTUE tutorial spotlight envelope for gentle background optical soft-focus. */
+  getFtueAlpha(): number {
+    return this.ftueArcAlpha;
   }
 
   toUiX(cssX: number): number {
@@ -545,6 +551,11 @@ export class SalonHud {
       if (this.intro.isActive()) {
         this.intro.draw(ctx, W, H, this.kit, this.skuIcons);
       }
+      // 3.8 ABSOLUTE HIGHEST Z-LAYER: Non-Interrupting Animal Narrator (店长阿柴 + 说话气泡 strictly above all HUD/VFX/guides!)
+      if (this.narrator.isActive()) {
+        const padX = Math.max(10, Math.min(14, W * 0.028));
+        this.narrator.draw(ctx, W, H, this.goalHudBottomY + 6, padX, this.kit, gameplayHits);
+      }
     }
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
@@ -597,6 +608,7 @@ export class SalonHud {
       dailyCheckedDays: st.dailyCheckedDays,
       dailyPlayedToday: st.dailyPlayedToday,
       supplyClaimedToday: st.supplyClaimedToday,
+      starChestTier: st.starChestTier,
       levelPage: st.levelPage,
       bookTab: st.bookTab,
       bookSelectedSku: st.bookSelectedSku,
@@ -647,21 +659,25 @@ export class SalonHud {
     const rowY = Math.max(8, this.uiSafe.top + 6);
     const maxBarW = Math.min(W - padX * 2, 412);
     const barLeft = (W - maxBarW) * 0.5;
-    const lvText = st.level.id === 999 ? '每日特调' : `第${st.level.id}关`;
+    const lvText = st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
 
     this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {
       this.drawTopHudLivelyB(ctx, barLeft, maxBarW, rowY, lvText, totalGoalDone, totalGoalNeed, hasCoolers, useModeB, st, hits);
+
+      // Finite-move puzzle badge (`剩 N 步`, aligned cleanly beneath `[⏸][第N关]`, hidden on unlimited levels!)
+      const moveLimit = this.computeMoveLimit(st.level, st.snap);
+      if (moveLimit) {
+        const sc = Math.max(0.84, Math.min(1.06, maxBarW / 386));
+        const pillY = rowY + Math.round(44 * sc);
+        this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock);
+        this.goalHudBottomY = Math.max(this.goalHudBottomY, pillY + Math.round(34 * sc));
+      }
     }
 
     // FTUE On-Board Glow & Drag Arc cleanly faded (NEVER hard-blinks!)
     if (!hideInteractiveChrome && st.tutorial?.active && this.ftueArcAlpha > 0.01) {
       this.drawFtueBoardGuide(ctx, st, this.ftueArcAlpha);
-    }
-
-    // Non-Interrupting Animal Narrator (店长阿柴 · 头像 + 气泡) cleanly positioned below compact Top HUD!
-    if (!hideInteractiveChrome && this.narrator.isActive()) {
-      this.narrator.draw(ctx, W, H, this.goalHudBottomY + 6, padX, this.kit, hits);
     }
 
     // ── 4. Active Tool Board Targeting Ring (U06, smoothly faded!) ──
@@ -803,7 +819,8 @@ export class SalonHud {
       this.motion.withButtonTransform(ctx, t.id, btnCx, btnCy, () => {
         ctx.save();
         const baseAlpha = !t.enabled && !t.active ? 0.70 : 1.0;
-        ctx.globalAlpha = baseAlpha * (1 - dockSoften * 0.52);
+        const dockDim = Math.max(dockSoften * 0.52, this.ftueArcAlpha * 0.34);
+        ctx.globalAlpha = baseAlpha * (1 - dockDim);
         ctx.shadowColor = 'rgba(66, 42, 20, 0.24)';
         ctx.shadowBlur = 9;
         ctx.shadowOffsetY = 3;
@@ -877,6 +894,114 @@ export class SalonHud {
 
       hits.push({ id: t.id, x: slotX, y: dockY - 8, w: btnW, h: btnH + 12 });
     }
+  }
+
+  /** Computes exact remaining move/tray count ONLY for levels with a finite move limit (`strictScript`). */
+  private computeMoveLimit(level: LevelDef, snap: Readonly<GameSnapshot>): { total: number; remaining: number } | null {
+    if (!level.strictScript || !level.scriptedDeals) return null;
+    let total = 0;
+    for (const deal of level.scriptedDeals) {
+      for (const t of deal) {
+        if (t && t.length > 0) total++;
+      }
+    }
+    if (total <= 0) return null;
+    let remaining = 0;
+    for (const h of snap.hand) {
+      if (!h.used && h.items.length > 0) remaining++;
+    }
+    for (let d = snap.dealIndex; d < level.scriptedDeals.length; d++) {
+      for (const t of level.scriptedDeals[d]) {
+        if (t && t.length > 0) remaining++;
+      }
+    }
+    return { total, remaining };
+  }
+
+  /** Renders our approved sculpted ACNH step-limit pill (`剩 N 步`), smoothly shifting to pulsing coral when <= 2! */
+  private drawMoveLimitPill(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    s: number,
+    remaining: number,
+    clock: number,
+  ): void {
+    const urgent = remaining <= 2;
+    const w = 96 * s;
+    const h = 30 * s;
+    const r = h * 0.5;
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const pulse = urgent ? 1 + Math.sin(clock * 6.5) * 0.036 : 1;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+
+    // Optional soft coral breathing halo when <= 2 steps left
+    if (urgent) {
+      const hAlpha = 0.42 + 0.30 * Math.sin(clock * 6.5);
+      ctx.save();
+      roundRectPath(ctx, -w * 0.5 - 3.5 * s, -h * 0.5 - 3.5 * s, w + 7 * s, h + 7 * s, r + 3.5 * s);
+      ctx.strokeStyle = `rgba(242, 102, 86, ${hAlpha})`;
+      ctx.lineWidth = 2.2 * s;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Drop shadow + matte cream/coral body
+    ctx.shadowColor = urgent ? 'rgba(130, 44, 30, 0.24)' : 'rgba(74, 48, 22, 0.18)';
+    ctx.shadowBlur = 7;
+    ctx.shadowOffsetY = 2.5;
+    roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
+    ctx.fillStyle = urgent ? '#ffece6' : '#fffaee';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+
+    // Subtle pastel bottom tint wave clipped inside capsule
+    ctx.save();
+    roundRectPath(ctx, -w * 0.5 + 1.5, -h * 0.5 + 1.5, w - 3, h - 3, r - 1.5);
+    ctx.clip();
+    ctx.fillStyle = urgent ? 'rgba(252, 204, 194, 0.65)' : 'rgba(250, 230, 178, 0.65)';
+    ctx.fillRect(-w * 0.5, h * 0.20, w, h * 0.35);
+    ctx.restore();
+
+    // Crisp rim border
+    roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
+    ctx.lineWidth = 2.2 * s;
+    ctx.strokeStyle = urgent ? '#ee6656' : '#eec054';
+    ctx.stroke();
+
+    // Left cute hourglass circle emblem
+    const icX = -w * 0.5 + 16 * s;
+    const icR = 8.8 * s;
+    ctx.fillStyle = urgent ? '#ee6656' : '#ecb034';
+    ctx.beginPath();
+    ctx.arc(icX, 0, icR, 0, Math.PI * 2);
+    ctx.fill();
+    const hp = 3.9 * s;
+    ctx.fillStyle = '#fffdf5';
+    ctx.beginPath();
+    ctx.moveTo(icX - hp, -hp);
+    ctx.lineTo(icX + hp, -hp);
+    ctx.lineTo(icX, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(icX - hp, hp);
+    ctx.lineTo(icX + hp, hp);
+    ctx.lineTo(icX, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    drawRoundedText(ctx, `剩 ${remaining} 步`, 10 * s, 0.5 * s, {
+      weight: 900,
+      size: 13.5 * s,
+      color: urgent ? '#ce3a2a' : '#5c3c26',
+    });
+
+    ctx.restore();
   }
 
   /** Renders a crisp miniature SKU portrait (NB3 painted or live 3D icon). */
@@ -1343,7 +1468,7 @@ export class SalonHud {
         ctx.globalAlpha *= singleReveal;
         ctx.scale(revScale, revScale);
 
-        drawRoundedText(ctx, `出杯  ${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+        drawRoundedText(ctx, `打包  ${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
           weight: 900,
           size: 14.8 * s * numPop,
           color: dispDone >= needAll ? '#1d9680' : '#5a3d29',

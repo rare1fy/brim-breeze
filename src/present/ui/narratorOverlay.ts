@@ -268,9 +268,9 @@ export class NarratorOverlayController {
     const avatarCx = stripLeft + avatarSz * 0.49;
     const avatarCy = topY + avatarSz * 0.50 + exitShiftY;
 
-    // Speech bubble docked snugly right beside the portrait medallion
-    const bubbleX = stripLeft + avatarSz * 0.90 + 10 * s;
-    const bubbleW = Math.max(168, stripLeft + maxStripW - bubbleX);
+    // Speech bubble sits strictly ABOVE the speaking avatar layer so its cream edge & tail cleanly overlap the medallion!
+    const bubbleX = stripLeft + avatarSz * 0.84 + 6 * s;
+    const bubbleW = Math.max(172, stripLeft + maxStripW - bubbleX);
     const bubbleH = Math.round((isShort ? 58 : 64) * s);
     const bubbleY = avatarCy - bubbleH * 0.46;
 
@@ -284,7 +284,58 @@ export class NarratorOverlayController {
     ctx.save();
     ctx.globalAlpha *= masterAlpha;
 
-    // ── 1. Organic ACNH Wave-Bottom Speech Bubble (staggered 0.05s unfold from pointer tail!) ──
+    // ── 1. Expressive 店长阿柴 Circular Portrait Medallion + Speaker Name Tag (drawn UNDERNEATH the speech bubble!) ──
+    const breatheY = Math.sin(this.clock * 2.8) * 1.8 * s;
+    const headTilt = Math.sin(this.clock * 2.1) * 0.038 + swapWave * 0.12;
+    const avScaleX = (0.42 + 0.58 * enterE) * (1 + swapWave * 0.12) * (1 - exitE * 0.12);
+    const avScaleY = (0.42 + 0.58 * enterE) * (1 - swapWave * 0.11) * (1 - exitE * 0.12);
+
+    ctx.save();
+    ctx.translate(avatarCx, avatarCy + breatheY);
+
+    ctx.save();
+    ctx.rotate(headTilt);
+    ctx.scale(avScaleX, avScaleY);
+    ctx.shadowColor = 'rgba(42, 78, 102, 0.22)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3.5;
+
+    if (this.swapT < 1 && this.prevMood !== msg.mood) {
+      kit.drawContain(ctx, MOOD_SPRITE[this.prevMood], 0, 0, avatarSz, avatarSz, 0, 1 - this.swapT);
+      kit.drawContain(ctx, MOOD_SPRITE[msg.mood], 0, 0, avatarSz, avatarSz, 0, this.swapT);
+    } else {
+      kit.drawContain(ctx, MOOD_SPRITE[msg.mood], 0, 0, avatarSz, avatarSz);
+    }
+    ctx.restore();
+
+    // Tilted ACNH speaker name tag anchored strictly to avatarSz
+    const speaker = msg.speaker ?? '店长阿柴';
+    const tagH = avatarSz * 0.275;
+    const tagW = avatarSz * 0.86;
+    ctx.save();
+    ctx.translate(0, avatarSz * 0.44);
+    ctx.rotate(-0.045);
+    ctx.scale(0.5 + 0.5 * enterE, 0.5 + 0.5 * enterE);
+    ctx.shadowColor = 'rgba(42, 78, 102, 0.18)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    roundRectPath(ctx, -tagW * 0.5, -tagH * 0.5, tagW, tagH, tagH * 0.5);
+    ctx.fillStyle = tagCss;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = '#fffdf5';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    drawRoundedText(ctx, speaker, 0, 0, {
+      weight: 900,
+      size: tagH * 0.54,
+      color: '#fffef8',
+      maxWidth: tagW - 8,
+    });
+    ctx.restore();
+    ctx.restore();
+
+    // ── 2. Organic ACNH Wave-Bottom Speech Bubble (layered strictly ABOVE the speaking avatar!) ──
     const bubRawT = this.state === 'entering' ? Math.max(0, Math.min(1, (this.enterT - 0.14) / 0.86)) : 1;
     const bubPop = this.state === 'entering' ? easeOutBack(bubRawT, 1.35) : 1;
     const bubScaleX = (0.72 + 0.28 * bubPop) * (1 + swapWave * 0.045) * (1 - exitE * 0.06);
@@ -293,7 +344,6 @@ export class NarratorOverlayController {
 
     ctx.save();
     ctx.globalAlpha *= bubAlpha;
-    // Anchor scale directly at the left pointer tail so the bubble pops naturally OUT OF 阿柴!
     const anchorX = bubbleX - 4 * s;
     const anchorY = bubbleY + bubbleH * 0.46;
     ctx.translate(anchorX, anchorY);
@@ -304,14 +354,14 @@ export class NarratorOverlayController {
 
     // Soft warm drop shadow + matte cream body
     ctx.save();
-    ctx.shadowColor = 'rgba(42, 78, 102, 0.18)';
+    ctx.shadowColor = 'rgba(42, 78, 102, 0.22)';
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 3.5;
     roundRectPath(ctx, bubbleX, bubbleY, bubbleW, bubbleH, r);
     ctx.fillStyle = '#fffdf5';
     ctx.fill();
 
-    // Cute left-pointing rounded speech tail bridging cleanly toward 阿柴!
+    // Cute left-pointing rounded speech tail sitting cleanly on top of the portrait rim!
     ctx.beginPath();
     ctx.moveTo(bubbleX + 4, bubbleY + bubbleH * 0.32);
     ctx.quadraticCurveTo(bubbleX - 11 * s, bubbleY + bubbleH * 0.44, bubbleX - 12 * s, bubbleY + bubbleH * 0.47);
@@ -392,7 +442,7 @@ export class NarratorOverlayController {
     }
     ctx.restore();
 
-    // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder (locked to measured mid_cy=0.453!)
+    // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder
     if (msg.canSkip) {
       const skipW = 48 * s;
       const skipH = 23 * s;
@@ -414,7 +464,6 @@ export class NarratorOverlayController {
         hits.push({ id: 'skip_tutorial', x: sx - 6, y: sy - 6, w: skipW + 12, h: skipH + 12 });
       }
     } else if (this.state !== 'exiting') {
-      // Gentle tap on non-tutorial bubble dismisses it cleanly (still NEVER blocks board below!)
       hits.push({
         id: 'dismiss_narrator',
         x: bubbleX,
@@ -425,58 +474,6 @@ export class NarratorOverlayController {
     }
 
     ctx.restore();
-
-    // ── 2. Expressive 店长阿柴 Circular Portrait Medallion + Locked Speaker Name Tag (ONE unified group!) ──
-    const breatheY = Math.sin(this.clock * 2.8) * 1.8 * s;
-    const headTilt = Math.sin(this.clock * 2.1) * 0.038 + swapWave * 0.12;
-    const avScaleX = (0.42 + 0.58 * enterE) * (1 + swapWave * 0.12) * (1 - exitE * 0.12);
-    const avScaleY = (0.42 + 0.58 * enterE) * (1 - swapWave * 0.11) * (1 - exitE * 0.12);
-
-    ctx.save();
-    ctx.translate(avatarCx, avatarCy + breatheY);
-
-    ctx.save();
-    ctx.rotate(headTilt);
-    ctx.scale(avScaleX, avScaleY);
-    ctx.shadowColor = 'rgba(42, 78, 102, 0.22)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3.5;
-
-    if (this.swapT < 1 && this.prevMood !== msg.mood) {
-      kit.drawContain(ctx, MOOD_SPRITE[this.prevMood], 0, 0, avatarSz, avatarSz, 0, 1 - this.swapT);
-      kit.drawContain(ctx, MOOD_SPRITE[msg.mood], 0, 0, avatarSz, avatarSz, 0, this.swapT);
-    } else {
-      kit.drawContain(ctx, MOOD_SPRITE[msg.mood], 0, 0, avatarSz, avatarSz);
-    }
-    ctx.restore();
-
-    // Tilted ACNH speaker name tag anchored strictly to avatarSz (100% rigid group!)
-    const speaker = msg.speaker ?? '店长阿柴';
-    const tagH = avatarSz * 0.275;
-    const tagW = avatarSz * 0.86;
-    ctx.save();
-    ctx.translate(0, avatarSz * 0.44);
-    ctx.rotate(-0.045);
-    ctx.scale(0.5 + 0.5 * enterE, 0.5 + 0.5 * enterE);
-    ctx.shadowColor = 'rgba(42, 78, 102, 0.18)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
-    roundRectPath(ctx, -tagW * 0.5, -tagH * 0.5, tagW, tagH, tagH * 0.5);
-    ctx.fillStyle = tagCss;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = '#fffdf5';
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-    drawRoundedText(ctx, speaker, 0, 0, {
-      weight: 900,
-      size: tagH * 0.54,
-      color: '#fffef8',
-      maxWidth: tagW - 8,
-    });
-    ctx.restore();
-    ctx.restore();
-
     ctx.restore();
   }
 }

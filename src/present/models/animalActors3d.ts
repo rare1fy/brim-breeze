@@ -614,13 +614,13 @@ export class CafeGuestActor {
   private enterT = 1;
 
   // Base counter placement (recomputed when board dimensions change)
-  private basePos = new THREE.Vector3(0.18, -0.42, -3.5);
-  private readonly baseScale = 1.28;
+  private basePos = new THREE.Vector3(0.08, -0.64, -3.6);
+  private readonly baseScale = 1.88;
   private readonly perAnimalScale: Record<GuestAnimalId, number> = {
-    fox: 1.06,
-    cat: 1.05,
+    fox: 1.05,
+    cat: 1.04,
     puppy: 1.02,
-    bunny: 1.12, // tall ears occupy upper 25% of unit height -> boost body scale so face & overalls match cast!
+    bunny: 1.09, // tall ears occupy upper 25% of unit height -> boost body scale so face & overalls match cast!
     bear: 1.00,
   };
 
@@ -679,25 +679,25 @@ export class CafeGuestActor {
     const ttX = Math.min(1.52, boardW * 0.36 + 0.14);
     const ttLeftEdge = ttX - 0.56;
     // Center naturally in the open beachfront window between back-left bakery props & back-right vinyl turntable!
-    const centerX = THREE.MathUtils.clamp((jarRightEdge + ttLeftEdge) * 0.5, -0.15, 0.32);
+    const centerX = THREE.MathUtils.clamp((jarRightEdge + ttLeftEdge) * 0.5 - 0.08, -0.22, 0.20);
 
-    // True half-body counter peeking: waist sits behind the wooden counter lip while chest, outfit,
-    // shoulders, paws, head & ears/crown frame cleanly inside the seaside vista below the top HUD!
+    // True half-body counter peeking at hero ACNH villager scale: waist sits cleanly behind the wooden counter
+    // lip while chest, outfit, shoulders, paws, big expressive head & ears frame proudly in the sea vista!
     const yOffsets: Record<GuestAnimalId, number> = {
-      fox: -0.42,
-      cat: -0.41,
-      puppy: -0.40,
-      bunny: -0.45,
-      bear: -0.40,
+      fox: -0.66,
+      cat: -0.65,
+      puppy: -0.63,
+      bunny: -0.72,
+      bear: -0.62,
     };
 
-    this.basePos.set(centerX, yOffsets[this.activeId] ?? -0.41, barBackZ - 0.25);
+    this.basePos.set(centerX, yOffsets[this.activeId] ?? -0.64, barBackZ - 0.36);
     this.root.position.copy(this.basePos);
     this.root.rotation.set(0, -0.05, 0);
   }
 
   getWorldCenter(out = new THREE.Vector3()): THREE.Vector3 {
-    return out.set(this.basePos.x, 0.28, this.basePos.z);
+    return out.set(this.basePos.x, 0.56, this.basePos.z);
   }
 
   /** Gently turns the guest's gaze toward the player's dragged tray (`normX` in -1..+1, or null when idle). */
@@ -792,7 +792,7 @@ export class CafeGuestActor {
     if (this.enterT < 1) {
       const c3 = 2.7;
       const back = 1 + c3 * Math.pow(this.enterT - 1, 3) + 1.7 * Math.pow(this.enterT - 1, 2);
-      enterDropY = (1 - back) * -0.45;
+      enterDropY = (1 - back) * -0.68;
     }
 
     const t = this.clock;

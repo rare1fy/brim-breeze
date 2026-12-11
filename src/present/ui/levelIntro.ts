@@ -6,6 +6,7 @@
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { DifficultyTier, LevelDef } from '../../core/types';
 import {
+  drawArcedRoundedText,
   drawRoundedText,
   roundRectPath,
   setRoundedFont,
@@ -130,6 +131,7 @@ export class LevelIntroController {
   levelId = 1;
   chapter = 1;
   subtitle = '';
+  moveLimitTotal: number | null = null;
   clock = 0;
   phaseT = 0;
   totalT = 0;
@@ -146,12 +148,6 @@ export class LevelIntroController {
   private readonly slotLanded = new Set<string>();
 
   callbacks: LevelIntroCallbacks = {};
-
-  private getHoldEndSec(): number {
-    if (this.tier === 'super_hard') return 1.66;
-    if (this.tier === 'hard') return 1.40;
-    return this.levelId === 1 ? 0.96 : 1.06;
-  }
 
   private getEnterEndSec(): number {
     if (this.tier === 'super_hard') return 0.48;
@@ -223,6 +219,17 @@ export class LevelIntroController {
     this.levelId = level.id;
     this.chapter = level.chapter ?? Math.max(1, Math.ceil(level.id / 5));
     this.subtitle = this.pickSubtitle(level);
+    if (level.strictScript && level.scriptedDeals) {
+      let totalTrays = 0;
+      for (const deal of level.scriptedDeals) {
+        for (const t of deal) {
+          if (t && t.length > 0) totalTrays++;
+        }
+      }
+      this.moveLimitTotal = totalTrays > 0 ? totalTrays : null;
+    } else {
+      this.moveLimitTotal = null;
+    }
     this.phase = 'enter';
     this.phaseT = 0;
     this.totalT = 0;
@@ -276,7 +283,7 @@ export class LevelIntroController {
           key: 'primary',
           kind: 'cocktail',
           count: totalNeed,
-          label: '吧台出杯',
+          label: '打包餐盒',
           horizonTheme: 'sky_mint',
           trailColorA: '#35c7b5',
           trailColorB: '#ffe26d',
@@ -321,7 +328,7 @@ export class LevelIntroController {
         key: 'primary',
         kind: 'cocktail',
         count: totalNeed,
-        label: '吧台出杯',
+        label: '打包餐盒',
         horizonTheme: 'sky_mint',
         trailColorA: '#35c7b5',
         trailColorB: '#ffe26d',
@@ -347,7 +354,7 @@ export class LevelIntroController {
   private pickSubtitle(level: LevelDef): string {
     const ch = level.chapter ?? Math.max(1, Math.ceil(level.id / 5));
     if (level.difficulty === 'super_hard') {
-      return `第${ch}章 · 吧台大考`;
+      return `第${ch}章 · 旺季挑战`;
     }
     if (level.difficulty === 'hard') {
       if (level.archetype === 'cloche_expand') return '玻璃罩局 · 巧思破局';
@@ -357,13 +364,13 @@ export class LevelIntroController {
     return level.title;
   }
 
-  /** Allows seasoned players to tap during hold to smoothly accelerate straight into the fly-to-HUD payoff! */
+  /** Allows players to tap anywhere once cards pop in to smoothly launch goals up into the top HUD! */
   accelerateToFly(
     resolveTarget: (item: IntroGoalItem) => [number, number],
     viewW: number,
     viewH: number,
   ): boolean {
-    if ((this.phase === 'enter' || this.phase === 'hold') && this.totalT >= 0.28) {
+    if ((this.phase === 'enter' || this.phase === 'hold') && this.totalT >= 0.24) {
       this.beginFlyPhase(resolveTarget, viewW, viewH);
       return true;
     }
@@ -631,7 +638,6 @@ export class LevelIntroController {
     changed = true;
 
     const enterEnd = this.getEnterEndSec();
-    const holdEnd = this.getHoldEndSec();
 
     if (this.phase === 'enter') {
       // Smooth continuous shallow-DOF blur ramp in
@@ -651,10 +657,8 @@ export class LevelIntroController {
         this.blurEnv = 1.0;
       }
     } else if (this.phase === 'hold') {
+      // Stay cleanly in hold until the player taps blank space to continue (never auto-dismiss before they can read!)
       this.blurEnv = 1.0;
-      if (this.totalT >= holdEnd) {
-        this.beginFlyPhase(resolveTarget, viewW, viewH);
-      }
     } else if (this.phase === 'fly') {
       // Smoothly dissolve center showcase & unwind 3D shallow-DOF blur back to crisp 0!
       this.bannerExitT = clamp01(this.phaseT / 0.26);
@@ -796,13 +800,15 @@ export class LevelIntroController {
 
       ctx.save();
       ctx.globalAlpha = masterAlpha;
+      let promptAnchorY = H * 0.72;
       if (this.tier === 'super_hard') {
-        this.drawSuperHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawSuperHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
       } else if (this.tier === 'hard') {
-        this.drawHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
       } else {
-        this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
       }
+      this.drawTapToContinuePrompt(ctx, W, H, s, promptAnchorY, exitLiftY);
       ctx.restore();
     }
 
@@ -1042,6 +1048,61 @@ export class LevelIntroController {
     }
   }
 
+  /** Draws a cozy, gently pulsing ACNH "点击空白处继续" pill cleanly below the goal cards. */
+  private drawTapToContinuePrompt(
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    s: number,
+    anchorY: number,
+    exitLiftY: number,
+  ): void {
+    const enterEnd = this.getEnterEndSec();
+    const fadeIn = clamp01((this.totalT - enterEnd * 0.75) / 0.28);
+    if (fadeIn <= 0.01) return;
+
+    const pulse = 0.5 + 0.5 * Math.sin(this.clock * 3.4);
+    const bob = Math.sin(this.clock * 3.4) * 3.0 * s;
+    const py = Math.min(H - 104 * s, anchorY) + bob + exitLiftY * 0.6;
+    const cx = W * 0.5;
+    const label = '点击空白处继续';
+    const fontSize = Math.max(13, 14.5 * s);
+    const pillH = Math.max(32, 35 * s);
+
+    setRoundedFont(ctx, 800, fontSize);
+    const textW = ctx.measureText(label).width;
+    const pillW = textW + 44 * s;
+
+    ctx.save();
+    ctx.globalAlpha *= easeOutCubic(fadeIn) * (0.82 + 0.18 * pulse);
+
+    // Soft warm ACNH cream capsule pill so the prompt stays 100% readable over any weather & blurred 3D board!
+    ctx.shadowColor = this.tier === 'super_hard' ? 'rgba(26, 40, 88, 0.28)' : 'rgba(68, 46, 28, 0.20)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 3;
+    roundRectPath(ctx, cx - pillW * 0.5, py - pillH * 0.5, pillW, pillH, pillH * 0.5);
+    ctx.fillStyle = 'rgba(255, 252, 242, 0.94)';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = this.tier === 'super_hard' ? 'rgba(246, 201, 59, 0.85)' : 'rgba(130, 212, 198, 0.82)';
+    ctx.stroke();
+
+    // Twin delicate twinkling ACNH 4-point diamonds flanking the prompt copy
+    const dColor = this.tier === 'super_hard' ? '#f2b824' : '#35b8a4';
+    const dR = (4.8 + 1.2 * pulse) * s;
+    drawFourPointDiamond(ctx, cx - pillW * 0.5 + 14 * s, py, dR, dColor, 0, 0.92);
+    drawFourPointDiamond(ctx, cx + pillW * 0.5 - 14 * s, py, dR, dColor, 0, 0.92);
+
+    drawRoundedText(ctx, label, cx, py, {
+      weight: 800,
+      size: fontSize,
+      color: '#5a3d29',
+    });
+    ctx.restore();
+  }
+
   // ── TIER 1: Normal / Medium Level Goal Showcase (Grouped Sea-Mint Ribbon + Peanut Pebble Cards!) ──
   private drawNormalShowcase(
     ctx: CanvasRenderingContext2D,
@@ -1052,7 +1113,7 @@ export class LevelIntroController {
     exitScale: number,
     kit: BrimSpriteKit,
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
-  ): void {
+  ): number {
     const cx = W * 0.5;
     const ribbonY = H * 0.30 + exitLiftY;
     const ribU = clamp01((this.totalT - 0.02) / 0.30);
@@ -1069,18 +1130,72 @@ export class LevelIntroController {
     ctx.shadowOffsetY = 3;
     kit.draw(ctx, 'intro_ribbon_mint', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
     ctx.shadowColor = 'transparent';
-    drawRoundedText(ctx, '本局目标', 0, (0.350 - 0.5) * ribH, {
+    drawArcedRoundedText(ctx, '本局目标', 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
       weight: 900,
       size: ribH * 0.30,
       color: '#fffef8',
     });
     ctx.restore();
 
+    // 1.5 Optional Amber Move-Limit Pill (`本关限 N 步`) cleanly below ribbon on finite-move puzzle levels!
+    let extraCardShift = 0;
+    if (this.moveLimitTotal !== null) {
+      extraCardShift = 30 * s;
+      const pillY = ribbonY + ribH * 0.42 + 16 * s;
+      const pillU = clamp01((this.totalT - 0.08) / 0.28);
+      const pillPop = easeOutBack(pillU, 1.6);
+      const pw = 148 * s;
+      const ph = 30 * s;
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, pillU / 0.35);
+      ctx.translate(cx, pillY);
+      ctx.scale((0.55 + 0.45 * pillPop) * exitScale, (0.55 + 0.45 * pillPop) * exitScale);
+      ctx.shadowColor = 'rgba(92, 54, 24, 0.18)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2.5;
+      roundRectPath(ctx, -pw * 0.5, -ph * 0.5, pw, ph, ph * 0.5);
+      ctx.fillStyle = '#fff6e0';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 2.2 * s;
+      ctx.strokeStyle = '#f2b238';
+      ctx.stroke();
+
+      // Cute warm-amber hourglass badge dot on left
+      const icX = -pw * 0.5 + 18 * s;
+      const icR = 8.5 * s;
+      ctx.fillStyle = '#f29834';
+      ctx.beginPath();
+      ctx.arc(icX, 0, icR, 0, Math.PI * 2);
+      ctx.fill();
+      const hp = 3.8 * s;
+      ctx.fillStyle = '#fffdf5';
+      ctx.beginPath();
+      ctx.moveTo(icX - hp, -hp);
+      ctx.lineTo(icX + hp, -hp);
+      ctx.lineTo(icX, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(icX - hp, hp);
+      ctx.lineTo(icX + hp, hp);
+      ctx.lineTo(icX, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      drawRoundedText(ctx, `本关限 ${this.moveLimitTotal} 步`, 10 * s, 0.5 * s, {
+        weight: 900,
+        size: 13.8 * s,
+        color: '#784218',
+      });
+      ctx.restore();
+    }
+
     // 2. Twin (or Single) Organic Cream Nook Miles+ Peanut-Pebble Goal Cards
     const n = this.items.length;
     const cardW = Math.min(n === 1 ? 148 * s : 134 * s, W * (n === 1 ? 0.41 : 0.36));
     const cardH = cardW / kit.aspect('intro_card_pebble_cream');
-    const cardY = ribbonY + ribH * 0.42 + cardH * 0.5 + 14 * s;
+    const cardY = ribbonY + ribH * 0.42 + extraCardShift + cardH * 0.5 + 14 * s;
     const gap = Math.min(18 * s, W * 0.045);
 
     for (let i = 0; i < n; i++) {
@@ -1108,6 +1223,7 @@ export class LevelIntroController {
     drawFourPointDiamond(ctx, cx - cardW * 0.96, cardY + cardH * 0.32, 10.5 * s * tw, '#fffdf5', 0, 0.92);
     drawFourPointDiamond(ctx, cx + cardW * 0.96, cardY - cardH * 0.34, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
     drawFourPointDiamond(ctx, cx + cardW * 1.08, cardY - cardH * 0.14, 7.2 * s * tw, '#f6c93b', 0, 0.90);
+    return cardY + cardH * 0.5 * exitScale + 36 * s;
   }
 
   // ── TIER 2: Hard Level Opening (100% Unified Component Group — Band + Seal + Tag + Headline + Sub-Pill!) ──
@@ -1120,7 +1236,7 @@ export class LevelIntroController {
     exitScale: number,
     kit: BrimSpriteKit,
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
-  ): void {
+  ): number {
     const cx = W * 0.5;
     const bandCy = H * 0.425 + exitLiftY;
     const bandH = 144 * s;
@@ -1241,6 +1357,7 @@ export class LevelIntroController {
         skuIcons,
       );
     }
+    return cardY + cardH * 0.5 * exitScale + 36 * s;
   }
 
   // ── TIER 3: Super Hard / Chapter Boss Opening (100% Unified Component Group!) ──
@@ -1253,7 +1370,7 @@ export class LevelIntroController {
     exitScale: number,
     kit: BrimSpriteKit,
     skuIcons: Record<SkuId, HTMLCanvasElement> | null,
-  ): void {
+  ): number {
     const cx = W * 0.5;
     const bandCy = H * 0.405 + exitLiftY;
     const bandH = 152 * s;
@@ -1325,8 +1442,8 @@ export class LevelIntroController {
       kit.draw(ctx, 'intro_ribbon_blue', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
       ctx.shadowColor = 'transparent';
 
-      // Exact optical alignment inside the arched blue ribbon body (mid_cy = 0.347, mid_h = 0.648)!
-      drawRoundedText(ctx, '极难挑战', 0, (0.347 - 0.5) * ribH, {
+      // Exact arched optical alignment following the rainbow curve of `intro_ribbon_blue`!
+      drawArcedRoundedText(ctx, '极难挑战', 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
         weight: 900,
         size: ribH * 0.355,
         color: '#fffef8',
@@ -1403,6 +1520,7 @@ export class LevelIntroController {
         skuIcons,
       );
     }
+    return cardY + cardH * 0.5 * exitScale + 38 * s;
   }
 
   /** Renders silky smooth curved comet ribbons + glowing flying goal tokens locking into the top HUD! */

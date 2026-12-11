@@ -573,13 +573,13 @@ export class PuzzleEngine {
       }
     }
 
-    // Combo tracking: >=2 packs in one drop = Combo 3 immediately; consecutive pack moves increment combo
+    // Combo tracking: simultaneous multi-pack boosts streak (min 3 for instant domino opener); consecutive moves climb without cap!
     let comboLevel = 0;
     if (packedPlates.length >= 2) {
-      s.combo = Math.max(s.combo + 1, 3);
-      comboLevel = 3;
+      s.combo = Math.max(s.combo + packedPlates.length, 3);
+      comboLevel = s.combo;
     } else if (packedPlates.length === 1) {
-      s.combo = Math.min(3, s.combo + 1);
+      s.combo = s.combo + 1;
       comboLevel = s.combo;
     } else {
       s.combo = 0;

@@ -8,6 +8,7 @@ import type { GameSnapshot, LevelDef } from '../../core/types';
 import type { SafeArea } from '../../platform/index';
 import type { WeatherId } from '../look/weather';
 import {
+  drawArcedRoundedText,
   drawHorizontalWaveCard,
   drawRoundedText,
   fitAspectRect,
@@ -62,6 +63,7 @@ export interface MetaRenderState {
   dailyCheckedDays: number[];
   dailyPlayedToday: boolean;
   supplyClaimedToday: boolean;
+  starChestTier: number;
   levelPage: number; // 0..4 (1-20 .. 81-100)
   bookTab: 'skus' | 'mechanics';
   bookSelectedSku: SkuId;
@@ -104,13 +106,13 @@ const WEATHER_SHORT: Record<WeatherId, string> = {
 };
 
 const SKU_BOOK_META: Record<SkuId, { short: string; unlockLv: number; note: string }> = {
-  rose_martini: { short: '红粉佳人', unlockLv: 1, note: '红粉佳人 · 热带海滩招牌特调，冰镇覆盆子配微咸海风！' },
+  rose_martini: { short: '红粉佳人', unlockLv: 1, note: '红粉佳人 · 海边人气果味气泡饮，冰镇覆盆子酸甜清爽！' },
   blue_mojito: { short: '海盐莫吉托', unlockLv: 1, note: '海盐莫吉托 · 碎冰青柠叠新鲜薄荷叶，清爽解暑第一杯！' },
   berry_cake: { short: '草莓奶油', unlockLv: 1, note: '草莓奶油 · 绵密海绵胚配鲜甜草莓切面，一口治愈疲惫～' },
   caramel_pudding: { short: '焦糖布丁', unlockLv: 2, note: '焦糖布丁 · 晃动 Q 弹的琥珀焦糖布丁，顶上点缀鲜奶油！' },
-  peach_bellini: { short: '蜜桃贝里尼', unlockLv: 3, note: '蜜桃贝里尼 · 日落时分人气果泡酒，果香清甜不腻口！' },
+  peach_bellini: { short: '蜜桃贝里尼', unlockLv: 3, note: '蜜桃贝里尼 · 日落海滩人气蜜桃果饮，果香清甜不腻口！' },
   matcha_mousse: { short: '抹茶千层', unlockLv: 4, note: '抹茶千层 · 层层薄饼夹宇治抹茶奶油，微苦回甘最耐吃！' },
-  violet_fizz: { short: '紫罗兰气泡', unlockLv: 6, note: '紫罗兰气泡 · 星空露台限定微醺气泡饮，自带梦幻淡紫光晕！' },
+  violet_fizz: { short: '紫罗兰气泡', unlockLv: 6, note: '紫罗兰气泡 · 海风露台限定紫苏气泡饮，气泡绵密超解渴！' },
   choco_cupcake: { short: '黑巧裱花杯', unlockLv: 8, note: '黑巧裱花杯 · 浓郁可可戚风配海盐奶油裱花，老饕私藏！' },
 };
 
@@ -132,8 +134,8 @@ const FRIEND_RIVALS: readonly RivalRow[] = [
 const GLOBAL_RIVALS: readonly RivalRow[] = [
   { name: '白浪冲浪手', level: 96, score: 68400, avatar: 'avatar_fox_crown' },
   { name: '橘子汽水冰', level: 82, score: 54210, avatar: 'avatar_cat_tabby' },
-  { name: '海岛调酒师', level: 71, score: 43890, avatar: 'avatar_dog_puppy' },
-  { name: '椰影微醺', level: 55, score: 31500, avatar: 'avatar_bunny_white' },
+  { name: '海岛甜品师', level: 71, score: 43890, avatar: 'avatar_dog_puppy' },
+  { name: '椰风冰沙', level: 55, score: 31500, avatar: 'avatar_bunny_white' },
   { name: '珊瑚礁小蟹', level: 40, score: 22800, avatar: 'avatar_bear_stripe' },
 ];
 
@@ -424,8 +426,8 @@ function drawU01Splash(
     pct < 40
       ? `小螃蟹正在铺平沙滩... ${pct}%`
       : pct < 85
-        ? `正在冰镇海风特调... ${pct}%`
-        : `海滩吧台准备就绪！ ${pct}%`;
+        ? `正在准备海边饮品与甜品... ${pct}%`
+        : `海边小铺准备就绪！ ${pct}%`;
   drawRoundedText(ctx, hintCopy, W * 0.5, py + panelH * 0.31, {
     weight: 800,
     size: Math.max(14, Math.min(17, W * 0.041)),
@@ -516,16 +518,84 @@ function drawU02Lobby(
   });
   hits.push({ id: 'open_pause', x: gearX - 4, y: gearY - 4, w: gearS + 8, h: gearS + 8 });
 
-  // 2. Centered Floating Driftwood Brand Logo (gentle sea-breeze float + tiny joyful breath!)
-  const isShort = W / Math.max(1, H) > 0.51;
-  const logoW = Math.min(W * (isShort ? 0.58 : 0.64), 258);
-  const logoH = logoW / Math.max(1, kit.aspect('logo_brim_breeze_driftwood'));
-  const logoY = topY + barH + logoH * 0.5 + Math.max(6, H * 0.012) + Math.sin(st.clock * 1.7) * 2.8;
-  kit.drawFitWidth(ctx, 'logo_brim_breeze_driftwood', W * 0.5, logoY, logoW, 0.5);
+  // 2. Functional Star Chest Milestone Bar (replaces awkward lobby logo — tracks real star rewards & opens up the 3D beach vista!)
+  const chestW = Math.min(W - padX * 2, 360);
+  const chestH = Math.max(58, Math.min(66, H * 0.078));
+  const chestX = (W - chestW) * 0.5;
+  const chestY = topY + barH + Math.max(10, H * 0.014);
+  const starsPerChest = 15;
+  const targetStars = (st.starChestTier + 1) * starsPerChest;
+  const prevStars = st.starChestTier * starsPerChest;
+  const curInTier = Math.max(0, st.totalStars - prevStars);
+  const chestFrac = Math.min(1, curInTier / starsPerChest);
+  const canClaimChest = st.totalStars >= targetStars;
 
-  // 3. Four IAA Floating Wing Badges (staggered gentle breeze bob + Q-bouncy press squish!)
+  st.motion.withButtonTransform(ctx, 'claim_star_chest', chestX + chestW * 0.5, chestY + chestH * 0.5, () => {
+    drawHorizontalWaveCard(ctx, chestX, chestY, chestW, chestH, canClaimChest ? 'yellow' : 'mint', canClaimChest);
+
+    // Left bouncing NB3 gift box icon
+    const giftCx = chestX + 32;
+    const giftCy = chestY + chestH * 0.50;
+    const giftHop = canClaimChest ? Math.abs(Math.sin(st.clock * 5.2)) * -4.5 : Math.sin(st.clock * 2.1) * 1.4;
+    const giftRot = canClaimChest ? Math.sin(st.clock * 6.4) * 0.11 : 0;
+    ctx.save();
+    ctx.shadowColor = 'rgba(84, 54, 26, 0.22)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 2;
+    kit.drawContain(ctx, 'icon_milestone_gift_7d', giftCx, giftCy + giftHop, chestH * 0.72, chestH * 0.72, giftRot);
+    ctx.restore();
+
+    // Center title + star counter + concentric striped teal progress bar
+    const rightBtnW = 68;
+    const barLeftX = chestX + 62;
+    const barW2 = chestW - 62 - rightBtnW - 18;
+    const titleY = chestY + chestH * 0.31;
+    drawRoundedText(ctx, '海风星星礼盒', barLeftX, titleY, {
+      weight: 900,
+      size: Math.max(12.5, Math.min(14.5, chestW * 0.040)),
+      color: '#5a3d29',
+      align: 'left',
+    });
+
+    const cntRightX = barLeftX + barW2;
+    kit.drawContain(ctx, 'icon_star_filled', cntRightX - 46, titleY - 0.5, 13, 13);
+    drawRoundedText(ctx, `${Math.min(st.totalStars, targetStars)} / ${targetStars}`, cntRightX, titleY, {
+      weight: 800,
+      size: 12,
+      color: canClaimChest ? '#d86624' : '#7b5b42',
+      align: 'right',
+    });
+
+    const progH = 13;
+    const progY = chestY + chestH * 0.60;
+    drawStripedProgress(ctx, kit, barLeftX, progY, barW2, progH, chestFrac);
+
+    // Right action pill: pulsing coral "领取" when ready, or soft gold reward preview "全套+1"
+    const rbX = chestX + chestW - rightBtnW - 10;
+    const rbH = 28;
+    const rbY = chestY + (chestH - rbH) * 0.5;
+    ctx.save();
+    const rbPulse = canClaimChest ? 1 + Math.sin(st.clock * 5.6) * 0.045 : 1;
+    ctx.translate(rbX + rightBtnW * 0.5, rbY + rbH * 0.5);
+    ctx.scale(rbPulse, rbPulse);
+    roundRectPath(ctx, -rightBtnW * 0.5, -rbH * 0.5, rightBtnW, rbH, rbH * 0.5);
+    ctx.fillStyle = canClaimChest ? '#f26956' : '#f7e5b6';
+    ctx.fill();
+    ctx.lineWidth = canClaimChest ? 2 : 1.4;
+    ctx.strokeStyle = canClaimChest ? '#fff9ea' : '#e6cf98';
+    ctx.stroke();
+    drawRoundedText(ctx, canClaimChest ? '领取' : '道具+1', 0, 0.5, {
+      weight: 900,
+      size: 12,
+      color: canClaimChest ? '#fffef8' : '#7a542d',
+    });
+    ctx.restore();
+  });
+  hits.push({ id: 'claim_star_chest', x: chestX, y: chestY, w: chestW, h: chestH });
+
+  // 3. Four IAA Floating Wing Badges framing the open 3D ocean, island, sailboat & walking crab!
   const wingS = Math.max(58, Math.min(72, W * 0.168));
-  const wingY1 = Math.max(logoY + logoH * 0.36, H * 0.285);
+  const wingY1 = chestY + chestH + Math.max(12, H * 0.016);
   const wingY2 = wingY1 + wingS + Math.max(10, H * 0.016);
   const leftX = padX;
   const rightX = W - padX - wingS;
@@ -628,7 +698,7 @@ function drawU02Lobby(
     const curLv = highestUnlockedLevel(st.completedIds);
     const chIdx = Math.min(CHAPTER_THEMES.length - 1, Math.floor((curLv - 1) / 5));
     const chName = CHAPTER_THEMES[chIdx] ?? '海风序曲';
-    drawRoundedText(ctx, '开始营业', W * 0.5, ctaY + ctaH * 0.355, {
+    drawRoundedText(ctx, '开始摆摊', W * 0.5, ctaY + ctaH * 0.355, {
       weight: 900,
       size: Math.max(23, Math.min(29, ctaH * 0.34)),
       color: '#fffef8',
@@ -675,11 +745,11 @@ function drawU02Lobby(
   });
   hits.push({ id: 'open_levels', x: dockX, y: subY, w: subW, h: subH });
 
-  // Right secondary yellow-cream pill: 每日特调 ×2 (measured core_cy = 0.506!)
+  // Right secondary yellow-cream pill: 每日挑战 ×2 (measured core_cy = 0.506!)
   const rPillX = dockX + subW + subGap;
   st.motion.withButtonTransform(ctx, 'open_daily', rPillX + subW * 0.5, subY + subH * 0.5, () => {
     kit.drawPill(ctx, 'btn_cta_yellow_stripe', rPillX, subY, subW, subH, 0.34);
-    drawRoundedText(ctx, '每日特调 ×2', rPillX + subW * 0.5, subY + subH * 0.505, {
+    drawRoundedText(ctx, '每日挑战 ×2', rPillX + subW * 0.5, subY + subH * 0.505, {
       weight: 800,
       size: Math.max(13, Math.min(15, subW * 0.095)),
       color: '#5b3f2b',
@@ -884,7 +954,7 @@ function drawU07LevelMap(
         });
       }
     } else {
-      const modeTag = lvDef?.archetype === 'order' ? '点单' : '出杯';
+      const modeTag = lvDef?.archetype === 'order' ? '点单' : '打包';
       drawRoundedText(ctx, modeTag, cx + drawCardW * 0.5, cy + cardH * 0.68, {
         weight: 700,
         size: Math.max(9.5, drawCardW * 0.19),
@@ -909,7 +979,7 @@ function drawU07LevelMap(
   const dailyW = gridW - backW - 8;
   kit.drawPill(ctx, 'cta_primary_teal_arched', dailyX, botBarY, dailyW, botBarH, 0.28);
   kit.drawContain(ctx, 'icon_leaf_mint', dailyX + 20, botBarY + botBarH * 0.46, 18, 18);
-  drawRoundedText(ctx, '每日特调 · 双倍积分', dailyX + dailyW * 0.54, botBarY + botBarH * 0.46, {
+  drawRoundedText(ctx, '每日挑战 · 双倍积分', dailyX + dailyW * 0.54, botBarY + botBarH * 0.46, {
     weight: 900,
     size: Math.max(12.5, Math.min(15.5, dailyW * 0.080)),
     color: '#fffef8',
@@ -932,7 +1002,7 @@ function drawU08CollectionBook(
   const curUnlockedLv = Math.max(5, highestUnlockedLevel(st.completedIds));
   const unlockedCount = SKU_LIST.filter((s) => curUnlockedLv >= SKU_BOOK_META[s.id].unlockLv).length;
 
-  drawRoundedText(ctx, '吧台图鉴', m.x + m.w * 0.14, hdrY, {
+  drawRoundedText(ctx, '美食图鉴', m.x + m.w * 0.14, hdrY, {
     weight: 900,
     size: Math.max(22, m.w * 0.068),
     color: '#5a3d29',
@@ -958,8 +1028,8 @@ function drawU08CollectionBook(
 
   const halfW = tabW * 0.5;
   const tabs: Array<{ key: 'skus' | 'mechanics'; label: string }> = [
-    { key: 'skus', label: '特调与点心' },
-    { key: 'mechanics', label: '吧台机关' },
+    { key: 'skus', label: '饮品与甜品' },
+    { key: 'mechanics', label: '玩法机关' },
   ];
   for (let i = 0; i < 2; i++) {
     const sx = tabX + i * halfW;
@@ -1019,7 +1089,7 @@ function drawU08CollectionBook(
         const py = cy + cardH * 0.56;
         kit.drawPill(ctx, 'pill_olive_badge', px, py, pillW, pillH, 0.34);
         const count = st.skuServedCounts[sku.id] ?? 0;
-        drawRoundedText(ctx, `出杯 ${count}`, px + pillW * 0.5, py + pillH * 0.482, {
+        drawRoundedText(ctx, `售出 ${count}`, px + pillW * 0.5, py + pillH * 0.482, {
           weight: 800,
           size: Math.max(10, pillH * 0.50),
           color: '#fffef8',
@@ -1069,24 +1139,24 @@ function drawU08CollectionBook(
       });
     }
   } else {
-    // Tab 2: 吧台机关 (Bar Mechanics Reference — crisp horizontal pastel wave cards!)
+    // Tab 2: 玩法机关 (Seaside Stall Mechanics Reference — crisp horizontal pastel wave cards!)
     const items: Array<{ sprite: BrimSpriteId; title: string; desc: string; theme: 'mint' | 'peach' | 'yellow' | 'sky' }> = [
       {
         sprite: 'icon_goal_cooler',
-        title: '麻绳海滩冰桶',
-        desc: '贴着冰桶四周完成满 6 出杯，即可逐层解开麻绳解锁空位！',
+        title: '绑带海滩冰桶',
+        desc: '贴着冰桶四周完成满 6 打包，即可逐层解开绑带解锁空位！',
         theme: 'yellow',
       },
       {
-        sprite: 'vfx_sticker_combo2',
-        title: '双杯齐发连消',
-        desc: '把双色托盘摆在中央空格，一次落盘引爆双杯连击赢高分！',
+        sprite: 'icon_star_filled',
+        title: '连续打包加分',
+        desc: '把双色托盘摆在中央空格，连续打包触发高倍连击赢高分！',
         theme: 'mint',
       },
       {
         sprite: 'icon_tool_hammer',
         title: '碎盘锤解围',
-        desc: '吧台拥挤时轻点碎盘锤，直接敲开冰桶或清空占格托盘。',
+        desc: '桌面拥挤时轻点碎盘锤，直接敲开冰桶或清空占格托盘。',
         theme: 'peach',
       },
       {
@@ -1138,7 +1208,7 @@ function drawU09DailySpecial(
   const m = drawCloudModalShell(ctx, W, H, safe, kit, hits);
   const hdrY = m.y + m.h * 0.068;
 
-  drawRoundedText(ctx, '每日特调', m.x + m.w * 0.09, hdrY, {
+  drawRoundedText(ctx, '每日挑战', m.x + m.w * 0.09, hdrY, {
     weight: 900,
     size: Math.max(22, m.w * 0.068),
     color: '#5a3d29',
@@ -1178,12 +1248,12 @@ function drawU09DailySpecial(
     size: 11,
     color: '#fffef8',
   });
-  drawRoundedText(ctx, '日落蜜桃特调局', rightCx, banY + banH * 0.53, {
+  drawRoundedText(ctx, '日落海滩美食局', rightCx, banY + banH * 0.53, {
     weight: 900,
     size: Math.max(17, m.w * 0.050),
     color: '#5a3d29',
   });
-  drawRoundedText(ctx, '完成 6 份吧客点单 · 冲榜积分 ×2', rightCx, banY + banH * 0.79, {
+  drawRoundedText(ctx, '完成 6 份海边点单 · 冲榜积分 ×2', rightCx, banY + banH * 0.79, {
     weight: 700,
     size: 11,
     color: '#78553b',
@@ -1269,7 +1339,7 @@ function drawU09DailySpecial(
   const ctaX = m.x + (m.w - ctaW) * 0.5;
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
   kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 22, ctaY + ctaH * 0.45, ctaH * 0.82, ctaH * 0.86);
-  drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日特调' : '开始今日特调', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
+  drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日挑战' : '开始今日挑战', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(16, ctaH * 0.36),
     color: '#fffef8',
@@ -1446,7 +1516,7 @@ function drawU11Jukebox(
   const m = drawCloudModalShell(ctx, W, H, safe, kit, hits);
   const hdrY = m.y + m.h * 0.068;
 
-  drawRoundedText(ctx, '吧台氛围与点唱机', m.x + m.w * 0.46, hdrY, {
+  drawRoundedText(ctx, '海边天气与点唱机', m.x + m.w * 0.46, hdrY, {
     weight: 900,
     size: Math.max(20, m.w * 0.060),
     color: '#5a3d29',
@@ -1660,7 +1730,7 @@ function drawU13PauseNookPhone(
   const fromGameplay = st.returnScreen === 'gameplay';
   const chIdx = Math.min(CHAPTER_THEMES.length - 1, Math.floor((st.level.id - 1) / 5));
   const chName = CHAPTER_THEMES[chIdx] ?? '海风序曲';
-  drawRoundedText(ctx, fromGameplay ? '营业暂停' : '海滩设置', W * 0.5, phY + phH * 0.145, {
+  drawRoundedText(ctx, fromGameplay ? '游戏暂停' : '海滩设置', W * 0.5, phY + phH * 0.145, {
     weight: 900,
     size: Math.max(21, phW * 0.086),
     color: '#5a3d29',
@@ -1742,7 +1812,7 @@ function drawU13PauseNookPhone(
   };
 
   drawSliderRow('slider_bgm', '背景音乐', st.motion.bgmBar.value, st.muted ? 0 : st.bgmVolume, phY + phH * 0.285);
-  drawSliderRow('slider_sfx', '倒酒与出杯音效', st.motion.sfxBar.value, st.muted ? 0 : st.sfxVolume, phY + phH * 0.395);
+  drawSliderRow('slider_sfx', '气泡与打包音效', st.motion.sfxBar.value, st.muted ? 0 : st.sfxVolume, phY + phH * 0.395);
 
   // Smooth Sliding Haptic Feedback Toggle
   const hapY = phY + phH * 0.512;
@@ -1790,7 +1860,7 @@ function drawU13PauseNookPhone(
   const ctaH = Math.min(phH * 0.102, innerW * (351 / 1172) * 1.06);
   st.motion.withButtonTransform(ctx, 'close_modal', W * 0.5, ctaY + ctaH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', phX + padX, ctaY, innerW, ctaH, 0.28);
-    drawRoundedText(ctx, fromGameplay ? '继续营业' : '保存并返回', W * 0.5, ctaY + ctaH * 0.46, {
+    drawRoundedText(ctx, fromGameplay ? '继续游戏' : '保存并返回', W * 0.5, ctaY + ctaH * 0.46, {
       weight: 900,
       size: Math.max(17, ctaH * 0.37),
       color: '#fffef8',
@@ -1896,12 +1966,12 @@ function drawU14VictoryCard(
 
   kit.draw(ctx, 'panel_nook_miles_card', cX, cY, cW, cH);
 
-  // Center chapter title directly inside panel_nook_miles_card's NATIVE curved cobalt ribbon (measured mid_cy=0.0704)!
+  // Curve chapter title smoothly along panel_nook_miles_card's NATIVE arched cobalt ribbon!
   const chNum = Math.floor((st.level.id - 1) / 5) + 1;
   const chName = CHAPTER_THEMES[Math.min(CHAPTER_THEMES.length - 1, chNum - 1)] ?? '海风序曲';
   const isChapterBoss = st.level.id % 5 === 0;
   const ribCopy = isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
-  drawRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, {
+  drawArcedRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, cH * 0.015, {
     weight: 900,
     size: Math.max(14, cW * 0.047),
     color: '#fffef8',
@@ -1911,10 +1981,10 @@ function drawU14VictoryCard(
   // Headline centered cleanly below native cobalt ribbon
   const headline =
     st.lastEarnedStars >= 3
-      ? '三星完美 · 悠闲打烊'
+      ? '三星完美 · 满载而归'
       : st.lastEarnedStars === 2
-        ? '两星通关 · 清爽出杯'
-        : '顺利打烊 · 再接再厉';
+        ? '两星通关 · 干得漂亮'
+        : '顺利过关 · 再接再厉';
   drawRoundedText(ctx, headline, W * 0.5, cY + cH * 0.198, {
     weight: 900,
     size: Math.max(19, cW * 0.062),
@@ -2097,7 +2167,7 @@ function drawU15RescueModal(
   drawRoundedText(ctx, '提示', 0, 0, { weight: 900, size: Math.max(15, cW * 0.046), color: '#fffef8' });
   ctx.restore();
 
-  const title = st.snap.lossReason === 'out_of_deals' ? '发牌已全部用完' : '吧台空位已满';
+  const title = st.snap.lossReason === 'out_of_deals' ? '发牌已全部用完' : '桌面空位已满';
   drawRoundedText(ctx, title, W * 0.5, cY + cH * 0.225, {
     weight: 900,
     size: Math.max(22, cW * 0.070),

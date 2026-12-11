@@ -953,12 +953,12 @@ export function createSloshLiquidMaterial(
         vec3 gradCol = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.52, vH));
         gradCol = mix(gradCol, uTopColor, smoothstep(0.42, 0.96, vH));
 
-        // 2. Beer-Lambert optical core translucency (deeper saturation near rim, bright glowing caustic core!)
-        float coreTrans = pow(ndv, 1.25) * (1.0 - uCloudiness * 0.55) * (1.0 - isTop);
-        float causticCore = smoothstep(0.10, 0.65, vH) * (1.0 - smoothstep(0.65, 0.98, vH)) * coreTrans;
-        vec3 sideCol = gradCol * (0.64 + 0.50 * ndl) + uGlowColor * (causticCore * 0.34 + fresnel * 0.24);
+        // 2. Beer-Lambert optical core translucency (deeper jewel saturation near rim, bright sunlit core!)
+        float coreTrans = pow(ndv, 1.35) * (1.0 - uCloudiness * 0.55) * (1.0 - isTop);
+        float causticCore = smoothstep(0.08, 0.62, vH) * (1.0 - smoothstep(0.64, 0.98, vH)) * coreTrans;
+        vec3 sideCol = gradCol * (0.72 + 0.42 * ndl) + uGlowColor * (causticCore * 0.22 + fresnel * 0.16);
         // Subtle sunlit bottom refraction bounce right above the thick crystal glass base!
-        float baseBounce = smoothstep(0.28, 0.0, vH) * (0.22 - uCloudiness * 0.12);
+        float baseBounce = smoothstep(0.24, 0.0, vH) * (0.16 - uCloudiness * 0.08);
         sideCol += uGlowColor * baseBounce;
 
         // 3. Rising cylindrical effervescent micro-carbonation bubbles!
@@ -971,24 +971,28 @@ export function createSloshLiquidMaterial(
           vec2 off = vec2(hash21(bCell + 11.3) - 0.5, hash21(bCell + 27.1) - 0.5) * 0.45;
           float dB = length(bF - off);
           float bub = smoothstep(0.16, 0.04, dB) * step(0.45, rnd) * smoothstep(0.05, 0.30, vH);
-          sideCol += mix(uGlowColor, vec3(1.0), 0.65) * bub * 0.62 * uBubbleStrength;
+          sideCol += mix(uGlowColor, vec3(1.0), 0.72) * bub * 0.52 * uBubbleStrength;
         }
 
-        // 4. Glossy curved TOP LIQUID SURFACE (meniscus rim ring + concentric slosh ripples + sky mirror!)
-        float rippleWave = sin(radialFrac * 22.0 - uTime * 4.8 - vTiltMag * 5.0) * 0.5 + 0.5;
-        float meniscusRim = smoothstep(0.66, 0.96, radialFrac);
-        vec3 topCol = mix(uTopColor, uGlowColor, 0.28 + meniscusRim * 0.52);
-        topCol = mix(topCol, vec3(1.0, 0.99, 0.96), meniscusRim * (0.28 + uCloudiness * 0.22));
-        topCol *= 0.88 + 0.16 * ndl + 0.06 * rippleWave;
-        // Soft overhead sky-blue specular sheen across liquid surface
-        topCol += vec3(0.88, 0.96, 1.0) * fresnel * 0.32;
+        // 4. Glossy jewel-clear TOP LIQUID SURFACE (rich colored core + crisp sunlit meniscus rim — ZERO milky washout!)
+        float rippleWave = sin(radialFrac * 20.0 - uTime * 4.6 - vTiltMag * 5.0) * 0.5 + 0.5;
+        float meniscusRim = smoothstep(0.74, 0.98, radialFrac);
+        float centerDepth = 1.0 - smoothstep(0.0, 0.78, radialFrac);
+        vec3 topCol = mix(uTopColor, uMidColor, centerDepth * 0.48);
+        topCol = mix(topCol, uGlowColor, meniscusRim * 0.54);
+        topCol = mix(topCol, vec3(1.0, 0.99, 0.97), meniscusRim * (0.18 + uCloudiness * 0.12));
+        topCol *= 0.88 + 0.16 * ndl + 0.04 * rippleWave;
+        // Delicate sky reflection only on grazing top edge
+        topCol += vec3(0.92, 0.97, 1.0) * pow(fresnel, 1.35) * 0.18;
 
         vec3 col = mix(sideCol, topCol, isTop);
-        col += vec3(1.0, 0.98, 0.93) * (specKey + specBack) * mix(0.95, 1.30, isTop);
+        col += vec3(1.0, 0.99, 0.95) * (specKey * 0.92 + specBack * 0.45) * mix(0.85, 1.15, isTop);
 
         // Clean jewel-like optical opacity (rich color readability + crisp glass clarity!)
-        float alpha = mix(0.86, 0.96, uCloudiness * 0.55 + isTop * 0.24 + fresnel * 0.18);
-        gl_FragColor = vec4(col, clamp(alpha, 0.82, 0.98));
+        float alpha = mix(0.84, 0.95, uCloudiness * 0.50 + isTop * 0.22 + fresnel * 0.18);
+        gl_FragColor = vec4(col, clamp(alpha, 0.80, 0.97));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1073,17 +1077,17 @@ export function createSalonMaterials(): SalonMaterialBank {
   wallTileNorm.repeat.set(3.2, 0.9);
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf4fcff,
+    color: 0xf6fdff,
     transparent: true,
-    opacity: 0.20,
-    roughness: 0.06,
+    opacity: 0.22,
+    roughness: 0.05,
     metalness: 0.0,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.05,
+    clearcoat: 0.96,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.12,
     depthWrite: false,
   });
-  enhanceCrystalGlass(glassMat, 0.095, 0.68, 0.46);
+  enhanceCrystalGlass(glassMat, 0.11, 0.76, 0.54);
 
   const clocheMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -1118,14 +1122,14 @@ export function createSalonMaterials(): SalonMaterialBank {
 
   const glossyDessertMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.17,
+    roughness: 0.11,
     metalness: 0.0,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.10,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.06,
     vertexColors: true,
-    envMapIntensity: 0.85,
+    envMapIntensity: 0.96,
   });
-  enhanceSoftFoodPbr(glossyDessertMat, 0.10, 0.08);
+  enhanceSoftFoodPbr(glossyDessertMat, 0.09, 0.07);
 
   const tileCounterMat = new THREE.MeshPhysicalMaterial({
     map: tileSet.map,

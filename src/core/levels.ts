@@ -28,7 +28,7 @@ export const CHAPTER_THEMES: readonly string[] = [
   '玻璃秘境',
   '樱花茶会',
   '抹茶工坊',
-  '椰林微醺',
+  '椰林冰沙',
   '焦糖钟楼',
   '蓝莓花园',
   '蜜桃日落',
@@ -47,33 +47,33 @@ export const CHAPTER_THEMES: readonly string[] = [
 ];
 
 const TIER_SUFFIXES: Record<DifficultyTier, readonly string[]> = {
-  easy: ['双响微风', '悠闲特调', '海风小憩', '海盐舒芙蕾', '清爽小调', '日光特饮'],
-  medium: ['冰桶派对', '麻绳解扣', '海湾木桥', '吧台连击', '香草阶梯', '玻璃扩桌'],
-  hard: ['多层冰桶', '暗香迷廊', '高定特调', '回廊巧思', '星光叠影', '风铃试炼'],
-  super_hard: ['吧台大考', '主调臻选', '黄金满贯', '极难盛宴', '星辰巅峰', '终极海风'],
+  easy: ['海风轻拂', '悠闲下午', '海边小憩', '海盐舒芙蕾', '清爽甜点', '日光果饮'],
+  medium: ['冰桶派对', '绑带解扣', '海湾木桥', '海边连消', '香草阶梯', '玻璃扩桌'],
+  hard: ['多层冰桶', '暗香迷廊', '夏日甜品', '回廊巧思', '星光叠影', '风铃试炼'],
+  super_hard: ['旺季大考', '美味臻选', '黄金满贯', '极难盛宴', '星辰巅峰', '终极海风'],
 };
 
 const ARCHETYPE_TIPS: Record<LevelArchetype, readonly string[]> = {
-  tutorial: ['将下方托盘拖到相邻空格，同款会自动聚拢凑满 6 份自动出杯！'],
+  tutorial: ['将下方托盘拖到相邻空格，同款会自动聚拢凑满 6 份自动打包！'],
   domino: [
-    '开局双响彩蛋！把首盘双色托盘放到中心空位，一子引爆双杯连击！',
-    '爽快多米诺开局：先触发中央双响连锁，再顺势收割剩余订单～',
+    '开局双响彩蛋！把首盘双色托盘放到中心空位，一子引爆连续打包！',
+    '爽快多米诺开局：先触发中央连续打包，再顺势收割剩余订单～',
   ],
   order: [
-    '轻松解压节奏：留好中央四通空位作中转，随时触发一盘双杯连锁！',
-    '把接近满 6 份的托盘集中放在相邻格，畅享丝滑出杯手感',
+    '轻松解压节奏：留好中央四通空位作中转，随时触发连续打包连击！',
+    '把接近满 6 份的托盘集中放在相邻格，畅享丝滑打包手感',
   ],
   ribbon_sweep: [
-    '冰桶大扫除！贴着麻绳冰桶上下左右满 6 出杯，层层解绳腾出大空间',
-    '优先围绕中央冰桶群凑 6 出杯，一次满杯可同时震开相邻多座冰桶！',
+    '冰桶大扫除！贴着绑带冰桶上下左右满 6 打包，层层解扣腾出大空间',
+    '优先围绕中央冰桶群凑 6 打包，一次打包可同时震开相邻多座冰桶！',
   ],
   cloche_expand: [
-    '先紧后松扩桌局！完成前几次出杯揭开玻璃罩，吧台立刻豁然开朗',
+    '先紧后松扩桌局！完成前几次打包揭开玻璃罩，桌面立刻豁然开朗',
     '玻璃罩数字归零自动扩桌，前期集中同款避免混色占满中心格',
   ],
   boss: [
     '章节极难 Boss！稳住中央中转位，先破冰桶、揭玻璃罩再冲刺收官！',
-    '吧台终极大考：开局先清外围薄桶腾空间，关键时刻善用三件道具！',
+    '海边旺季终极大考：开局先清外围冰桶腾空间，关键时刻善用三件道具！',
   ],
 };
 
@@ -98,8 +98,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     parMoves: 7,
     assistBias: 0.85,
     title: '海岛初见面',
-    subtitle: '新手引导 · 拖放托盘自动归类满六出杯',
-    tip: '将下方托盘拖到相邻空格，同款会自动吸附凑满 6 份出杯！',
+    subtitle: '新手引导 · 拖放托盘自动归类满六打包',
+    tip: '将下方托盘拖到相邻空格，同款会自动吸附凑满 6 份打包！',
     rows: 3,
     cols: 3,
     layout: [
@@ -143,8 +143,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     parMoves: 10,
     assistBias: 0.82,
     title: '双响甜心链',
-    subtitle: '一盘居中 · 同时引爆两侧双杯连击',
-    tip: '把首盘双色托盘放到正中空位，体验一次落盘同时双杯齐发的治愈连击！',
+    subtitle: '一盘居中 · 同时引爆两侧连续打包',
+    tip: '把首盘双色托盘放到正中空位，体验一次落盘连续打包的治愈连击！',
     rows: 3,
     cols: 3,
     layout: [
@@ -184,9 +184,9 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     archetype: 'ribbon_sweep',
     parMoves: 14,
     assistBias: 0.70,
-    title: '初解麻绳桶',
-    subtitle: '新机制 · 贴邻满六出杯震开麻绳冰桶',
-    tip: '在麻绳冰桶上下左右任意一格凑满 6 份出杯，即可震开 1 层麻绳腾出空位！',
+    title: '初解绑带桶',
+    subtitle: '新机制 · 贴邻满六打包震开绑带冰桶',
+    tip: '在绑带冰桶上下左右任意一格凑满 6 份打包，即可震开 1 层绑带腾出空位！',
     rows: 4,
     cols: 3,
     layout: [
@@ -228,8 +228,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     parMoves: 19,
     assistBias: 0.56,
     title: '双层冰桶塔',
-    subtitle: '进阶演练 · 围拆双层麻绳冰桶',
-    tip: '中央双层冰桶需贴邻出杯两次解绳，先破下方薄冰桶打开南北通道！',
+    subtitle: '进阶演练 · 围拆双层绑带冰桶',
+    tip: '中央双层冰桶需贴邻打包两次解扣，先破下方冰桶打开南北通道！',
     rows: 4,
     cols: 3,
     layout: [
@@ -272,9 +272,9 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     archetype: 'boss',
     parMoves: 23,
     assistBias: 0.48,
-    title: '海风吧台初考',
-    subtitle: '第 1 章吧台 Boss · 三桶连破大爽局',
-    tip: '第一章压轴大考！贴着中央三座冰桶连续出杯，体验一举震开的解压快感！',
+    title: '海滩小铺初考',
+    subtitle: '第 1 章旺季 Boss · 三桶连破大爽局',
+    tip: '第一章压轴大考！贴着中央三座冰桶连续打包，体验一举震开的解压快感！',
     rows: 4,
     cols: 3,
     layout: [
@@ -318,8 +318,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     parMoves: 15,
     assistBias: 0.80,
     title: '玻璃罩初揭幕',
-    subtitle: '新机制 · 累计出杯自动揭罩扩桌',
-    tip: '玻璃罩上标有数字，全盘任意位置每出杯一次数字减 1，归零自动扩桌！',
+    subtitle: '新机制 · 累计打包自动揭罩扩桌',
+    tip: '玻璃罩上标有数字，全盘任意位置每打包一次数字减 1，归零自动扩桌！',
     rows: 4,
     cols: 3,
     layout: [
@@ -360,8 +360,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     parMoves: 15,
     assistBias: 0.78,
     title: '贝壳十字岛',
-    subtitle: '异形吧台 · 四向中心畅快连击',
-    tip: '四角镂空的十字海景台！把双色盘放正中枢纽格，轻松引爆多杯连锁！',
+    subtitle: '异形桌面 · 四向中心畅快连消',
+    tip: '四角镂空的十字海景桌！把双色盘放正中枢纽格，轻松引爆连续打包！',
     rows: 4,
     cols: 3,
     layout: [
@@ -403,7 +403,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.56,
     title: '海湾独木桥',
     subtitle: '咽喉拓扑 · 破桥旁冰桶拓宽双岛通道',
-    tip: '上下海岛仅靠中央木桥相连，贴桥出杯震碎两翼冰桶即可立刻拓宽通道！',
+    tip: '上下海岛仅靠中央木桥相连，贴桥打包震碎两翼冰桶即可立刻拓宽通道！',
     rows: 4,
     cols: 3,
     layout: [
@@ -447,7 +447,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.40,
     title: '焦糖玻璃迷廊',
     subtitle: '双机制合体 · 冰桶与玻璃罩双线并进',
-    tip: '贴冰桶出杯同时给玻璃罩充能一箭双雕！先开 3 盒顶罩，再破中轴双层冰桶！',
+    tip: '贴冰桶打包同时给玻璃罩充能一箭双雕！先开 3 盒顶罩，再破中轴双层冰桶！',
     rows: 4,
     cols: 3,
     layout: [
@@ -490,9 +490,9 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     archetype: 'boss',
     parMoves: 28,
     assistBias: 0.32,
-    title: '落日吧台大满贯',
+    title: '落日美食大满贯',
     subtitle: '第 2 章极难 Boss · 玻璃罩 × 三层重冰桶',
-    tip: '首座三层重冰桶登场！先出 3 杯揭顶角玻璃罩，再集中火力围拆中央重桶！',
+    tip: '首座三层重冰桶登场！先打包 3 盒揭顶角玻璃罩，再集中火力围拆中央重桶！',
     rows: 4,
     cols: 3,
     layout: [
@@ -538,7 +538,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.80,
     title: '樱风解压茶歇',
     subtitle: '第 3 章轻松开场 · 满盘丝滑连消回血',
-    tip: 'Boss 后的轻松茶歇局！顺手破开中央小冰桶，尽享一连串丝滑出杯！',
+    tip: 'Boss 后的轻松茶歇局！顺手破开中央小冰桶，尽享一连串丝滑打包！',
     rows: 4,
     cols: 3,
     layout: [
@@ -629,7 +629,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.50,
     title: '樱花冰桶环岛',
     subtitle: '外环剥洋葱 · 围攻中央冰桶岛',
-    tip: '绕着中央三座冰桶外环贴边出杯，打通中心后立刻释放大片连消空地！',
+    tip: '绕着中央三座冰桶外环贴边打包，打通中心后立刻释放大片连消空地！',
     rows: 4,
     cols: 3,
     layout: [
@@ -1761,7 +1761,7 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     archetype: 'order',
     parMoves: 24,
     assistBias: 0.48,
-    title: `今日特调 #${seed % 1000}`,
+    title: `今日挑战 #${seed % 1000}`,
     subtitle: '随机种子挑战 · 公平发牌拼最高连击',
     tip: '固定随机种子生成，随时可重开刷更高连击与更少步数',
     rows: 4,

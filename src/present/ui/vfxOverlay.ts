@@ -4,11 +4,12 @@
 //      cooler opens fire at the exact millisecond the 3D transfers finish & packs pop!
 //   2. Fires `onArcArrive(arcKind, sku, toX, toY)` when each flying pill hits the Top Goal Island so the
 //      HUD counter & spring progress bar jump/squish-pop right on impact!
-//   3. Exposes `hasActiveArcs()` so End-of-Level choreography waits for all flying pills to land before
-//      popping the Victory / Rescue modal!
+//   3. Preserves 100% of our original hand-painted NB3 die-cut stickers (`vfx_sticker_combo2`,
+//      `vfx_sticker_combo3`, `vfx_sticker_perfect_clear`) with live BrimBreezeRounded cheerful
+//      interjections ("好耶！/ 奈斯！/ 棒呆！/ 太秀啦！" + "×N") rendered right on the sticker!
 
 import type { SkuId } from '../../core/skus';
-import { drawRoundedText, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
+import { drawArcedRoundedText, drawRoundedText, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
 import { easeOutBack, jellyWave } from './uiMotion';
 
 export type VfxEventKind =
@@ -27,6 +28,7 @@ export type ArcGoalKind = 'pack' | 'cooler' | 'stamp';
 export interface SpawnVfxOptions {
   delay?: number;
   sku?: SkuId;
+  comboCount?: number;
 }
 
 interface DelayedSpawn {
@@ -38,6 +40,7 @@ interface DelayedSpawn {
   scoreText?: string;
   targetPt?: [number, number] | null;
   sku?: SkuId;
+  comboCount?: number;
 }
 
 interface FloatingSticker {
@@ -49,6 +52,14 @@ interface FloatingSticker {
   dur: number;
   driftY: number;
   rot: number;
+  /** Optional live headline rendered in the exact tilted NB3 sticker style inside the blank original sticker! */
+  liveHeadline?: string;
+  /** Optional second line inside the sticker (e.g. "×2", "×3", "×4", "×5") */
+  liveMult?: string;
+  liveTextColor?: string;
+  liveStrokeColor?: string;
+  liveTextTilt?: number;
+  /** Optional score chip floating cleanly right below the sticker (e.g. "+250") */
   subLabel?: string;
   alwaysShowSubLabel?: boolean;
 }
@@ -86,6 +97,61 @@ interface BurstParticle {
   dur: number;
 }
 
+/** Maps any combo streak >= 2 onto our exact original NB3 hand-painted sticker art + cheerful Chinese interjection! */
+function getComboStickerSpec(comboCount: number): {
+  spriteId: BrimSpriteId;
+  headline: string;
+  mult: string;
+  textColor: string;
+  strokeColor?: string;
+  tilt: number;
+  baseW: number;
+} {
+  const n = Math.max(2, Math.round(comboCount));
+  if (n === 2) {
+    return {
+      spriteId: 'vfx_sticker_combo2',
+      headline: '好耶！',
+      mult: '×2',
+      textColor: '#663a1a',
+      strokeColor: '#fff8e2',
+      tilt: -0.105,
+      baseW: 162,
+    };
+  }
+  if (n === 3) {
+    return {
+      spriteId: 'vfx_sticker_combo3',
+      headline: '奈斯！',
+      mult: '×3',
+      textColor: '#663a1a',
+      strokeColor: '#fff8e4',
+      tilt: -0.102,
+      baseW: 172,
+    };
+  }
+  if (n === 4) {
+    return {
+      spriteId: 'vfx_sticker_combo3',
+      headline: '棒呆！',
+      mult: '×4',
+      textColor: '#663a1a',
+      strokeColor: '#fff8e4',
+      tilt: -0.102,
+      baseW: 178,
+    };
+  }
+  return {
+    spriteId: 'vfx_sticker_perfect_clear',
+    headline: '太秀啦！',
+    mult: `×${n}`,
+    textColor: '#fffdf2',
+    strokeColor: undefined,
+    tilt: -0.075,
+    baseW: 192,
+  };
+}
+
 export class BrimVfxOverlay {
   private readonly pending: DelayedSpawn[] = [];
   private readonly stickers: FloatingSticker[] = [];
@@ -121,11 +187,6 @@ export class BrimVfxOverlay {
     this.particles.length = 0;
   }
 
-  /**
-   * Spawns choreographed non-blocking feedback (optionally delayed to synchronize with 3D flights/packs):
-   * - pack_single / cooler_open / served_ok fly swiftly up to targetPt (the matching Goal HUD card!)
-   * - combo2 / combo3 / perfect_clear / level_clear float cleanly inside the open seaside vista window!
-   */
   spawn(
     kind: VfxEventKind,
     x: number,
@@ -146,10 +207,11 @@ export class BrimVfxOverlay {
         scoreText,
         targetPt,
         sku: opts?.sku,
+        comboCount: opts?.comboCount,
       });
       return;
     }
-    this.spawnImmediate(kind, x, y, viewW, scoreText, targetPt, opts?.sku);
+    this.spawnImmediate(kind, x, y, viewW, scoreText, targetPt, opts?.sku, opts?.comboCount);
   }
 
   private spawnImmediate(
@@ -160,6 +222,7 @@ export class BrimVfxOverlay {
     scoreText?: string,
     targetPt?: [number, number] | null,
     sku?: SkuId,
+    comboCount?: number,
   ): void {
     const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
     const gx = targetPt ? targetPt[0] : viewW * 0.5;
@@ -215,7 +278,7 @@ export class BrimVfxOverlay {
         ctrlY: Math.min(y, gy) - 18 * scale,
         toX: gx,
         toY: gy,
-        label: '出杯完成!',
+        label: '打包完成!',
         pillSprite: 'tag_streak_coral',
         textColor: '#fffef8',
         iconId: 'vfx_pt_star_gold',
@@ -225,43 +288,34 @@ export class BrimVfxOverlay {
         arrived: false,
       });
       this.spawnParticles(gx, gy, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 6, scale * 0.84);
-    } else if (kind === 'combo2') {
+    } else if (kind === 'combo2' || kind === 'combo3') {
+      const cnt = comboCount ?? (kind === 'combo3' ? 3 : 2);
+      const spec = getComboStickerSpec(cnt);
       this.stickers.push({
-        spriteId: 'vfx_sticker_combo2',
+        spriteId: spec.spriteId,
         x,
         y,
-        baseW: 156 * scale,
+        baseW: spec.baseW * scale,
         t: 0,
-        dur: 1.72,
+        dur: cnt >= 3 ? 1.88 : 1.72,
         driftY: -26 * scale,
-        rot: -0.025,
-        subLabel: scoreText ?? '+250',
+        rot: cnt % 2 === 0 ? -0.022 : 0.020,
+        liveHeadline: spec.headline,
+        liveMult: spec.mult,
+        liveTextColor: spec.textColor,
+        liveStrokeColor: spec.strokeColor,
+        liveTextTilt: spec.tilt,
+        subLabel: scoreText,
+        alwaysShowSubLabel: Boolean(scoreText),
       });
       this.spawnParticles(
         x,
         y,
-        ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_mint_leaf'],
-        10,
-        scale * 0.92,
-      );
-    } else if (kind === 'combo3') {
-      this.stickers.push({
-        spriteId: 'vfx_sticker_combo3',
-        x,
-        y,
-        baseW: 178 * scale,
-        t: 0,
-        dur: 1.88,
-        driftY: -28 * scale,
-        rot: 0.02,
-        subLabel: scoreText ?? '+500',
-      });
-      this.spawnParticles(
-        x,
-        y,
-        ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_wind_ring'],
-        13,
-        scale * 0.96,
+        cnt >= 3
+          ? ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_wind_ring']
+          : ['vfx_pt_star_gold', 'vfx_pt_confetti_quad', 'vfx_pt_mint_leaf'],
+        cnt >= 4 ? 15 : cnt === 3 ? 13 : 10,
+        scale * (cnt >= 3 ? 0.96 : 0.92),
       );
     } else if (kind === 'perfect_clear') {
       this.stickers.push({
@@ -273,6 +327,10 @@ export class BrimVfxOverlay {
         dur: 2.02,
         driftY: -24 * scale,
         rot: 0,
+        liveHeadline: '完美清盘！',
+        liveMult: '★ ALL CLEAR ★',
+        liveTextColor: '#fffdf2',
+        liveTextTilt: -0.072,
       });
       this.spawnParticles(
         x,
@@ -291,8 +349,10 @@ export class BrimVfxOverlay {
         dur: 1.98,
         driftY: -20 * scale,
         rot: 0,
-        subLabel: scoreText ?? '满杯通关 · 悠闲打烊!',
-        alwaysShowSubLabel: true,
+        liveHeadline: '过关啦！',
+        liveMult: scoreText ?? '全部打包完成！',
+        liveTextColor: '#fffdf2',
+        liveTextTilt: -0.072,
       });
       this.spawnParticles(
         x,
@@ -329,19 +389,26 @@ export class BrimVfxOverlay {
   }
 
   /** Pinned demo combo banner in the open Seaside Vista window for U06 QA screenshots! */
-  spawnPinnedComboDemo(cx: number, cy: number, viewW: number): void {
+  spawnPinnedComboDemo(cx: number, cy: number, viewW: number, comboCount = 2): void {
     this.clear();
     const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
+    const spec = getComboStickerSpec(comboCount);
     this.stickers.push({
-      spriteId: 'vfx_sticker_combo2',
+      spriteId: spec.spriteId,
       x: cx,
       y: cy,
-      baseW: 154 * scale,
-      t: 0.22,
+      baseW: spec.baseW * scale,
+      t: 0.24,
       dur: 6.0,
       driftY: -4 * scale,
       rot: -0.02,
+      liveHeadline: spec.headline,
+      liveMult: spec.mult,
+      liveTextColor: spec.textColor,
+      liveStrokeColor: spec.strokeColor,
+      liveTextTilt: spec.tilt,
       subLabel: '+250',
+      alwaysShowSubLabel: true,
     });
     this.spawnParticles(cx, cy + 4, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_confetti_quad'], 6, scale * 0.86);
     for (let i = 0; i < 6; i++) this.update(0.016);
@@ -400,13 +467,12 @@ export class BrimVfxOverlay {
   update(dt: number): void {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
 
-    // Step delayed VFX spawns cleanly in frame time!
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const d = this.pending[i];
       d.wait -= cdt;
       if (d.wait <= 0) {
         this.pending.splice(i, 1);
-        this.spawnImmediate(d.kind, d.x, d.y, d.viewW, d.scoreText, d.targetPt, d.sku);
+        this.spawnImmediate(d.kind, d.x, d.y, d.viewW, d.scoreText, d.targetPt, d.sku, d.comboCount);
       }
     }
 
@@ -452,10 +518,8 @@ export class BrimVfxOverlay {
       kit.drawContain(ctx, p.spriteId, p.x, p.y, sz, sz, p.rot, alpha);
     }
 
-    // 2. Non-Blocking Fly-To-Goal Score Pills (2-phase cozy readable pop-hover -> silky comet arc -> top Goal HUD!)
+    // 2. Non-Blocking Fly-To-Goal Score Pills
     const evalArcPos = (a: FlyingScoreArc, uVal: number): [number, number, number] => {
-      // Phase 1 (0..0.32): elastic launch pop & unhurried readable hover upward above the packed tray (~0.37s!)
-      // Phase 2 (0.32..0.92): graceful cubic ease-in-out glide along Bezier arc into Top Goal Island (~0.69s!)
       const hoverLift = -22 * a.scale * Math.min(1, uVal / 0.32) * (1 - Math.max(0, (uVal - 0.32) / 0.38));
       let e: number;
       if (uVal <= 0.32) {
@@ -480,7 +544,6 @@ export class BrimVfxOverlay {
         a.arcKind === 'cooler' ? '#f6c93b' : a.arcKind === 'stamp' ? '#ee6a59' : '#34bfb0';
       const ribbonCore = '#fff8cf';
 
-      // Continuous 10-segment tapered luminous ribbon trail (emerges smoothly once flight begins!)
       const segs = 10;
       const trailSpan = 0.18;
       const trailVis = Math.min(1, Math.max(0, (u - 0.24) / 0.14)) * fadeEnd;
@@ -516,7 +579,6 @@ export class BrimVfxOverlay {
         }
       }
 
-      // 2 sparkling golden stars riding smoothly in the wake
       if (trailVis > 0.05) {
         for (let tr = 1; tr <= 2; tr++) {
           const te = Math.max(0, e - tr * 0.07);
@@ -529,7 +591,6 @@ export class BrimVfxOverlay {
         }
       }
 
-      // Cute elastic launch pop -> steady readable hover -> silky glide -> squash on arrival!
       let sx = 1;
       let sy = 1;
       if (u < 0.16) {
@@ -571,7 +632,7 @@ export class BrimVfxOverlay {
       ctx.restore();
     }
 
-    // 3. Space-Layered Celebration Stickers (Q-bouncy jelly pop-in + comfortable readable hold in the Seaside Vista!)
+    // 3. Original Hand-Painted NB3 Celebration Stickers + Live Rounded Cheer Text ("好耶！×2", "奈斯！×3", "棒呆！×4", "太秀啦！×5+")
     for (const s of this.stickers) {
       const u = Math.min(1, s.t / s.dur);
       let sx = 1.0;
@@ -597,18 +658,58 @@ export class BrimVfxOverlay {
       ctx.translate(s.x, cy);
       ctx.rotate(s.rot * (1 - easeDrift * 0.5));
       ctx.scale(sx, sy);
-      ctx.shadowColor = 'rgba(72, 48, 28, 0.20)';
+      ctx.shadowColor = 'rgba(72, 48, 28, 0.22)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
       kit.draw(ctx, s.spriteId, -dw * 0.5, -dh * 0.5, dw, dh, 1);
+      ctx.shadowColor = 'transparent';
 
-      if (
-        s.subLabel &&
-        (s.alwaysShowSubLabel || s.spriteId === 'vfx_sticker_combo2' || s.spriteId === 'vfx_sticker_combo3')
-      ) {
-        drawRoundedText(ctx, s.subLabel, 0, dh * 0.46, {
+      // Render crisp live BrimBreezeRounded copy inside the original hand-painted sticker (curving cleanly on ribbon banners!)
+      if (s.liveHeadline) {
+        ctx.save();
+        ctx.rotate(s.liveTextTilt ?? -0.10);
+        const len = s.liveHeadline.length;
+        const headSz = dh * (len <= 3 ? 0.34 : len === 4 ? 0.29 : 0.25);
+        const multSz = dh * (s.liveMult && s.liveMult.length <= 3 ? 0.23 : 0.165);
+        const headY = s.liveMult ? -dh * 0.09 : 0;
+        const multY = dh * 0.21;
+        const isRibbon = s.spriteId === 'vfx_sticker_perfect_clear';
+        const headOpts = {
+          weight: 900 as const,
+          size: headSz,
+          color: s.liveTextColor ?? '#663a1a',
+          strokeColor: s.liveStrokeColor,
+          strokeWidth: s.liveStrokeColor ? Math.max(4.6, dh * 0.115) : 0,
+          shadowColor: s.liveStrokeColor ? undefined : 'rgba(24, 48, 128, 0.28)',
+          shadowBlur: s.liveStrokeColor ? 0 : 4,
+          shadowY: s.liveStrokeColor ? 0 : 2,
+          maxWidth: dw * 0.78,
+        };
+        if (isRibbon) {
+          drawArcedRoundedText(ctx, s.liveHeadline, 0, headY, dh * 0.045, headOpts);
+        } else {
+          drawRoundedText(ctx, s.liveHeadline, 0, headY, headOpts);
+        }
+        if (s.liveMult) {
+          drawRoundedText(ctx, s.liveMult, 0, multY, {
+            weight: 900,
+            size: multSz,
+            color: s.liveTextColor ?? '#663a1a',
+            strokeColor: s.liveStrokeColor,
+            strokeWidth: s.liveStrokeColor ? Math.max(3.6, dh * 0.088) : 0,
+            shadowColor: s.liveStrokeColor ? undefined : 'rgba(24, 48, 128, 0.24)',
+            shadowBlur: s.liveStrokeColor ? 0 : 3,
+            shadowY: s.liveStrokeColor ? 0 : 1.5,
+            maxWidth: dw * 0.72,
+          });
+        }
+        ctx.restore();
+      }
+
+      if (s.subLabel && s.alwaysShowSubLabel) {
+        drawRoundedText(ctx, s.subLabel, 0, dh * 0.50, {
           weight: 900,
-          size: Math.max(12.5, dw * 0.092),
+          size: Math.max(12.5, dw * 0.086),
           color: '#fffef8',
           strokeColor: '#6b4528',
           strokeWidth: 3.8,

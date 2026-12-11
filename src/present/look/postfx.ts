@@ -215,6 +215,10 @@ const SunsetGradeShader = {
     uFocusBlur: { value: 0.0 },
     uFocusTint: { value: new THREE.Vector3(1.0, 0.985, 0.94) },
     uFocusTintAmt: { value: 0.0 },
+    uSpotAmt: { value: 0.0 },
+    uSpotA: { value: new THREE.Vector4(-2, -2, 0.01, 0.01) },
+    uSpotB: { value: new THREE.Vector4(-2, -2, 0.01, 0.01) },
+    uSpotC: { value: new THREE.Vector4(-2, -2, 0.01, 0.01) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -234,7 +238,25 @@ const SunsetGradeShader = {
     uniform float uFocusBlur;
     uniform vec3 uFocusTint;
     uniform float uFocusTintAmt;
+    uniform float uSpotAmt;
+    uniform vec4 uSpotA;
+    uniform vec4 uSpotB;
+    uniform vec4 uSpotC;
     varying vec2 vUv;
+
+    float sdSpotBox(vec2 uv, vec4 rect, float aspect) {
+      vec2 d = (abs(uv - rect.xy) - rect.zw) * vec2(aspect, 1.0);
+      return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.022;
+    }
+
+    float computeSpotMask(vec2 uv) {
+      if (uSpotAmt <= 0.002) return 0.0;
+      float aspect = uResolution.x / max(1.0, uResolution.y);
+      float d = sdSpotBox(uv, uSpotA, aspect);
+      d = min(d, sdSpotBox(uv, uSpotB, aspect));
+      d = min(d, sdSpotBox(uv, uSpotC, aspect));
+      return uSpotAmt * smoothstep(0.0, 0.055, d);
+    }
 
     // Khronos PBR Neutral tone mapper: albedo colours come through true under ~1.0 light, a small toe keeps
     // real darks in the shadows, and a shoulder above 0.76 rolls highlights off without clipping.
@@ -259,11 +281,11 @@ const SunsetGradeShader = {
       return mix(lo, hi, step(vec3(0.0031308), c));
     }
 
-    vec3 sampleSceneLinear(vec2 uv) {
+    vec3 sampleSceneLinear(vec2 uv, float blurAmt) {
       vec3 acc = texture2D(tDiffuse, uv).rgb;
-      if (uFocusBlur > 0.004) {
+      if (blurAmt > 0.004) {
         // Creamy 17-tap 2-ring optical shallow-DOF Gaussian bokeh in linear HDR space (zero cost when idle!)
-        vec2 px = (uFocusBlur * 5.2) / max(uResolution, vec2(1.0));
+        vec2 px = (blurAmt * 5.2) / max(uResolution, vec2(1.0));
         vec2 r1 = px * 0.52;
         vec2 r2 = px * 1.00;
         acc *= 0.18;
@@ -290,7 +312,10 @@ const SunsetGradeShader = {
     }
 
     void main() {
-      vec3 col = sampleSceneLinear(vUv) * uExposure;
+      float spotMask = computeSpotMask(vUv);
+      // Gentle, airy optical soft-focus outside FTUE spotlights (never muddy or over-blurred!)
+      float effBlur = max(uFocusBlur, spotMask * 0.46);
+      vec3 col = sampleSceneLinear(vUv, effBlur) * uExposure;
 
       // Subtle Time-of-Day Highlight / Shadow Tint (keeps shadows fresh & airy, never dirty gray!)
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -316,6 +341,11 @@ const SunsetGradeShader = {
       vec2 dc = (vUv - vec2(0.5, 0.48)) * vec2(1.12, 1.04);
       float vig = 1.0 - smoothstep(0.56, 1.18, length(dc)) * uVignette;
       srgb *= vig;
+
+      // Tasteful gentle warm dim outside FTUE tutorial spotlights so unrelated scenery softly recedes without over-darkening!
+      if (spotMask > 0.002) {
+        srgb *= mix(1.0, 0.80, spotMask);
+      }
 
       // Dreamy ACNH atmospheric pastel/evening glaze during level-start goal & difficulty showcase
       if (uFocusTintAmt > 0.002) {
@@ -379,6 +409,18 @@ export class MiamiPostPipeline {
       (u.uFocusTint.value as THREE.Vector3).set(tintRgb[0], tintRgb[1], tintRgb[2]);
     }
     u.uFocusTintAmt.value = Math.max(0, Math.min(0.42, tintAmt));
+  }
+
+  /** Smoothly blurs & softly dims unrelated 3D regions during FTUE tutorial while keeping active focus rects razor-sharp! */
+  setTutorialSpotlight(amt01: number, rects: ReadonlyArray<readonly [number, number, number, number]>): void {
+    const u = this.gradePass.uniforms;
+    u.uSpotAmt.value = Math.max(0, Math.min(1, amt01));
+    const slots = [u.uSpotA.value as THREE.Vector4, u.uSpotB.value as THREE.Vector4, u.uSpotC.value as THREE.Vector4];
+    for (let i = 0; i < 3; i++) {
+      const r = rects[i];
+      if (r) slots[i].set(r[0], r[1], r[2], r[3]);
+      else slots[i].set(-2, -2, 0.01, 0.01);
+    }
   }
 
   applyWeather(w: BlendedWeather): void {

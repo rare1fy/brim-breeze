@@ -434,7 +434,7 @@ export class SalonBoardView {
 
   hitTestGuest(sx: number, sy: number): boolean {
     const [gx, gy] = this.worldToScreen(this.cafeGuest.getWorldCenter());
-    const hitR = Math.max(40, Math.min(68, this.viewW * 0.12));
+    const hitR = Math.max(56, Math.min(92, this.viewW * 0.17));
     return Math.hypot(sx - gx, sy - gy) <= hitR;
   }
 
@@ -533,8 +533,8 @@ export class SalonBoardView {
     iconScene.add(rim);
 
     const iconCam = new THREE.PerspectiveCamera(27, 1, 0.1, 10);
-    iconCam.position.set(0.0, 0.60, 1.34);
-    iconCam.lookAt(0, 0.25, 0);
+    iconCam.position.set(0.0, 0.44, 1.24);
+    iconCam.lookAt(0, 0.20, 0);
 
     const prevTarget = renderer.getRenderTarget();
     const prevClearColor = new THREE.Color();

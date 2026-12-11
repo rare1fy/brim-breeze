@@ -30,14 +30,14 @@ export const TRAY_D = 0.92;
 export const DOCK_OFFSET_Z = 1.10;
 export const HAND_TRAY_Y = -0.09;
 
-/** 6 generously spaced dessert/drink slot coordinates inside a plump milk-white ceramic tray. */
+/** 6 generously spaced dessert/drink slot coordinates inside a plump milk-white ceramic tray (zero neighbor clipping!). */
 export const SLOT_OFFSETS: readonly [number, number][] = [
-  [-0.335, -0.205],
-  [0.0, -0.205],
-  [0.335, -0.205],
-  [-0.335, 0.205],
-  [0.0, 0.205],
-  [0.335, 0.205],
+  [-0.352, -0.216],
+  [0.0, -0.216],
+  [0.352, -0.216],
+  [-0.352, 0.216],
+  [0.0, 0.216],
+  [0.352, 0.216],
 ];
 
 function makeRoundedRectShape(w: number, d: number, r: number): THREE.Shape {

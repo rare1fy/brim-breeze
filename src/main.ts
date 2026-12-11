@@ -40,6 +40,7 @@ interface SaveData {
   dailyCheckedDays: number[];
   dailyLastDate: string;
   supplyLastDate: string;
+  starChestTier: number;
   bgmVolume: number;
   sfxVolume: number;
   muted: boolean;
@@ -80,6 +81,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     dailyCheckedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     dailyLastDate: '',
     supplyLastDate: '',
+    starChestTier: 0,
     bgmVolume: 0.8,
     sfxVolume: 1.0,
     muted: false,
@@ -110,6 +112,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       dailyCheckedDays: Array.isArray(p.dailyCheckedDays) ? p.dailyCheckedDays : defaults.dailyCheckedDays,
       dailyLastDate: typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '',
       supplyLastDate: typeof p.supplyLastDate === 'string' ? p.supplyLastDate : '',
+      starChestTier: typeof p.starChestTier === 'number' && p.starChestTier >= 0 ? Math.floor(p.starChestTier) : 0,
       bgmVolume: typeof p.bgmVolume === 'number' ? Math.max(0, Math.min(1, p.bgmVolume)) : 0.8,
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : 1.0,
       muted: Boolean(p.muted),
@@ -338,7 +341,7 @@ function bootstrap(): void {
         id: 'ftue_step1',
         mood: 'guide',
         theme: 'mint',
-        text: '把左下「玫瑰特调」拖到发光格，同款会自动聚拢，满6份就能出杯哦！',
+        text: '把左下「红粉佳人」拖到发光格，同款会自动聚拢，满6份就能打包哦！',
         canSkip: true,
       });
     } else if (lv.id === 2) {
@@ -346,7 +349,7 @@ function bootstrap(): void {
         id: 'lv2_domino',
         mood: 'wink',
         theme: 'mint',
-        text: '试试把首盘双色托盘放到正中空格，一次触发双杯连锁超解压！',
+        text: '试试把首盘双色托盘放到正中空格，一次触发连消超解压！',
         autoHideSec: 4.5,
       });
     } else if (lv.id === 3) {
@@ -354,7 +357,7 @@ function bootstrap(): void {
         id: 'lv3_cooler',
         mood: 'guide',
         theme: 'mint',
-        text: '新客人带来麻绳冰桶啦！贴着冰桶凑满6份出杯就能解绳腾空位～',
+        text: '客人带来绑带冰桶啦！贴着冰桶凑满6份打包就能解开腾空位～',
         autoHideSec: 4.8,
       });
     } else if (tier === 'super_hard') {
@@ -368,8 +371,8 @@ function bootstrap(): void {
     } else if (tier === 'hard') {
       const shortTip =
         lv.archetype === 'cloche_expand'
-          ? '注意！优先凑满前几次出杯揭开玻璃罩，吧台会立刻豁然开朗！'
-          : '注意！双层麻绳冰桶需贴邻出杯两次，先破外围薄桶打开通道吧！';
+          ? '注意！优先完成前几次打包揭开玻璃罩，桌面会立刻豁然开朗！'
+          : '注意！双层绑带冰桶需贴邻打包两次，先破外围冰桶打开通道吧！';
       hud.narrator.show({
         id: `hard_${lv.id}`,
         mood: 'alert',
@@ -655,13 +658,10 @@ function bootstrap(): void {
       if (remainingPlaced === 0 && snap.totalPacks >= 2) {
         showedPerfectClearBanner = true;
         hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY, undefined, null, { delay: packVfxDelay + 0.05 });
-      } else if (res.comboLevel >= 3) {
-        hud.spawnVfx('combo3', curW * 0.5, vistaCenterY, `COMBO ×${res.comboLevel} · +${pts}`, null, {
+      } else if (res.comboLevel >= 2) {
+        hud.spawnVfx(res.comboLevel >= 3 ? 'combo3' : 'combo2', curW * 0.5, vistaCenterY, `+${pts}`, null, {
           delay: packVfxDelay + 0.04,
-        });
-      } else if (res.comboLevel === 2) {
-        hud.spawnVfx('combo2', curW * 0.5, vistaCenterY, `COMBO ×2 · +${pts}`, null, {
-          delay: packVfxDelay + 0.04,
+          comboCount: res.comboLevel,
         });
       }
 
@@ -739,7 +739,7 @@ function bootstrap(): void {
           id: `combo3_${Math.floor(clock)}`,
           mood: 'cheer',
           theme: 'gold',
-          text: '哇塞！海风三连太丝滑啦，客人们都拍手叫好！',
+          text: '哇塞！连续打包太丝滑啦，客人们都开心得拍手叫好！',
           autoHideSec: 2.8,
         });
       }
@@ -876,6 +876,27 @@ function bootstrap(): void {
           showToast('🎁 已领取补给：下局全道具 +1！');
           syncSave();
         }
+        return true;
+      }
+
+      case 'claim_star_chest': {
+        const totalSt = computeTotalStars();
+        const needSt = (save.starChestTier + 1) * 15;
+        if (totalSt >= needSt) {
+          save.starChestTier += 1;
+          bonusToolsCarry.smash += 1;
+          bonusToolsCarry.reroll += 1;
+          bonusToolsCarry.clearCol += 1;
+          audio.playWin();
+          plat.vibrate('medium');
+          showToast(`🎉 打开星星礼盒！下局全套道具 +1（下一档 ${needSt + 15} 星）`);
+          syncSave();
+        } else {
+          const left = needSt - totalSt;
+          audio.playPick();
+          showToast(`⭐ 再集 ${left} 颗星就能打开星星礼盒，全套道具 +1 哦！`);
+        }
+        hud.markDirty();
         return true;
       }
 
@@ -1125,7 +1146,7 @@ function bootstrap(): void {
             const target = findDefaultToolTarget('smash');
             if (!target) {
               audio.playPick();
-              showToast('吧台上现在没有可敲开的冰桶或托盘哦～');
+              showToast('桌面上现在没有可敲开的冰桶或托盘哦～');
             } else {
               activeTool = 'smash';
               hoveredToolCell = target;
@@ -1163,7 +1184,7 @@ function bootstrap(): void {
             boardView.setToolMode('none');
             boardView.playMoveResult(res, engine.getState());
             plat.vibrate('light');
-            showToast(grantedFree ? '🎁 海风应急补给：已换上一批新特调！' : '✨ 已为你换上一批新特调！');
+            showToast(grantedFree ? '🎁 海风应急补给：已换上一批新餐盘！' : '✨ 已为你换上一批新餐盘！');
             hud.markDirty();
           } else {
             audio.playUndo();
@@ -1297,8 +1318,19 @@ function bootstrap(): void {
       activeSlider = null;
       audio.unlock();
 
-      // 1. HUD Hit Regions Always Take Priority (with Q-bouncy marshmallow press squish!)
+      // 0. While opening Goal Showcase is active, any tap anywhere (except top-left Pause) cleanly launches
+      // the goal cards into the top HUD — prevents accidental tool misfires while tapping blank space to continue!
       const hit = hud.hitTest(x, y);
+      if (screen === 'gameplay' && hud.intro.isBlockingBoardInput() && hit?.id !== 'open_pause') {
+        if (hud.accelerateIntroToFly()) {
+          audio.playPick();
+          plat.vibrate('light');
+        }
+        hud.markDirty();
+        return;
+      }
+
+      // 1. HUD Hit Regions Always Take Priority (with Q-bouncy marshmallow press squish!)
       if (hit) {
         // Lock gameplay HUD buttons cleanly during end-of-level celebration finale!
         if (pendingOutcome && screen === 'gameplay') return;
@@ -1318,9 +1350,12 @@ function bootstrap(): void {
       // Ignore board interaction on non-gameplay screens or while end-of-level celebration plays out!
       if (screen !== 'gameplay') return;
       if (pendingOutcome) return;
-      // Tap anywhere during opening hold smoothly accelerates right into the fly-to-HUD payoff!
+      // Tap anywhere during opening hold cleanly launches goals into the top HUD!
       if (hud.intro.isBlockingBoardInput()) {
-        hud.accelerateIntroToFly();
+        if (hud.accelerateIntroToFly()) {
+          audio.playPick();
+          plat.vibrate('light');
+        }
         hud.markDirty();
         return;
       }
@@ -1470,6 +1505,9 @@ function bootstrap(): void {
         screen = returnScreen;
         syncBackdropStage();
       }
+    } else if (screen === 'gameplay' && hud.intro.isBlockingBoardInput() && (code === 'Space' || code === 'Enter')) {
+      if (hud.accelerateIntroToFly()) audio.playPick();
+      hud.markDirty();
     } else if (screen === 'gameplay' && !pendingOutcome && code === 'KeyZ') {
       if (engine.undo()) {
         audio.playUndo();
@@ -1491,8 +1529,8 @@ function bootstrap(): void {
     if (snap.moves === 0 && !snap.hand[0]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
       return {
         active: true,
-        text: '把左下「玫瑰特调」拖到发光空格',
-        subText: '相邻同款自动聚拢，满6份自动出杯！',
+        text: '把左下「红粉佳人」拖到发光空格',
+        subText: '相邻同款自动聚拢，满6份自动打包！',
         fromPt: draggingHand ? null : boardView.getHandTrayScreenPos(0),
         toPt: draggingHand ? null : boardView.getCellScreenPos(1, 1),
         targetRect: boardView.cellScreenRect(1, 1),
@@ -1591,7 +1629,7 @@ function bootstrap(): void {
                 hud.getGoalHudBottomY() + (curH < 720 ? 36 : 46),
                 curH * (curH < 720 ? 0.175 : 0.185),
               );
-              hud.spawnVfx('level_clear', curW * 0.5, vistaY, '满杯通关 · 悠闲打烊!');
+              hud.spawnVfx('level_clear', curW * 0.5, vistaY, '全部打包完成！');
             }
           } else {
             audio.playUndo();
@@ -1599,7 +1637,7 @@ function bootstrap(): void {
             showToast(
               pendingOutcome.lossReason === 'out_of_deals'
                 ? '发牌已用完，来看看解围方案～'
-                : '吧台空位满啦，先撤回或敲开一格吧～',
+                : '桌面空位满啦，先撤回或敲开一格吧～',
             );
           }
         }
@@ -1732,6 +1770,7 @@ function bootstrap(): void {
       dailyCheckedDays: save.dailyCheckedDays,
       dailyPlayedToday: save.dailyLastDate === todayKey(),
       supplyClaimedToday: save.supplyLastDate === todayKey(),
+      starChestTier: save.starChestTier,
       levelPage,
       bookTab,
       bookSelectedSku,
@@ -1755,12 +1794,42 @@ function bootstrap(): void {
     hud.stepMotion(dt, hudState);
     hud.renderIfNeeded(hudState);
 
-    // Drive real-time shallow-DOF optical blur & ACNH atmospheric glaze during level-start goal/difficulty intro!
+    // Drive real-time shallow-DOF optical blur & ACNH atmospheric glaze during level-start intro OR gentle FTUE spotlight!
     if (screen === 'gameplay') {
       const bd = hud.intro.getBackdropState();
       postfx.setBackdropFocus(bd.blur01, bd.tintRgb, bd.tintAmt);
+
+      const ftueA = hud.getFtueAlpha();
+      if (ftueA > 0.004 && tutorial?.active && curW > 1 && curH > 1) {
+        const spots: Array<[number, number, number, number]> = [];
+        const pushRectUv = (x: number, y: number, w: number, h: number, padX = 14, padY = 14) => {
+          const cx = (x + w * 0.5) / curW;
+          const cy = 1 - (y + h * 0.5) / curH; // WebGL UV y=0 bottom, y=1 top
+          const hx = Math.max(0.04, (w * 0.5 + padX) / curW);
+          const hy = Math.max(0.03, (h * 0.5 + padY) / curH);
+          spots.push([cx, cy, hx, hy]);
+        };
+        const isStep2 = snap.moves === 1;
+        const handIdx = isStep2 ? 1 : 0;
+        const handPt = draggingHand
+          ? ([lastPtrX, lastPtrY - (downIsTouch ? Math.min(82, Math.max(66, curH * 0.094)) : 0)] as [number, number])
+          : boardView.getHandTrayScreenPos(handIdx);
+        if (handPt) {
+          const hw = Math.min(curW * 0.28, 114);
+          const hh = Math.min(curH * 0.115, 96);
+          pushRectUv(handPt[0] - hw * 0.5, handPt[1] - hh * 0.55, hw, hh, 10, 12);
+        }
+        const targetRc = boardView.cellScreenRect(1, 1);
+        if (targetRc) pushRectUv(targetRc[0], targetRc[1], targetRc[2], targetRc[3], 14, 14);
+        const matchRc = boardView.cellScreenRect(1, isStep2 ? 2 : 0);
+        if (matchRc) pushRectUv(matchRc[0], matchRc[1], matchRc[2], matchRc[3], 14, 18);
+        postfx.setTutorialSpotlight(ftueA, spots);
+      } else {
+        postfx.setTutorialSpotlight(0, []);
+      }
     } else {
       postfx.setBackdropFocus(0);
+      postfx.setTutorialSpotlight(0, []);
     }
 
     // Render active 3D scene (Live 3D Beach Diorama for U01/U02/Meta OR Live 3D Beach-Bar Board for Gameplay!)
@@ -1816,7 +1885,7 @@ function bootstrap(): void {
             id: 'ftue_step1',
             mood: 'guide',
             theme: 'mint',
-            text: '把左下「玫瑰特调」拖到发光格，同款会自动聚拢，满6份就能出杯哦！',
+            text: '把左下「红粉佳人」拖到发光格，同款会自动聚拢，满6份就能打包哦！',
             canSkip: true,
           });
           hud.narrator.snapVisibleForQa();

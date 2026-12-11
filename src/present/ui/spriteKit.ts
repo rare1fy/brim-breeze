@@ -204,6 +204,69 @@ export function drawRoundedText(
   ctx.restore();
 }
 
+/**
+ * Draws rounded text following a smooth circular arch (`archHeightPx > 0` curves upward like a rainbow ribbon `⌒`).
+ * Each glyph rotates tangent to the exact arc while preserving natural optical kerning & maxWidth fit!
+ */
+export function drawArcedRoundedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  archHeightPx: number,
+  opts: TextOpts,
+): void {
+  const chars = Array.from(text);
+  if (chars.length <= 1 || Math.abs(archHeightPx) < 0.6) {
+    drawRoundedText(ctx, text, cx, cy, opts);
+    return;
+  }
+
+  ctx.save();
+  setRoundedFont(ctx, opts.weight ?? 800, opts.size);
+  const widths = chars.map((ch) => Math.max(2, ctx.measureText(ch).width));
+  const rawTotalW = widths.reduce((s, w) => s + w, 0);
+  if (rawTotalW < 2) {
+    ctx.restore();
+    return;
+  }
+
+  const fitScale = opts.maxWidth && rawTotalW > opts.maxWidth ? opts.maxWidth / rawTotalW : 1;
+  const effSize = opts.size * fitScale;
+  const scaledWidths = widths.map((w) => w * fitScale);
+  const totalW = rawTotalW * fitScale;
+
+  // Circle radius R for chord `totalW` and sagitta `h = |archHeightPx|`
+  const sign = archHeightPx >= 0 ? 1 : -1;
+  const h = Math.min(totalW * 0.24, Math.abs(archHeightPx));
+  const R = (totalW * totalW) / (8 * h) + h * 0.5;
+  const circleCy = cy + sign * (R - h * 0.45);
+
+  const charOpts: TextOpts = {
+    ...opts,
+    size: effSize,
+    align: 'center',
+    baseline: 'middle',
+    maxWidth: undefined,
+  };
+
+  let cursor = -totalW * 0.5;
+  for (let i = 0; i < chars.length; i++) {
+    const cw = scaledWidths[i];
+    const xMid = cursor + cw * 0.5;
+    cursor += cw;
+    const theta = (xMid / R) * sign;
+    const px = cx + Math.sin(theta) * R * sign;
+    const py = circleCy - Math.cos(theta) * R * sign;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(theta);
+    drawRoundedText(ctx, chars[i], 0, 0, charOpts);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export class BrimSpriteKit {
   private readonly images: Partial<Record<BrimSpriteId, HTMLImageElement>> = {};
   private loaded = 0;
