@@ -1449,25 +1449,32 @@ export class BeachLobbyScene {
 
       const clawHead = new THREE.Group();
       clawHead.position.set(side * 0.130, 0.072, 0.058);
-      // Left claw waves cheerfully upward-outward like ref_3d_beach_lobby_v2; right claw angles playfully out!
-      clawHead.rotation.set(0.06, side * 0.14, side < 0 ? 0.34 : -0.46);
-      clawHead.scale.setScalar(side < 0 ? 1.18 : 1.12);
+      // Both claws held symmetrically outward-upward so the crisp two-jaw V-notch silhouette pops cleanly against the sea!
+      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.30 : -0.34);
+      clawHead.scale.setScalar(side < 0 ? 1.16 : 1.12);
       shoulder.add(clawHead);
 
-      // Sculpted plump curved crescent upper claw (palm + sweeping curved outer finger!)
-      const upperGeo = buildSculptedCrabPincerGeo(side, false);
-      const upperMesh = new THREE.Mesh(upperGeo, clawMat);
-      upperMesh.castShadow = true;
-      clawHead.add(upperMesh);
+      // 1. Plump rounded coral claw palm joining both opposing pincer fingers seamlessly!
+      const palmGeo = new THREE.SphereGeometry(0.066, 14, 12);
+      palmGeo.scale(1.14, 1.02, 0.88);
+      const palmMesh = new THREE.Mesh(palmGeo, limbMat);
+      palmMesh.position.set(side * 0.022, 0.044, 0.014);
+      palmMesh.castShadow = true;
+      clawHead.add(palmMesh);
 
-      // Articulated curved lower claw thumb forming an authentic open crescent V-notch!
+      // 2. Sculpted curved OUTER pincer finger
+      const outerGeo = buildSculptedCrabPincerGeo(side, false);
+      const outerMesh = new THREE.Mesh(outerGeo, clawMat);
+      outerMesh.castShadow = true;
+      clawHead.add(outerMesh);
+
+      // 3. Sculpted opposing curved INNER pincer finger (articulated snapping jaw forming crisp symmetric V-mouth!)
       const thumb = new THREE.Group();
-      thumb.position.set(side * 0.018, 0.044, 0.020);
-      thumb.rotation.z = -side * 0.24;
-      const lowerGeo = buildSculptedCrabPincerGeo(side, true);
-      const lowerMesh = new THREE.Mesh(lowerGeo, clawMat);
-      lowerMesh.castShadow = true;
-      thumb.add(lowerMesh);
+      thumb.position.set(side * 0.002, 0.056, 0.014);
+      const innerGeo = buildSculptedCrabPincerGeo(side, true);
+      const innerMesh = new THREE.Mesh(innerGeo, clawMat);
+      innerMesh.castShadow = true;
+      thumb.add(innerMesh);
       clawHead.add(thumb);
 
       return { arm: shoulder, thumb };
@@ -2042,10 +2049,11 @@ export class BeachLobbyScene {
     this.crab.body.rotation.z = Math.sin(this.clock * 11.0) * 0.055 * moveMag;
 
     const waveBoost = 1.0 + (1.0 - moveMag) * 0.85;
-    this.crab.leftClaw.rotation.z = 0.12 + Math.sin(this.clock * 3.1) * 0.18 * waveBoost;
-    this.crab.rightClaw.rotation.z = -0.12 - Math.sin(this.clock * 3.1 + 1.1) * 0.18 * waveBoost;
-    this.crab.leftThumb.rotation.z = 0.14 + Math.max(0, Math.sin(this.clock * 4.2)) * 0.24;
-    this.crab.rightThumb.rotation.z = -0.14 - Math.max(0, Math.sin(this.clock * 4.2 + 1.3)) * 0.24;
+    this.crab.leftClaw.rotation.z = 0.14 + Math.sin(this.clock * 3.1) * 0.16 * waveBoost;
+    this.crab.rightClaw.rotation.z = -0.10 - Math.sin(this.clock * 3.1 + 1.1) * 0.16 * waveBoost;
+    // Open inner jaw OUTWARD away from outer jaw (negative Z on left claw, positive Z on right claw -> always crisp V-notch!)
+    this.crab.leftThumb.rotation.z = -(0.08 + Math.max(0, Math.sin(this.clock * 4.2)) * 0.22);
+    this.crab.rightThumb.rotation.z = 0.08 + Math.max(0, Math.sin(this.clock * 4.2 + 1.3)) * 0.22;
 
     for (let i = 0; i < 3; i++) {
       const phL = this.clock * 14.0 + i * 2.15;

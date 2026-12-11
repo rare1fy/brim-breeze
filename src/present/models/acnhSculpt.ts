@@ -2232,27 +2232,27 @@ export function buildSculptedCrabCarapaceGeo(): THREE.BufferGeometry {
 }
 
 /**
- * Builds a REAL SCULPTED CURVED CRESCENT CRAB PINCER (plump rounded coral palm sweeping gracefully into
- * a curved tapered crescent claw tip — ZERO Ping-Pong balls! Pairs with a hinged curved lower thumb jaw!).
+ * Builds ONE curved half of a plump, unmistakable two-jaw ACNH crab pincer (`isInnerJaw = false` for the
+ * outer fixed finger, `isInnerJaw = true` for the matching opposing inner movable finger!).
+ * Mounted onto a rounded coral palm, the two opposing curved fingers create a crisp symmetric V/U pincer mouth!
  * `side = -1` for crab's left claw (viewer left), `+1` for right claw.
  */
-export function buildSculptedCrabPincerGeo(side: -1 | 1, isLowerThumb = false): THREE.BufferGeometry {
+export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): THREE.BufferGeometry {
   const segs = 16;
   const radSegs = 14;
-  // Curved claw centerline sweeping outward from wrist -> plump palm -> curling inward into a crisp open crescent pincer!
-  const pts: THREE.Vector3[] = isLowerThumb
+  // Two bold, plump, symmetrically opposing curved pincer jaws facing each other across a crisp open V-notch!
+  const pts: THREE.Vector3[] = isInnerJaw
     ? [
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.044, -0.022, 0.022),
-        new THREE.Vector3(side * 0.082, -0.012, 0.046),
-        new THREE.Vector3(side * 0.068, 0.016, 0.064),
+        new THREE.Vector3(-side * 0.044, 0.040, 0.008),
+        new THREE.Vector3(-side * 0.042, 0.096, 0.016),
+        new THREE.Vector3(-side * 0.006, 0.130, 0.022),
       ]
     : [
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.058, 0.040, 0.018),
-        new THREE.Vector3(side * 0.118, 0.098, 0.034),
-        new THREE.Vector3(side * 0.106, 0.162, 0.048),
-        new THREE.Vector3(side * 0.042, 0.186, 0.064),
+        new THREE.Vector3(side * 0.028, 0.032, 0.012),
+        new THREE.Vector3(side * 0.094, 0.082, 0.022),
+        new THREE.Vector3(side * 0.100, 0.144, 0.030),
+        new THREE.Vector3(side * 0.056, 0.180, 0.036),
       ];
 
   const curve = new THREE.CatmullRomCurve3(pts);
@@ -2272,21 +2272,20 @@ export function buildSculptedCrabPincerGeo(side: -1 | 1, isLowerThumb = false): 
     const N = frames.normals[ci];
     const B = frames.binormals[ci];
 
-    // Plump swollen rounded palm at t ≈ 0.35 -> sleek tapered rounded crescent tip at t = 1.0!
+    // Plump thick muscular base tapering smoothly to a cute rounded glossy coral-peach pincer tip!
     let rMajor: number;
     let rMinor: number;
     if (isStart || isEnd) {
       rMajor = 0.002;
       rMinor = 0.002;
-    } else if (isLowerThumb) {
-      const env = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.94 + 0.14);
-      rMajor = 0.042 * env;
-      rMinor = 0.034 * env;
+    } else if (isInnerJaw) {
+      const env = (1 - Math.pow(t, 1.55)) * 0.036 + 0.014;
+      rMajor = env * Math.sin(Math.pow(t, 0.30) * Math.PI * 0.90 + 0.24);
+      rMinor = rMajor * 0.84;
     } else {
-      const palmSwell = Math.exp(-Math.pow((t - 0.34) / 0.30, 2)) * 0.046;
-      const tipTaper = (1 - Math.pow(t, 1.55)) * 0.054 + 0.015;
-      rMajor = (palmSwell + tipTaper) * Math.sin(Math.pow(t, 0.35) * Math.PI * 0.92 + 0.22);
-      rMinor = rMajor * 0.78;
+      const env = (1 - Math.pow(t, 1.55)) * 0.044 + 0.015;
+      rMajor = env * Math.sin(Math.pow(t, 0.30) * Math.PI * 0.90 + 0.24);
+      rMinor = rMajor * 0.84;
     }
 
     for (let j = 0; j <= radSegs; j++) {
