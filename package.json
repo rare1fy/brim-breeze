@@ -8,6 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "audit": "node tools/run-audit.mjs",
     "build": "vite build",
     "wx": "node tools/build-wx.mjs",
     "check": "npm run typecheck && npm test && npm run build"

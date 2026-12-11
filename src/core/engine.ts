@@ -176,23 +176,45 @@ export class PuzzleEngine {
     return active;
   }
 
-  /** Finds SKUs currently sitting adjacent to empty slots that are close to 6-pack completion (used for fair anti-deadlock bias). */
+  /** Finds SKUs sitting on plates ADJACENT to at least one empty slot that are close to 6-pack completion (fair anti-deadlock bias). */
   private findNearCompleteSkus(s: GameSnapshot): SkuId[] {
     const counts = new Map<SkuId, number>();
+    const bestPlateCount = new Map<SkuId, number>();
     for (let r = 0; r < s.rows; r++) {
       for (let c = 0; c < s.cols; c++) {
         const cell = s.grid[r][c];
         if (cell.kind !== 'placed') continue;
+        // Must have at least one orthogonal empty neighbor so dealing this SKU can actually trigger a merge!
+        let hasAdjEmpty = false;
+        for (const [dr, dc] of DIRS) {
+          if (s.grid[r + dr]?.[c + dc]?.kind === 'empty') {
+            hasAdjEmpty = true;
+            break;
+          }
+        }
+        if (!hasAdjEmpty) continue;
+
+        const local = new Map<SkuId, number>();
         for (const u of cell.slots) {
-          if (u) counts.set(u.sku, (counts.get(u.sku) ?? 0) + 1);
+          if (u) {
+            counts.set(u.sku, (counts.get(u.sku) ?? 0) + 1);
+            local.set(u.sku, (local.get(u.sku) ?? 0) + 1);
+          }
+        }
+        for (const [sku, lcnt] of local) {
+          bestPlateCount.set(sku, Math.max(bestPlateCount.get(sku) ?? 0, lcnt));
         }
       }
     }
-    // Prioritize SKUs that already have items on the board and/or unmet quotas
+    // Prioritize SKUs with strong adjacent-accessible stacks and unmet quotas
     const ranked: Array<{ sku: SkuId; score: number }> = [];
     for (const [sku, cnt] of counts) {
       const rem = this.getRemainingQuota(s, sku);
-      ranked.push({ sku, score: (cnt % TRAY_CAPACITY) * 2 + (rem > 0 ? 5 : 0) });
+      const peak = bestPlateCount.get(sku) ?? 1;
+      ranked.push({
+        sku,
+        score: peak * 4 + (cnt % TRAY_CAPACITY) * 2 + (rem > 0 ? 7 : 0),
+      });
     }
     ranked.sort((a, b) => b.score - a.score);
     return ranked.map((x) => x.sku);
@@ -238,11 +260,43 @@ export class PuzzleEngine {
 
     const rng = new Rng(s.rngState);
     const pool = wave.skus;
-    // Build quota-aware weighted pool so finished quotas gradually step back while active/unmet SKUs stay flowing!
+
+    // Count items currently sitting on the board per SKU & remaining quota progress for clean Act-3 Cascade Payoff
+    const boardCounts = new Map<SkuId, number>();
+    for (let r = 0; r < s.rows; r++) {
+      for (let c = 0; c < s.cols; c++) {
+        const cell = s.grid[r][c];
+        if (cell.kind !== 'placed') continue;
+        for (const u of cell.slots) {
+          if (u) boardCounts.set(u.sku, (boardCounts.get(u.sku) ?? 0) + 1);
+        }
+      }
+    }
+    let totalQuotaNeed = 0;
+    let totalQuotaRem = 0;
+    for (const q of this.level.quotas) {
+      totalQuotaNeed += q.need;
+      totalQuotaRem += Math.max(0, q.need - (s.quotaDone[q.sku] ?? 0));
+    }
+    // Act 3 Cascade Payoff: once all gift boxes are cleared AND <=35% quota remains, step back completed/distractor SKUs sharply!
+    const inEndgameCleanup = s.boxesLeft === 0 && totalQuotaNeed > 0 && totalQuotaRem > 0 && totalQuotaRem <= Math.max(2, Math.ceil(totalQuotaNeed * 0.35));
+
+    // Build quota-aware weighted pool (eliminates Dead-Time Tail while preserving mid-game multi-SKU tension!)
     const activePool: SkuId[] = [];
     for (const sku of pool) {
       const remQ = this.getRemainingQuota(s, sku);
-      const weightCopies = remQ > 0 ? 3 : 1;
+      const onBoard = boardCounts.get(sku) ?? 0;
+      let weightCopies: number;
+      if (remQ > 0) {
+        // Prioritize unfinished quotas strongly; boost even more in Act 3 cleanup
+        weightCopies = inEndgameCleanup ? 7 + Math.min(3, remQ) : 5;
+      } else if (inEndgameCleanup) {
+        // Completed/distractor SKU in Act 3: keep tiny presence only if half-built stack sits on board to clear cleanly
+        weightCopies = onBoard >= 3 ? 2 : 1;
+      } else {
+        // Mid-game distractor / completed quota keeps board tension without drowning real objectives
+        weightCopies = onBoard >= 3 ? 2 : 1;
+      }
       for (let w = 0; w < weightCopies; w++) activePool.push(sku);
     }
 
@@ -309,26 +363,30 @@ export class PuzzleEngine {
 
     // Tunable fair anti-starvation assist driven by level.assistBias (0..1):
     // - Scales smoothly from 0% (pure hardcore RNG) up to 100% (cozy combo flow)
-    // - Prioritizes SKUs already sitting on the board near 6-pack completion so smart play always gets fair follow-ups!
+    // - Only rescues SKUs that are ACTUALLY adjacent to empty slots (never feeds boxed-in dead stacks)
+    // - Calibrated so Hard/Boss keep real spatial tension & Close-Fail drama instead of 100% auto-saving!
     const assist = Math.max(0, Math.min(1, this.level.assistBias ?? 0.5));
     const emptyCount = this.countEmptySlots(s);
-    const triggerEmpty = assist >= 0.65 ? 5 : assist >= 0.35 ? 4 : 3;
+    const triggerEmpty = assist >= 0.72 ? 5 : assist >= 0.48 ? 4 : 3;
     if (assist > 0.01 && emptyCount <= triggerEmpty) {
       const helpful = this.findNearCompleteSkus(s).filter((id) => pool.includes(id));
       if (helpful.length > 0) {
-        const rescueProb = emptyCount <= 2 ? Math.min(1.0, assist * 2.4 + 0.12) : Math.min(0.96, assist * 1.45);
+        const rescueProb =
+          emptyCount <= 2
+            ? Math.min(0.95, assist * 1.25 + (assist >= 0.65 ? 0.10 : 0.0))
+            : Math.min(0.88, assist * 0.95);
         if (rng.next() < rescueProb) {
           const helpSku = helpful[0];
           const tray = rawTrays[0];
           const replaceN =
-            emptyCount <= 2 || assist >= 0.68
+            emptyCount <= 2 && assist >= 0.55
               ? Math.min(3, Math.max(2, tray.length))
               : Math.min(2, tray.length);
           while (tray.length < replaceN) tray.push(helpSku);
           for (let i = 0; i < replaceN; i++) tray[i] = helpSku;
           tray.sort();
-          // When board is critically tight (<= 2 empty) or assist is generous, also lend a gentle hand on tray #2
-          if ((emptyCount <= 2 && assist >= 0.30) || (emptyCount <= 3 && assist >= 0.70)) {
+          // Second-tray gentle boost reserved for cozy/Easy & forgiving Medium (never trivially bails out Hard/Boss!)
+          if ((emptyCount <= 2 && assist >= 0.52) || (emptyCount <= 3 && assist >= 0.76)) {
             const help2 = helpful[1] ?? helpSku;
             const tray2 = rawTrays[1];
             for (let i = 0; i < Math.min(2, tray2.length); i++) tray2[i] = help2;

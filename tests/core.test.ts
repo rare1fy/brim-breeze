@@ -303,4 +303,81 @@ describe('Patisserie Pack — 100-Level Commercial Puzzle Engine, Pacing & Tunin
     expect(lvlA).toEqual(lvlB);
     expect(playLevelWithBot(lvlA, true, 260).status).toBe('won');
   });
+
+  it('Golden onboarding L3 (cooler debut) & L6 (cloche debut) guarantee immediate single-variable scripted payoff', () => {
+    // L3: Pure cooler debut — Move 1 packs caramel and shatters top cooler immediately!
+    const eng3 = new PuzzleEngine(LEVELS[2]);
+    const r3 = eng3.placeTray(0, 0, 0);
+    expect(r3).not.toBeNull();
+    expect(r3!.packedPlates.length).toBe(1);
+    expect(r3!.unwrappedBoxes.length).toBeGreaterThanOrEqual(1);
+
+    // L6: Pure cloche debut (zero coolers!) — Move 1 centered double-pop unlocks BOTH top cloches immediately!
+    const eng6 = new PuzzleEngine(LEVELS[5]);
+    expect(eng6.getState().boxesLeft).toBe(0);
+    const r6 = eng6.placeTray(0, 1, 1);
+    expect(r6).not.toBeNull();
+    expect(r6!.packedPlates.length).toBe(2);
+    expect(r6!.unlockedCharges.length).toBe(2);
+  });
+
+  it('All 6 Zero-RNG Set-Piece brain-teasers are mathematically balanced and 100% solvable with ZERO tools', () => {
+    const setPieces = LEVELS.filter((l) => l.isPuzzleSetPiece);
+    expect(setPieces.map((l) => l.id)).toEqual([12, 27, 42, 57, 72, 87]);
+
+    for (const sp of setPieces) {
+      expect(sp.strictScript).toBe(true);
+      expect(sp.clearBoard).toBe(true);
+
+      // Verify exact multiple-of-6 SKU conservation matching quotas
+      const totals = new Map<string, number>();
+      for (const p of sp.presets ?? []) {
+        for (const sku of p.items) totals.set(sku, (totals.get(sku) ?? 0) + 1);
+      }
+      for (const deal of sp.scriptedDeals ?? []) {
+        for (const tray of deal) {
+          for (const sku of tray) totals.set(sku, (totals.get(sku) ?? 0) + 1);
+        }
+      }
+      for (const q of sp.quotas) {
+        expect(totals.get(q.sku), `Lv.${sp.id} SKU ${q.sku} count`).toBe(q.need * 6);
+      }
+
+      const res = playLevelWithBot(sp, false, 30);
+      expect(res.status, `Lv.${sp.id} (${sp.title}) 0-tool solve`).toBe('won');
+      expect(res.stars, `Lv.${sp.id} 3-star par`).toBe(3);
+    }
+  });
+
+  it('Multi-seed 0-tool Monte Carlo gate: monotonic sawtooth win-rate ladder & near-zero early dead-boards', () => {
+    const SEEDS = 5;
+    const stats: Record<DifficultyTier, { runs: number; wins: number; earlyDeads: number }> = {
+      easy: { runs: 0, wins: 0, earlyDeads: 0 },
+      medium: { runs: 0, wins: 0, earlyDeads: 0 },
+      hard: { runs: 0, wins: 0, earlyDeads: 0 },
+      super_hard: { runs: 0, wins: 0, earlyDeads: 0 },
+    };
+
+    for (const base of LEVELS) {
+      if (base.strictScript) continue;
+      for (let s = 0; s < SEEDS; s++) {
+        const res = playLevelWithBot({ ...base, seed: base.seed + s * 7919 }, false, 180);
+        const st = stats[base.difficulty];
+        st.runs++;
+        if (res.status === 'won') st.wins++;
+        else if (res.moves <= 6) st.earlyDeads++;
+      }
+    }
+
+    const rate = (t: DifficultyTier) => stats[t].wins / stats[t].runs;
+    const totalRuns = Object.values(stats).reduce((a, b) => a + b.runs, 0);
+    const totalEarlyDeads = Object.values(stats).reduce((a, b) => a + b.earlyDeads, 0);
+
+    expect(rate('easy')).toBeGreaterThanOrEqual(0.95);
+    expect(rate('easy')).toBeGreaterThan(rate('medium'));
+    expect(rate('medium')).toBeGreaterThan(rate('hard'));
+    expect(rate('hard')).toBeGreaterThan(rate('super_hard'));
+    expect(rate('super_hard')).toBeGreaterThanOrEqual(0.18);
+    expect(totalEarlyDeads / totalRuns).toBeLessThanOrEqual(0.02);
+  });
 });
