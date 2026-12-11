@@ -80,9 +80,9 @@ export function initPlatform(): Platform {
     const vv = window.visualViewport;
     const vw = Math.round(vv?.width || window.innerWidth);
     const vh = Math.round(vv?.height || window.innerHeight);
-    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 
     // When opened on a wide desktop screen, frame cleanly as a sleek centered mobile portrait phone viewport!
+    // Note: WebGL drawing buffer size (`canvas.width/height`) is owned SOLELY by `renderer.setSize(w, h, false)`!
     if (vw > vh * 0.68) {
       const targetH = Math.max(480, Math.min(vh - 20, 920));
       const targetW = Math.max(320, Math.min(vw - 24, Math.min(448, Math.round(targetH * 0.485))));
@@ -99,8 +99,6 @@ export function initPlatform(): Platform {
         '0 22px 64px rgba(72, 118, 126, 0.28), 0 0 0 4px rgba(255, 251, 242, 0.94), 0 0 0 6px rgba(196, 166, 128, 0.36)';
       canvas.style.imageRendering = 'auto';
       canvas.style.touchAction = 'none';
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
     } else {
       cssW = vw;
       cssH = vh;
@@ -114,8 +112,6 @@ export function initPlatform(): Platform {
       canvas.style.boxShadow = 'none';
       canvas.style.imageRendering = 'auto';
       canvas.style.touchAction = 'none';
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
     }
   };
 
@@ -139,7 +135,10 @@ export function initPlatform(): Platform {
     canvas,
     width: () => cssW,
     height: () => cssH,
-    dpr: () => Math.min(2, Math.max(1, raw.dpr())),
+    dpr: () =>
+      HAS_DOM && typeof window !== 'undefined'
+        ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+        : Math.min(2, Math.max(1, raw.dpr())),
     now: () => raw.now(),
     raf: (cb) => raw.raf(cb),
     onResize: (fn) => {
@@ -148,9 +147,13 @@ export function initPlatform(): Platform {
         fitPortraitStage();
         fn(cssW, cssH, plat.dpr());
       };
-      raw.onResize(fire);
-      if (HAS_DOM && typeof window !== 'undefined' && window.visualViewport) {
-        window.visualViewport.addEventListener('resize', fire);
+      if (HAS_DOM && typeof window !== 'undefined') {
+        // Own browser resize directly (avoid pxui's raw.onResize clobbering portrait stage canvas.width/style!)
+        window.addEventListener('resize', fire);
+        window.addEventListener('orientationchange', () => setTimeout(fire, 60));
+        window.visualViewport?.addEventListener('resize', fire);
+      } else {
+        raw.onResize(fire);
       }
     },
     onPointer: (fn) => {

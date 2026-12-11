@@ -434,15 +434,18 @@ function bootstrap(): void {
 
   let curW = initW;
   let curH = initH;
+  let curDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, plat.dpr()));
   const applySize = (w: number, h: number, dpr: number) => {
-    curW = w;
-    curH = h;
+    curW = Math.max(2, Math.round(w));
+    curH = Math.max(2, Math.round(h));
     const clampedDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, dpr));
+    curDpr = clampedDpr;
     renderer.setPixelRatio(clampedDpr);
-    renderer.setSize(w, h, false);
-    boardView.resize(w, h);
-    postfx.resize(w, h, clampedDpr);
-    hud.resize(w, h, clampedDpr, plat.safeArea());
+    renderer.setSize(curW, curH, false);
+    renderer.setViewport(0, 0, curW, curH);
+    boardView.resize(curW, curH);
+    postfx.resize(curW, curH, clampedDpr);
+    hud.resize(curW, curH, clampedDpr, plat.safeArea());
   };
   applySize(plat.width(), plat.height(), plat.dpr());
   plat.onResize((w, h, dpr) => applySize(w, h, dpr));
@@ -1167,6 +1170,14 @@ function bootstrap(): void {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
     lastTs = ts;
     clock += dt;
+
+    // Live safety guard: catch any programmatic/DevTools/split-screen viewport or DPR change cleanly!
+    const liveW = plat.width();
+    const liveH = plat.height();
+    const liveDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, plat.dpr()));
+    if (Math.round(liveW) !== curW || Math.round(liveH) !== curH || Math.abs(liveDpr - curDpr) > 0.01) {
+      applySize(liveW, liveH, plat.dpr());
+    }
 
     // Auto-advance splash screen smoothly once fonts & 106 sprites finish loading
     if (screen === 'splash') {

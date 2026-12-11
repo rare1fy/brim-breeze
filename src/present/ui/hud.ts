@@ -96,7 +96,8 @@ export class SalonHud {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly tex: THREE.CanvasTexture;
+  private tex: THREE.CanvasTexture;
+  private readonly quadMat: THREE.MeshBasicMaterial;
   private readonly quad: THREE.Mesh;
 
   readonly kit: BrimSpriteKit;
@@ -118,24 +119,30 @@ export class SalonHud {
   constructor() {
     this.canvas = makeCanvas(512, 512);
     this.ctx = this.canvas.getContext('2d')!;
-    this.tex = new THREE.CanvasTexture(this.canvas);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.tex.minFilter = THREE.LinearFilter;
-    this.tex.magFilter = THREE.LinearFilter;
+    this.tex = this.createCanvasTexture();
 
-    const mat = new THREE.MeshBasicMaterial({
+    this.quadMat = new THREE.MeshBasicMaterial({
       map: this.tex,
       transparent: true,
       depthTest: false,
       depthWrite: false,
     });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.quadMat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
 
     this.kit = new BrimSpriteKit(() => {
       this.dirty = true;
     });
+  }
+
+  private createCanvasTexture(): THREE.CanvasTexture {
+    const tex = new THREE.CanvasTexture(this.canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
   }
 
   setSkuIcons(icons: Record<SkuId, HTMLCanvasElement>): void {
@@ -179,6 +186,12 @@ export class SalonHud {
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
+      // Critical WebGL2 fix: dispose & recreate CanvasTexture whenever backing canvas size changes
+      // so immutable texStorage2D NEVER renders stale smaller HUD copies or clipped offsets!
+      this.tex.dispose();
+      this.tex = this.createCanvasTexture();
+      this.quadMat.map = this.tex;
+      this.quadMat.needsUpdate = true;
     }
     this.dirty = true;
   }
@@ -241,8 +254,9 @@ export class SalonHud {
     this.goalChipCenters = {};
 
     ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
 
     // 1. Standalone full-screen meta views over live 3D Beach Lobby/Splash scene
     if (
