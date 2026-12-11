@@ -8,7 +8,7 @@
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
 import * as THREE from 'three';
-import { SKU_BY_ID, type SkuId } from '../../core/skus';
+import type { SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
 import { makeCanvas, type SafeArea } from '../../platform/index';
 import type { WeatherId } from '../look/weather';
@@ -91,17 +91,6 @@ export interface HudRenderState {
   bannerToast: { text: string; alpha: number } | null;
 }
 
-const SKU_SHORT_CN: Record<SkuId, string> = {
-  rose_martini: '红粉佳人',
-  blue_mojito: '海盐莫吉托',
-  berry_cake: '草莓奶油',
-  caramel_pudding: '焦糖布丁',
-  matcha_mousse: '抹茶千层',
-  violet_fizz: '紫罗兰气泡',
-  peach_bellini: '蜜桃特饮',
-  choco_cupcake: '黑巧裱花',
-};
-
 export class SalonHud {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
@@ -115,13 +104,16 @@ export class SalonHud {
 
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
-  private primaryGoalCenter: [number, number] = [206, 128];
+  private primaryGoalCenter: [number, number] = [206, 92];
+  private coolerGoalCenter: [number, number] | null = null;
+  private goalHudBottomY = 122;
   private width = 412;
   private height = 732;
   private dpr = 1;
   private safe: SafeArea = { top: 0, bottom: 0, left: 0, right: 0 };
   private hits: HitRegion[] = [];
   private dirty = true;
+  private lastBreezeTick = 0;
 
   constructor() {
     this.canvas = makeCanvas(512, 512);
@@ -159,8 +151,14 @@ export class SalonHud {
     return this.kit.isReady();
   }
 
-  spawnVfx(kind: VfxEventKind, x: number, y: number, scoreText?: string): void {
-    this.vfx.spawn(kind, x, y, this.width, scoreText);
+  spawnVfx(
+    kind: VfxEventKind,
+    x: number,
+    y: number,
+    scoreText?: string,
+    targetPt?: [number, number] | null,
+  ): void {
+    this.vfx.spawn(kind, x, y, this.width, scoreText, targetPt);
     this.dirty = true;
   }
 
@@ -201,6 +199,14 @@ export class SalonHud {
     return this.goalChipCenters[sku] ?? this.primaryGoalCenter;
   }
 
+  getCoolerGoalScreenPos(): [number, number] | null {
+    return this.coolerGoalCenter ?? this.primaryGoalCenter;
+  }
+
+  getGoalHudBottomY(): number {
+    return this.goalHudBottomY;
+  }
+
   renderIfNeeded(state: HudRenderState): void {
     const hasGoalPop = Object.values(state.goalPopTimers).some((v) => (v ?? 0) > 0);
     const hasWinAnim = state.screen === 'victory' && state.winAnimT < 1.8;
@@ -216,8 +222,13 @@ export class SalonHud {
       hasGoalPop ||
       hasWinAnim;
 
-    if (!this.dirty && !isAnimatedScreen) return;
+    const breezeTick =
+      state.screen === 'gameplay' &&
+      state.clock - this.lastBreezeTick >= 0.05;
+
+    if (!this.dirty && !isAnimatedScreen && !breezeTick) return;
     this.dirty = false;
+    if (breezeTick) this.lastBreezeTick = state.clock;
     this.draw(state);
     this.tex.needsUpdate = true;
   }
@@ -331,39 +342,7 @@ export class SalonHud {
     hits: HitRegion[],
     hideInteractiveChrome: boolean,
   ): void {
-    const padX = Math.max(12, W * 0.032);
-
-    // ── 1. Deep Terracotta-and-Cream Scalloped Beach Awning (absorbs Notch & WeChat Capsule!) ──
-    const isShort = W / Math.max(1, H) > 0.51;
-    const awningH = Math.max(this.safe.top + (isShort ? 56 : 64), Math.min(isShort ? 82 : 98, H * 0.118));
-    this.kit.drawAwning(ctx, W, awningH);
-
-    // ── 2. Top-Left Row 0: STRICTLY ONLY [⏸ Pause] + static [第 N 关] (NO dropdown, NO right icons!) ──
-    if (!hideInteractiveChrome) {
-      const pauseH = Math.max(30, Math.min(36, W * 0.088));
-      const pauseW = pauseH * (162 / 127);
-      const row0Y = Math.max(this.safe.top + 10, awningH - pauseH - 12);
-      this.kit.draw(ctx, 'btn_pause_pebble', padX, row0Y, pauseW, pauseH);
-      hits.push({ id: 'open_pause', x: padX - 4, y: row0Y - 4, w: pauseW + 8, h: pauseH + 8 });
-
-      const badgeX = padX + pauseW + 7;
-      const badgeW = pauseH * (403 / 125);
-      this.kit.drawPill(ctx, 'badge_level_plaque', badgeX, row0Y, badgeW, pauseH, 0.30);
-      const lvLabel = st.level.id === 999 ? '每日特调' : `第 ${st.level.id} 关`;
-      drawRoundedText(ctx, lvLabel, badgeX + badgeW * 0.45, row0Y + pauseH * 0.52, {
-        weight: 900,
-        size: Math.max(13.5, pauseH * 0.43),
-        color: '#5a3d29',
-      });
-    }
-
-    // ── 3. Row 1 Goal Zone (U03A FTUE vs U04 Mode A+ vs U05 Mode B+) ──
-    const goalTop = awningH - 4;
-    const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
-    const totalGoalDone = Math.min(
-      totalGoalNeed,
-      st.level.quotas.reduce((s, q) => s + Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0), 0),
-    );
+    const padX = Math.max(10, Math.min(14, W * 0.028));
     const hasCoolers = st.initialBoxes > 0;
     const isFtue = !!st.tutorial?.active;
     const useModeB =
@@ -372,16 +351,27 @@ export class SalonHud {
         (st.goalDisplayOverride !== 'modeA' &&
           (st.level.archetype === 'order' || (!hasCoolers && st.level.quotas.length >= 2 && st.level.id > 1))));
 
+    this.coolerGoalCenter = null;
+    const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
+    const totalGoalDone = Math.min(
+      totalGoalNeed,
+      st.level.quotas.reduce((s, q) => s + Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0), 0),
+    );
+
+    // ── 1-3. Open-Sky Floating Island Top HUD (100% Bespoke Hand-Painted NB3 Sprites, Locked Native Aspect Ratios) ──
+    const rowY = Math.max(8, this.safe.top + 6);
+    const maxBarW = Math.min(W - padX * 2, 412);
+    const barLeft = (W - maxBarW) * 0.5;
+    const lvText = st.level.id === 999 ? '每日特调' : `第${st.level.id}关`;
+
+    this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {
-      if (isFtue) {
-        this.drawFtueGoalAndGuide(ctx, W, H, goalTop, padX, totalGoalDone, totalGoalNeed, st, hits);
-      } else if (useModeB) {
-        this.drawModeBOrders(ctx, W, goalTop, padX, totalGoalDone, totalGoalNeed, st);
-      } else if (hasCoolers) {
-        this.drawModeADualCards(ctx, W, goalTop, padX, totalGoalDone, totalGoalNeed, st);
-      } else {
-        this.drawModeASingleCard(ctx, W, goalTop, totalGoalDone, totalGoalNeed);
-      }
+      this.drawTopHudLivelyB(ctx, barLeft, maxBarW, rowY, lvText, totalGoalDone, totalGoalNeed, hasCoolers, useModeB, st, hits);
+    }
+
+    // FTUE Guide Bubble & Target Glow cleanly positioned below the compact Top HUD!
+    if (!hideInteractiveChrome && isFtue) {
+      this.drawFtueGuideOnly(ctx, W, H, this.goalHudBottomY + 6, padX, st, hits);
     }
 
     // ── 4. Active Tool Board Targeting Ring (U06) ──
@@ -410,6 +400,7 @@ export class SalonHud {
     }
 
     // ── 7. Bottom 4-Tool ACNH Pebble Dock (+ optional U06 Active Tool Hint Cloud) ──
+    const isShort = W / Math.max(1, H) > 0.51;
     const dockPadX = Math.max(10, W * 0.028);
     const dockGap = Math.max(6, W * 0.017);
     const dockW = Math.min(W - dockPadX * 2, 412);
@@ -555,260 +546,373 @@ export class SalonHud {
     }
   }
 
-  // ── Mode A+ Dual Goal Cards (U04: 吧台出杯 + 开冰箱) ──
-  private drawModeADualCards(
+  /** Renders a crisp miniature SKU portrait (NB3 painted or live 3D icon). */
+  private drawSkuPortrait(ctx: CanvasRenderingContext2D, sku: SkuId, cx: number, cy: number, sz: number): void {
+    const nb3Id = SKU_NB3_SPRITE[sku];
+    if (nb3Id && this.kit.get(nb3Id)) {
+      this.kit.drawContain(ctx, nb3Id, cx, cy, sz, sz);
+    } else if (this.skuIcons?.[sku]) {
+      ctx.drawImage(this.skuIcons[sku], cx - sz * 0.5, cy - sz * 0.5, sz, sz);
+    }
+  }
+
+  /** Hand-painted NB3 recessed toasted-sand clay groove + striped mint progress fill (zero geometric rects!). */
+  private drawNb3ProgressTrack(
     ctx: CanvasRenderingContext2D,
-    W: number,
-    topY: number,
-    padX: number,
-    done: number,
-    need: number,
-    st: HudRenderState,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frac: number,
   ): void {
-    const gap = 8;
-    const maxRowW = Math.min(W - padX * 2, 404);
-    const startX = (W - maxRowW) * 0.5;
-    const cardW = (maxRowW - gap) * 0.5;
-    // Lock strictly to goal_card_wave_mint/yellow native 656x255 aspect ratio (ZERO squash!)
-    const cardH = cardW * (255 / 656);
-
-    // Left card: 吧台出杯 (Mint Wave)
-    const lx = startX;
-    this.kit.draw(ctx, 'goal_card_wave_mint', lx, topY, cardW, cardH);
-    this.kit.drawContain(ctx, 'icon_goal_cocktail', lx + 24, topY + 14, 42, 44);
-    drawRoundedText(ctx, '吧台出杯', lx + cardW * 0.56, topY + cardH * 0.25, {
-      weight: 800,
-      size: Math.max(12.5, cardW * 0.072),
-      color: '#5a3d29',
-    });
-    drawRoundedText(ctx, `${done} / ${need}`, lx + cardW * 0.56, topY + cardH * 0.51, {
-      weight: 900,
-      size: Math.max(16, cardW * 0.095),
-      color: '#5a3d29',
-    });
-
-    // Mini star progress bar inside left card
-    const barX = lx + cardW * 0.14;
-    const barW = cardW * 0.72;
-    const barY = topY + cardH * 0.69;
-    const barH = 12;
-    const frac = Math.min(1, done / Math.max(1, need));
-    ctx.save();
-    roundRectPath(ctx, barX, barY, barW, barH, 6);
-    ctx.fillStyle = '#ead7b4';
-    ctx.fill();
+    this.kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22);
     if (frac > 0.02) {
+      const insetX = Math.max(2.2, h * 0.22);
+      const insetY = Math.max(1.8, h * 0.20);
+      const ix = x + insetX;
+      const iy = y + insetY;
+      const iw = Math.max(6, w - insetX * 2);
+      const ih = Math.max(4, h - insetY * 2);
+      const fillW = Math.max(ih, iw * Math.min(1, frac));
       ctx.save();
-      roundRectPath(ctx, barX, barY, Math.max(10, barW * frac), barH, 6);
+      roundRectPath(ctx, ix, iy, fillW, ih, ih * 0.5);
       ctx.clip();
-      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', barX, barY, barW, barH, 0.2);
+      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', ix, iy, iw, ih, 0.2);
       ctx.restore();
     }
-    ctx.restore();
-    for (const sFrac of [0.38, 0.68, 0.96]) {
-      const sx = barX + barW * sFrac;
-      this.kit.drawContain(
-        ctx,
-        frac >= sFrac - 0.01 ? 'icon_star_filled' : 'icon_star_empty',
-        sx,
-        barY + barH * 0.5,
-        15,
-        15,
-      );
-    }
+  }
 
-    this.primaryGoalCenter = [lx + cardW * 0.5, topY + cardH * 0.5];
-    for (const q of st.level.quotas) {
-      this.goalChipCenters[q.sku] = this.primaryGoalCenter;
-    }
-
-    // Right card: 开冰箱 (Yellow Wave)
-    const rx = startX + cardW + gap;
-    const totalCoolers = Math.max(1, st.initialBoxes);
-    const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
-    this.kit.draw(ctx, 'goal_card_wave_yellow', rx, topY, cardW, cardH);
-    this.kit.drawContain(ctx, 'icon_goal_cooler', rx + 26, topY + 12, 42, 34);
-    drawRoundedText(ctx, '开冰箱', rx + cardW * 0.56, topY + cardH * 0.25, {
-      weight: 800,
-      size: Math.max(12.5, cardW * 0.072),
-      color: '#5a3d29',
-    });
-    drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rx + cardW * 0.56, topY + cardH * 0.51, {
-      weight: 900,
-      size: Math.max(16, cardW * 0.095),
-      color: '#5a3d29',
-    });
-
-    // Live cooler check dots (up to 5 crisp circles)
-    const showDots = Math.min(5, totalCoolers);
-    const dotSz = 16;
-    const dotGap = 6;
-    const dotsW = showDots * dotSz + (showDots - 1) * dotGap;
-    const dotStartX = rx + (cardW - dotsW) * 0.5 + dotSz * 0.5;
-    const dotY = topY + cardH * 0.76;
-    for (let i = 0; i < showDots; i++) {
-      const dx = dotStartX + i * (dotSz + dotGap);
-      if (i < openedCoolers) {
-        this.kit.drawContain(ctx, 'icon_check_green', dx, dotY, dotSz + 2, dotSz + 2);
+  /** Hand-painted NB3 recessed sand stamp wells (`hud_bplus_dot_empty`) & emerald check seals (`icon_check_green`). */
+  private drawNb3StampDots(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    y: number,
+    total: number,
+    done: number,
+    dotSz: number,
+    gap: number,
+  ): void {
+    const show = Math.min(5, total);
+    const totalW = show * dotSz + Math.max(0, show - 1) * gap;
+    const startX = centerX - totalW * 0.5 + dotSz * 0.5;
+    for (let i = 0; i < show; i++) {
+      const dx = startX + i * (dotSz + gap);
+      if (i < done) {
+        this.kit.drawContain(ctx, 'icon_check_green', dx, y, dotSz + 1.8, dotSz + 1.8);
       } else {
-        ctx.save();
-        ctx.fillStyle = '#e5d4b7';
-        ctx.beginPath();
-        ctx.arc(dx, dotY, dotSz * 0.44, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        this.kit.drawContain(ctx, 'hud_bplus_dot_empty', dx, y, dotSz, dotSz);
       }
     }
   }
 
-  // ── Mode A+ Single Centered Goal Cloud (when level has 0 coolers and not Mode B) ──
-  private drawModeASingleCard(
+  // ── Production Open-Sky Floating Island Top HUD (Bespoke NB3 Scheme B+, 100% Locked Native Aspect Ratios) ──
+  private drawTopHudLivelyB(
     ctx: CanvasRenderingContext2D,
-    W: number,
-    topY: number,
-    done: number,
-    need: number,
-  ): number {
-    const cW = Math.min(W * 0.70, 272);
-    const cH = cW * (337 / 1033);
-    const cX = (W - cW) * 0.5;
-    this.kit.draw(ctx, 'ftue_goal_single_cloud', cX, topY, cW, cH);
-    this.kit.drawContain(ctx, 'icon_goal_cocktail', cX + cW * 0.08, topY + cH * 0.44, cH * 0.58, cH * 0.64);
-    drawRoundedText(ctx, `吧台出杯  ${done} / ${need}`, cX + cW * 0.55, topY + cH * 0.35, {
-      weight: 900,
-      size: Math.max(15, cH * 0.215),
-      color: '#5a3d29',
-    });
-    const barX = cX + cW * 0.16;
-    const barW = cW * 0.72;
-    const barY = topY + cH * 0.60;
-    const barH = Math.max(11, cH * 0.16);
-    const frac = Math.min(1, done / Math.max(1, need));
-    ctx.save();
-    roundRectPath(ctx, barX, barY, barW, barH, barH * 0.5);
-    ctx.fillStyle = '#e9d8b8';
-    ctx.fill();
-    if (frac > 0.02) {
-      ctx.save();
-      roundRectPath(ctx, barX, barY, Math.max(12, barW * frac), barH, barH * 0.5);
-      ctx.clip();
-      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', barX, barY, barW, barH, 0.22);
-      ctx.restore();
-    }
-    ctx.restore();
-    this.primaryGoalCenter = [W * 0.5, topY + cH * 0.5];
-    return cH;
-  }
-
-  // ── Mode B+ Guest Dual Orders (U05: 吧台点单 X/Y + Twin Tilted SKU Order Cards) ──
-  private drawModeBOrders(
-    ctx: CanvasRenderingContext2D,
-    W: number,
-    topY: number,
-    padX: number,
+    barLeft: number,
+    barW: number,
+    rowY: number,
+    lvText: string,
     doneAll: number,
     needAll: number,
+    hasCoolers: boolean,
+    useModeB: boolean,
     st: HudRenderState,
+    hits: HitRegion[],
   ): void {
-    // Dual cards composite container locked to exact native 1357x356 ratio (ZERO squash!)
-    const rowW = Math.min(W - padX * 2, 396);
-    const rowH = rowW * (356 / 1357);
-    const rowX = (W - rowW) * 0.5;
-    const rowY = topY - 4;
-    this.kit.draw(ctx, 'order_dual_cards_blank', rowX, rowY, rowW, rowH);
+    const t = st.clock;
+    const bob0 = Math.sin(t * 1.75) * 1.05;
+    const bob1 = Math.sin(t * 1.75 + 1.35) * 1.15;
+    const bob2 = Math.sin(t * 1.75 + 2.7) * 1.15;
+    const bob3 = Math.sin(t * 1.75 + 4.0) * 1.05;
+    const iconSway = Math.sin(t * 2.15) * 0.04;
+    const sparklePulse = 0.72 + 0.28 * Math.sin(t * 3.6);
 
-    // Center "吧台点单 X / Y" right inside the sprite's built-in golden header pill!
-    drawRoundedText(ctx, `吧台点单 ${doneAll} / ${needAll}`, W * 0.5, rowY + rowH * 0.145, {
+    const s = Math.max(0.88, Math.min(1.08, barW / 354));
+    const rowH = 48 * s;
+    const cy = rowY + rowH * 0.5;
+
+    // 1. Hand-painted plump beach-pebble Pause button (locked native 162x127 ratio, playful -2.5° tilt!)
+    const pauseH = 30 * s;
+    const pauseW = pauseH * this.kit.aspect('btn_pause_pebble');
+    const pauseCx = barLeft + pauseW * 0.5;
+    const pauseCy = cy - 0.5 + bob0;
+    ctx.save();
+    ctx.shadowColor = 'rgba(42, 96, 134, 0.20)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2.5;
+    ctx.translate(pauseCx, pauseCy);
+    ctx.rotate(-0.044);
+    this.kit.draw(ctx, 'btn_pause_pebble', -pauseW * 0.5, -pauseH * 0.5, pauseW, pauseH);
+    ctx.restore();
+    hits.push({ id: 'open_pause', x: barLeft - 4, y: rowY - 2, w: pauseW + 8, h: rowH + 4 });
+
+    // 2. Bespoke NB3 Hand-Painted Leaf Level Pebble (`hud_bplus_level_pebble`, locked native 316x189 ratio!)
+    const lvX = barLeft + pauseW + 4.5 * s;
+    const lvH = 35 * s;
+    const lvW = lvH * this.kit.aspect('hud_bplus_level_pebble');
+    const lvCx = lvX + lvW * 0.5;
+    const lvCy = cy - 1.5 * s + bob1;
+    ctx.save();
+    ctx.shadowColor = 'rgba(42, 96, 134, 0.18)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2.5;
+    ctx.translate(lvCx, lvCy);
+    ctx.rotate(0.032);
+    this.kit.draw(ctx, 'hud_bplus_level_pebble', -lvW * 0.5, -lvH * 0.5, lvW, lvH);
+    ctx.shadowColor = 'transparent';
+    drawRoundedText(ctx, lvText, -2.5 * s, 2.2 * s, {
       weight: 900,
-      size: 12.5,
+      size: 12.8 * s,
       color: '#5a3d29',
+      maxWidth: lvW - 12 * s,
     });
+    ctx.restore();
 
-    // Pick top 2 active orders (incomplete first!)
-    const sorted = [...st.level.quotas].sort((a, b) => {
-      const aDone = (st.snap.quotaDone[a.sku] ?? 0) >= a.need ? 1 : 0;
-      const bDone = (st.snap.quotaDone[b.sku] ?? 0) >= b.need ? 1 : 0;
-      return aDone - bDone;
-    });
-    const pair = sorted.slice(0, 2);
+    const goalsStartX = lvX + lvW + 10 * s;
+    const availW = Math.max(120, barLeft + barW - goalsStartX);
+    const cardGap = 11 * s;
 
-    const cardCenters = [
-      { cx: rowX + rowW * 0.24, iconX: rowX + rowW * 0.125, textX: rowX + rowW * 0.315 },
-      { cx: rowX + rowW * 0.76, iconX: rowX + rowW * 0.625, textX: rowX + rowW * 0.815 },
-    ];
-    this.primaryGoalCenter = [W * 0.5, rowY + rowH * 0.5];
+    if (useModeB) {
+      // Mode B+ Lively Bespoke NB3 Peach-Coral & Seafoam-Mint Order Cards (locked native ratios!)
+      const sorted = [...st.level.quotas].sort((a, b) => {
+        const aDone = (st.snap.quotaDone[a.sku] ?? 0) >= a.need ? 1 : 0;
+        const bDone = (st.snap.quotaDone[b.sku] ?? 0) >= b.need ? 1 : 0;
+        return aDone - bDone;
+      });
+      const pair = sorted.slice(0, 2);
+      const sprites: [BrimSpriteId, BrimSpriteId] = ['hud_bplus_order_coral', 'hud_bplus_goal_mint'];
+      const asp0 = this.kit.aspect(sprites[0]);
+      const asp1 = this.kit.aspect(sprites[1]);
+      const cardH = Math.min(47 * s, (availW - cardGap) / (asp0 + asp1));
+      const widths = [cardH * asp0, cardH * asp1];
+      const totalPairW = widths[0] + cardGap + widths[1];
+      const startX = goalsStartX + Math.max(0, (availW - totalPairW) * 0.5);
+      this.primaryGoalCenter = [startX + totalPairW * 0.5, cy];
 
-    for (let i = 0; i < pair.length; i++) {
-      const q = pair[i];
-      const slot = cardCenters[i];
-      const qDone = Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0);
-      const popT = st.goalPopTimers[q.sku] ?? 0;
-      const popSc = popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.22 : 1;
-      this.goalChipCenters[q.sku] = [slot.iconX, rowY + rowH * 0.48];
+      let curX = startX;
+      for (let i = 0; i < pair.length; i++) {
+        const q = pair[i];
+        const cardW = widths[i];
+        const qDone = Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0);
+        const popT = st.goalPopTimers[q.sku] ?? 0;
+        const popSc = popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.24 : 1;
+        const cardCx = curX + cardW * 0.5;
+        const cardCy = cy + (i === 0 ? -0.5 + bob2 : 1.0 + bob3);
+        const tilt = i === 0 ? -0.022 : 0.024;
 
-      // SKU Portrait (NB3 painted or live 3D fallback)
-      const nb3Id = SKU_NB3_SPRITE[q.sku];
-      const icSz = rowH * 0.62 * popSc;
-      if (nb3Id && this.kit.get(nb3Id)) {
-        this.kit.drawContain(ctx, nb3Id, slot.iconX, rowY + rowH * 0.56, icSz, icSz);
-      } else if (this.skuIcons?.[q.sku]) {
-        ctx.drawImage(this.skuIcons[q.sku], slot.iconX - icSz * 0.5, rowY + rowH * 0.56 - icSz * 0.5, icSz, icSz);
+        ctx.save();
+        ctx.translate(cardCx, cardCy);
+        ctx.rotate(tilt);
+        ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 3;
+        this.kit.draw(ctx, sprites[i], -cardW * 0.5, -cardH * 0.5, cardW, cardH);
+        ctx.shadowColor = 'transparent';
+
+        const tx = 13 * s;
+        drawRoundedText(ctx, `${qDone} / ${q.need}`, tx, -6.5 * s, {
+          weight: 900,
+          size: 16 * s,
+          color: qDone >= q.need ? '#209884' : '#5a3d29',
+          strokeColor: '#fffdf4',
+          strokeWidth: 2.2,
+        });
+
+        this.drawNb3StampDots(ctx, tx, 10.5 * s, q.need, qDone, 11.5 * s, 4.2 * s);
+
+        // Generous 41px NB3 drink/dessert POPPING OUT past the left shoulder with breeze sway!
+        ctx.save();
+        ctx.translate(-cardW * 0.5 + 11 * s, -2.5 * s);
+        ctx.rotate((i === 0 ? -0.10 : 0.08) + iconSway);
+        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        this.drawSkuPortrait(ctx, q.sku, 0, 0, 41 * s * popSc);
+        ctx.restore();
+
+        // Twinkling painted star charm on upper-right curve
+        ctx.save();
+        ctx.globalAlpha = sparklePulse;
+        this.kit.drawContain(ctx, 'vfx_pt_star_gold', cardW * 0.44, -cardH * 0.36, 11 * s, 11 * s);
+        ctx.restore();
+        ctx.restore();
+
+        this.goalChipCenters[q.sku] = [curX + 14 * s, cardCy];
+        curX += cardW + cardGap;
+      }
+    } else if (hasCoolers) {
+      // Mode A+ Bespoke NB3 Mint Wave Cup Card + Golden Sand Wave Cooler Card (100% locked native ratios!)
+      const mintAsp = this.kit.aspect('hud_bplus_goal_mint');
+      const yelAsp = this.kit.aspect('hud_bplus_goal_yellow');
+      const cardH = Math.min(48.5 * s, (availW - cardGap) / (mintAsp + yelAsp));
+      const leftW = cardH * mintAsp;
+      const rightW = cardH * yelAsp;
+      const totalPairW = leftW + cardGap + rightW;
+      const lx = goalsStartX + Math.max(0, (availW - totalPairW) * 0.5);
+
+      // ── Left Card: Bespoke Hand-Painted Mint Wave Cup Goal ──
+      const lCx = lx + leftW * 0.5;
+      const lCy = cy - 0.5 + bob2;
+      const frac = Math.min(1, doneAll / Math.max(1, needAll));
+
+      ctx.save();
+      ctx.translate(lCx, lCy);
+      ctx.rotate(-0.018);
+      ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      this.kit.draw(ctx, 'hud_bplus_goal_mint', -leftW * 0.5, -cardH * 0.5, leftW, cardH);
+      ctx.shadowColor = 'transparent';
+
+      const pX = -leftW * 0.5 + 34 * s;
+      const pW = leftW - 44 * s;
+      drawRoundedText(ctx, `${doneAll} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+        weight: 900,
+        size: 16 * s,
+        color: '#5a3d29',
+        strokeColor: '#fffdf4',
+        strokeWidth: 2.2,
+      });
+
+      const progY = 4.5 * s;
+      const progH = 11.5 * s;
+      this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, frac);
+      for (const sFrac of [0.36, 0.67, 0.96]) {
+        this.kit.drawContain(
+          ctx,
+          frac >= sFrac - 0.01 ? 'icon_star_filled' : 'icon_star_empty',
+          pX + pW * sFrac,
+          progY + progH * 0.5,
+          14.5 * s,
+          14.5 * s,
+        );
       }
 
-      const name = SKU_SHORT_CN[q.sku] ?? SKU_BY_ID[q.sku].shortName;
-      drawRoundedText(ctx, name, slot.textX, rowY + rowH * 0.37, {
-        weight: 800,
-        size: Math.max(12.5, rowW * 0.036),
-        color: '#5a3d29',
-        maxWidth: rowW * 0.24,
-      });
-      drawRoundedText(ctx, `${qDone} / ${q.need}`, slot.textX, rowY + rowH * 0.62, {
+      // Generous 40x44px Umbrella Cocktail POPPING OUT over the upper-left curve!
+      ctx.save();
+      ctx.translate(-leftW * 0.5 + 11 * s, -3 * s);
+      ctx.rotate(-0.11 + iconSway);
+      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = sparklePulse;
+      this.kit.drawContain(ctx, 'vfx_pt_star_gold', -leftW * 0.5 + 27 * s, -cardH * 0.40, 10 * s, 10 * s);
+      ctx.restore();
+      ctx.restore();
+
+      this.primaryGoalCenter = [lCx, lCy];
+      for (const q of st.level.quotas) {
+        this.goalChipCenters[q.sku] = this.primaryGoalCenter;
+      }
+
+      // ── Right Card: Bespoke Hand-Painted Golden Sand Wave Cooler Goal ──
+      const rx = lx + leftW + cardGap;
+      const rCx = rx + rightW * 0.5;
+      const rCy = cy + 1.0 + bob3;
+      const totalCoolers = Math.max(1, st.initialBoxes);
+      const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
+      this.coolerGoalCenter = [rCx, rCy];
+
+      ctx.save();
+      ctx.translate(rCx, rCy);
+      ctx.rotate(0.024);
+      ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      this.kit.draw(ctx, 'hud_bplus_goal_yellow', -rightW * 0.5, -cardH * 0.5, rightW, cardH);
+      ctx.shadowColor = 'transparent';
+
+      const rTx = 12 * s;
+      drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rTx, -7.5 * s, {
         weight: 900,
-        size: Math.max(15.5, rowW * 0.044),
-        color: qDone >= q.need ? '#279e88' : '#5a3d29',
+        size: 16 * s,
+        color: '#5a3d29',
+        strokeColor: '#fffdf4',
+        strokeWidth: 2.2,
       });
 
-      // Tiny progress dots below ratio
-      const showDots = Math.min(5, q.need);
-      const dotGap = 11;
-      const dStart = slot.textX - ((showDots - 1) * dotGap) * 0.5;
-      const dy = rowY + rowH * 0.83;
-      for (let d = 0; d < showDots; d++) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(dStart + d * dotGap, dy, 4.0, 0, Math.PI * 2);
-        if (d < qDone) {
-          ctx.fillStyle = '#5a3d29';
-          ctx.fill();
-        } else {
-          ctx.strokeStyle = '#785a42';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-        }
-        ctx.restore();
+      this.drawNb3StampDots(ctx, rTx, 10.5 * s, Math.min(4, totalCoolers), openedCoolers, 12.2 * s, 4.4 * s);
+
+      // Generous 38x32px Beach Cooler POPPING OUT past the left shoulder with playful tilt!
+      ctx.save();
+      ctx.translate(-rightW * 0.5 + 9 * s, -4 * s);
+      ctx.rotate(0.095 - iconSway);
+      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 38 * s, 32 * s);
+      ctx.restore();
+      ctx.restore();
+    } else {
+      // Single-Goal Lively Mint Wave Card (FTUE Lv.1 / 0 coolers) using bespoke clean blank `hud_bplus_goal_mint`!
+      const mintAsp = this.kit.aspect('hud_bplus_goal_mint');
+      const singleH = Math.min(50 * s, (availW - 8) / mintAsp);
+      const singleW = singleH * mintAsp;
+      const sx = goalsStartX + (availW - singleW) * 0.5;
+      const sCx = sx + singleW * 0.5;
+      const sCy = cy + bob2;
+      const frac = Math.min(1, doneAll / Math.max(1, needAll));
+
+      ctx.save();
+      ctx.translate(sCx, sCy);
+      ctx.rotate(-0.015);
+      ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      this.kit.draw(ctx, 'hud_bplus_goal_mint', -singleW * 0.5, -singleH * 0.5, singleW, singleH);
+      ctx.shadowColor = 'transparent';
+
+      const pX = -singleW * 0.5 + 34 * s;
+      const pW = singleW - 45 * s;
+      drawRoundedText(ctx, `出杯  ${doneAll} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+        weight: 900,
+        size: 14.8 * s,
+        color: '#5a3d29',
+        strokeColor: '#fffdf4',
+        strokeWidth: 2.2,
+      });
+
+      this.drawNb3ProgressTrack(ctx, pX, 4.5 * s, pW, 11.5 * s, frac);
+
+      // Overflowing 40x44px Cocktail Umbrella Glass seated playfully on the left curve!
+      ctx.save();
+      ctx.translate(-singleW * 0.5 + 11 * s, -3 * s);
+      ctx.rotate(-0.11 + iconSway);
+      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 40 * s, 44 * s);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = sparklePulse;
+      this.kit.drawContain(ctx, 'vfx_pt_star_gold', -singleW * 0.5 + 27 * s, -singleH * 0.40, 10 * s, 10 * s);
+      ctx.restore();
+      ctx.restore();
+
+      this.primaryGoalCenter = [sCx, sCy];
+      for (const q of st.level.quotas) {
+        this.goalChipCenters[q.sku] = this.primaryGoalCenter;
       }
     }
   }
 
-  // ── U03A: Lv.1 FTUE Goal Cloud + Guide Bubble + Glowing Target Slot + Dashed Drag Arc & Glove ──
-  private drawFtueGoalAndGuide(
+  // ── U03A: Lv.1 FTUE Guide Bubble + Glowing Target Slot + Dashed Drag Arc (below compact Top HUD!) ──
+  private drawFtueGuideOnly(
     ctx: CanvasRenderingContext2D,
     W: number,
     H: number,
-    topY: number,
+    guideY: number,
     padX: number,
-    done: number,
-    need: number,
     st: HudRenderState,
     hits: HitRegion[],
   ): void {
     const tut = st.tutorial!;
     const isShort = H < 720;
-    // 1. Single Centered Goal Cloud
-    const goalH = this.drawModeASingleCard(ctx, W, topY - (isShort ? 10 : 6), done, need);
-
-    // 2. Guide Cloud Banner + Skip Pill cleanly nested directly below Goal Cloud
-    const guideY = topY + goalH - (isShort ? 14 : 8);
     const skipW = 54;
     const skipH = 28;
     const guideW = Math.min(W - padX * 2 - skipW - 8, isShort ? 264 : 286);
@@ -840,7 +944,6 @@ export class SalonHud {
       });
     }
 
-    // Skip pill right beside guide cloud (aspect-safe 3-slice!)
     if (tut.canSkip) {
       const sx = gx + guideW + 8;
       const sy = guideY + (guideH - skipH) * 0.5;
@@ -853,7 +956,6 @@ export class SalonHud {
       hits.push({ id: 'skip_tutorial', x: sx - 4, y: sy - 4, w: skipW + 8, h: skipH + 8 });
     }
 
-    // 3. Glowing Target Slot Frame on Board
     if (tut.targetRect) {
       const [rx, ry, rw, rh] = tut.targetRect;
       const pulse = 1 + Math.sin(tut.clock * 5.2) * 0.035;
@@ -863,7 +965,6 @@ export class SalonHud {
       this.kit.draw(ctx, 'ftue_slot_glow_frame', rx + rw * 0.5 - fw * 0.5, ry + rh * 0.5 - fh * 0.5, fw, fh);
     }
 
-    // 4. Curved Dashed Drag Arc + Animated Pointing Glove
     if (tut.fromPt && tut.toPt) {
       this.drawDragArcGuide(ctx, tut.fromPt, tut.toPt, tut.clock, 1.0);
     }

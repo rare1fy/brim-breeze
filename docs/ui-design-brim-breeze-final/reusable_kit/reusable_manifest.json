@@ -15,7 +15,7 @@
   "background_policy": "ALL 14 UI screens render over LIVE 3D scenes (0 2D background textures shipped).",
   "summary": {
     "screens_covered": 15,
-    "unique_reusable_sprites": 106,
+    "unique_reusable_sprites": 112,
     "total_cross_screen_instances": 250,
     "dedup_savings_pct": 57.6,
     "total_png_kb": 26682.4,
@@ -2841,6 +2841,136 @@
       "reuse_count": 4,
       "png_kb": 85.4,
       "webp_kb": 10.1
+    },
+    {
+      "id": "hud_bplus_level_pebble",
+      "category": "hud",
+      "label_cn": "方案B+ 嫩叶关卡鹅卵石",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "sprite",
+      "file_png": "hud/hud_bplus_level_pebble.png",
+      "file_webp": "hud/hud_bplus_level_pebble.webp",
+      "size": [
+        316,
+        189
+      ],
+      "used_in": [
+        "U03A",
+        "U04",
+        "U05",
+        "U06"
+      ],
+      "reuse_count": 4,
+      "png_kb": 57.6,
+      "webp_kb": 4.7
+    },
+    {
+      "id": "hud_bplus_goal_mint",
+      "category": "hud",
+      "label_cn": "方案B+ 海沫波浪目标卡",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "sprite",
+      "file_png": "hud/hud_bplus_goal_mint.png",
+      "file_webp": "hud/hud_bplus_goal_mint.webp",
+      "size": [
+        471,
+        176
+      ],
+      "used_in": [
+        "U04",
+        "U05",
+        "U06"
+      ],
+      "reuse_count": 3,
+      "png_kb": 66.4,
+      "webp_kb": 4.6
+    },
+    {
+      "id": "hud_bplus_goal_yellow",
+      "category": "hud",
+      "label_cn": "方案B+ 金沙波浪冰桶卡",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "sprite",
+      "file_png": "hud/hud_bplus_goal_yellow.png",
+      "file_webp": "hud/hud_bplus_goal_yellow.webp",
+      "size": [
+        338,
+        167
+      ],
+      "used_in": [
+        "U04",
+        "U06"
+      ],
+      "reuse_count": 2,
+      "png_kb": 49.9,
+      "webp_kb": 4.2
+    },
+    {
+      "id": "hud_bplus_order_coral",
+      "category": "hud",
+      "label_cn": "方案B+ 蜜桃波浪点单卡",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "sprite",
+      "file_png": "hud/hud_bplus_order_coral.png",
+      "file_webp": "hud/hud_bplus_order_coral.webp",
+      "size": [
+        412,
+        171
+      ],
+      "used_in": [
+        "U05"
+      ],
+      "reuse_count": 1,
+      "png_kb": 57.9,
+      "webp_kb": 4.5
+    },
+    {
+      "id": "hud_bplus_track_empty",
+      "category": "hud",
+      "label_cn": "方案B+ 手绘凹槽进度轨",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "3-slice",
+      "file_png": "hud/hud_bplus_track_empty.png",
+      "file_webp": "hud/hud_bplus_track_empty.webp",
+      "size": [
+        424,
+        90
+      ],
+      "used_in": [
+        "U03A",
+        "U04",
+        "U06"
+      ],
+      "reuse_count": 3,
+      "png_kb": 33.8,
+      "webp_kb": 2.7
+    },
+    {
+      "id": "hud_bplus_dot_empty",
+      "category": "hud",
+      "label_cn": "方案B+ 手绘凹槽打卡点",
+      "donor_screen": "U04",
+      "source_layer": "s8_hud_bplus_floating_kit",
+      "slice": "sprite",
+      "file_png": "hud/hud_bplus_dot_empty.png",
+      "file_webp": "hud/hud_bplus_dot_empty.webp",
+      "size": [
+        186,
+        185
+      ],
+      "used_in": [
+        "U04",
+        "U05",
+        "U06"
+      ],
+      "reuse_count": 3,
+      "png_kb": 30.4,
+      "webp_kb": 3.0
     }
   ]
 }

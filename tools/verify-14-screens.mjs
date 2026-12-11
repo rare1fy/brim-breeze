@@ -73,22 +73,29 @@ try {
     mobileActions.push({ wait: 300 });
     mobileActions.push({ shot: sc });
   }
-  // REAL TOUCH DRAG E2E on Lv.1 (U03A): drag hand tray 0 onto empty center cell (1,1) using real CDP touchStart/touchMove/touchEnd!
-  // Note: because touch drag lifts the tray ~48px above finger, touch ends 48px below cell center so tray lands right on (1,1)!
+  // Visual preview of Sushi-Drop mobile touch drag (tray floating ~96px above thumb + glowing target slot!)
   mobileActions.push({ eval: `window.__dh.screen('U03A')` });
   mobileActions.push({ wait: 420 });
-  mobileActions.push({ eval: `({ beforeMoves: window.__dh.state().moves, h0: window.__dh.handPos(0), c11: window.__dh.cellPos(1,1) })` });
+  mobileActions.push({ eval: `window.__dh.previewTouchDrag(0, 1, 1)` });
+  mobileActions.push({ wait: 280 });
+  mobileActions.push({ shot: 'PREVIEW_SUSHI_DRAG' });
+  mobileActions.push({ eval: `window.__dh.endPreviewDrag()` });
+  mobileActions.push({ wait: 260 });
+
+  // REAL TOUCH DRAG E2E on Lv.1 (U03A): drag hand tray 0 onto empty center cell (1,1) using real CDP touchStart/touchMove/touchEnd!
+  // Uses exact Sushi-Drop ergonomic thumb target (96px thumb clearance + 1.20x vertical reach gain)!
+  mobileActions.push({ eval: `({ beforeMoves: window.__dh.state().moves, h0: window.__dh.handPos(0), c11: window.__dh.cellPos(1,1), fingerTarget: window.__dh.touchFingerTarget(0, 1, 1) })` });
   mobileActions.push({
     touchPathEval: `(() => {
       const h = window.__dh.handPos(0);
-      const c = window.__dh.cellPos(1, 1);
-      if (!h || !c) return [];
-      return [[h[0], h[1]], [c[0], c[1] + 46]];
+      const t = window.__dh.touchFingerTarget(0, 1, 1);
+      if (!h || !t) return [];
+      return [[h[0], h[1]], [t[0], t[1]]];
     })()`,
     stepMs: 22,
-    holdMs: 80,
+    holdMs: 110,
   });
-  mobileActions.push({ wait: 900 });
+  mobileActions.push({ wait: 520 });
   mobileActions.push({ shot: 'E2E_AFTER_TOUCH_DRAG' });
   mobileActions.push({
     json: `(() => {

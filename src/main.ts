@@ -490,32 +490,38 @@ function bootstrap(): void {
 
       const first = res.packedPlates[0];
       const cellPt = boardView.getCellScreenPos(first.row, first.col) ?? [curW * 0.5, curH * 0.42];
+      const goalPt = hud.getGoalChipScreenPos(first.sku) ?? [curW * 0.30, 82];
+      const vistaCenterY = Math.max(
+        hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
+        curH * (curH < 720 ? 0.165 : 0.175),
+      );
       let remainingPlaced = 0;
       for (const row of snap.grid) for (const c of row) if (c.kind === 'placed') remainingPlaced++;
 
       if (remainingPlaced === 0 && snap.totalPacks >= 2) {
-        hud.spawnVfx('perfect_clear', curW * 0.5, curH * 0.30);
+        hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY);
       } else if (res.comboLevel >= 3) {
-        hud.spawnVfx('combo3', curW * 0.5, curH * 0.30, `COMBO ×${res.comboLevel} · +${pts}`);
+        hud.spawnVfx('combo3', curW * 0.5, vistaCenterY, `COMBO ×${res.comboLevel} · +${pts}`);
       } else if (res.comboLevel === 2) {
-        hud.spawnVfx('combo2', curW * 0.5, curH * 0.30, `COMBO ×2 · +${pts}`);
-      } else {
-        hud.spawnVfx('pack_single', cellPt[0], cellPt[1] - 12, `+${pts}`);
+        hud.spawnVfx('combo2', curW * 0.5, vistaCenterY, `COMBO ×2 · +${pts}`);
       }
+      // Every packed plate ALWAYS zips a sleek non-blocking score pill + sparkles up into the Goal HUD card!
+      hud.spawnVfx('pack_single', cellPt[0], cellPt[1] - 10, `+${pts}`, goalPt);
 
       if (first.matchedQuota) {
         const q = engine.getLevel().quotas.find((x) => x.sku === first.sku);
         if (q && (snap.quotaDone[q.sku] ?? 0) === q.need) {
-          hud.spawnVfx('served_ok', curW * 0.5, curH * 0.22);
+          hud.spawnVfx('served_ok', cellPt[0], cellPt[1] - 16, undefined, goalPt);
         }
       }
     }
 
     if (res.unwrappedBoxes.length > 0) {
+      const coolerPt = hud.getCoolerGoalScreenPos() ?? [curW * 0.72, 82];
       for (const b of res.unwrappedBoxes) {
         if (b.opened) {
           const bp = boardView.getCellScreenPos(b.row, b.col) ?? [curW * 0.5, curH * 0.44];
-          hud.spawnVfx('cooler_open', bp[0], bp[1] - 14);
+          hud.spawnVfx('cooler_open', bp[0], bp[1] - 12, `开冰桶 +${80 * mult}`, coolerPt);
           levelScoreAccum += 80 * mult;
         }
       }
@@ -896,22 +902,67 @@ function bootstrap(): void {
     return false;
   };
 
-  // Pointer input state
+  // Pointer input state (with Sushi Drop / Block Blast ergonomic mobile touch offset!)
   let downX = 0;
   let downY = 0;
+  let lastPtrX = 0;
+  let lastPtrY = 0;
   let pointerIsDown = false;
   let draggingHand = false;
   let downHandIndex = -1;
   let movedFar = false;
   let downIsTouch = false;
+  let dragElapsed = 0;
 
-  const computeDragScreenY = (x: number, y: number, isTouch: boolean): number => {
-    if (!isTouch) return Math.max(24, y - 6);
-    // Smoothly lift the dragged tray ~46px above the thumb as it moves toward the board
-    // so the player always has a crystal-clear view of the target cell!
-    const dist = Math.hypot(x - downX, y - downY);
-    const liftPx = Math.min(48, 16 + dist * 0.95);
-    return Math.max(28, y - liftPx);
+  /**
+   * Sushi Drop / Block Blast mobile drag mapping:
+   * - Touch: instantly springs the tray ~94px ABOVE the thumb over ~95ms so the thumb NEVER covers
+   *   the held tray or target board cell, with 1.20x vertical / 1.06x horizontal reach gain for effortless
+   *   one-handed play across all 4 board rows, plus a safe cancel-to-dock zone when dragged back down!
+   * - Desktop mouse: crisp 1:1 exact tracking with a subtle 6px lift.
+   */
+  const computeDragScreenPos = (
+    x: number,
+    y: number,
+    isTouch: boolean,
+    elapsed: number,
+  ): { sx: number; sy: number; inCancelDock: boolean; liftPx: number } => {
+    const cancelLineY = boardView.getHandDockCancelScreenY();
+    if (!isTouch) {
+      return {
+        sx: Math.max(18, Math.min(curW - 18, x)),
+        sy: Math.max(24, y - 6),
+        inCancelDock: y >= cancelLineY + 12,
+        liftPx: 6,
+      };
+    }
+    const targetLift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
+    const timeRamp = 1 - Math.pow(1 - Math.min(1, elapsed / 0.09), 3);
+    const distRamp = Math.min(1, Math.hypot(x - downX, y - downY) / 24);
+    const liftPx = targetLift * Math.max(timeRamp, distRamp);
+
+    const dx = x - downX;
+    const dy = y - downY;
+    const sx = Math.max(20, Math.min(curW - 20, downX + dx * 1.04));
+    const sy = Math.max(24, Math.min(curH - 20, downY + dy * 1.10 - liftPx));
+    // Pulling thumb back down into the hand dock area cleanly cancels placement (zero misdrop on row 3!)
+    const inCancelDock = y >= cancelLineY - 6 && dy > -18;
+    return { sx, sy, inCancelDock, liftPx };
+  };
+
+  const applyActiveDragUpdate = (x: number, y: number): { row: number; col: number } | null => {
+    const mapped = computeDragScreenPos(x, y, downIsTouch, dragElapsed);
+    if (mapped.inCancelDock) {
+      boardView.clearDragHover(mapped.sx, mapped.sy);
+      return null;
+    }
+    return boardView.updateDrag(
+      mapped.sx,
+      mapped.sy,
+      engine.getState(),
+      (ti, r, c) => engine.previewPlace(ti, r, c),
+      0,
+    );
   };
 
   plat.onPointer((type, pt) => {
@@ -923,10 +974,13 @@ function bootstrap(): void {
       pointerIsDown = true;
       downX = x;
       downY = y;
+      lastPtrX = x;
+      lastPtrY = y;
       movedFar = false;
       draggingHand = false;
       downHandIndex = -1;
       downIsTouch = isTouch;
+      dragElapsed = 0;
       activeSlider = null;
       audio.unlock();
 
@@ -982,8 +1036,9 @@ function bootstrap(): void {
       if (handIdx >= 0) {
         downHandIndex = handIdx;
         draggingHand = true;
-        const dragSy = computeDragScreenY(x, y, downIsTouch);
-        boardView.beginDrag(handIdx, x, dragSy, 0);
+        dragElapsed = 0;
+        const mapped = computeDragScreenPos(x, y, downIsTouch, 0.016);
+        boardView.beginDrag(handIdx, mapped.sx, mapped.sy, 0);
         boardView.touchHandTray(handIdx);
         hud.markDirty();
         return;
@@ -1010,15 +1065,10 @@ function bootstrap(): void {
       if (screen !== 'gameplay') return;
 
       if (draggingHand && pointerIsDown) {
+        lastPtrX = x;
+        lastPtrY = y;
         if (Math.hypot(x - downX, y - downY) > 10) movedFar = true;
-        const dragSy = computeDragScreenY(x, y, downIsTouch);
-        boardView.updateDrag(
-          x,
-          dragSy,
-          engine.getState(),
-          (ti, r, c) => engine.previewPlace(ti, r, c),
-          0,
-        );
+        applyActiveDragUpdate(x, y);
       } else if (activeTool === 'smash' || activeTool === 'clearCol') {
         boardView.updateToolHover(x, y);
         const hCell = boardView.hitTestBoardCell(x, y, false, engine.getState());
@@ -1033,11 +1083,7 @@ function bootstrap(): void {
       activeSlider = null;
       activeSliderGeom = null;
       if (draggingHand && pointerIsDown) {
-        const snap = engine.getState();
-        const dragSy = computeDragScreenY(x, y, downIsTouch);
-        const dropCell = movedFar
-          ? boardView.updateDrag(x, dragSy, snap, (ti, r, c) => engine.previewPlace(ti, r, c), 0)
-          : null;
+        const dropCell = movedFar ? applyActiveDragUpdate(x, y) : null;
         const idx = downHandIndex;
         boardView.cancelDrag();
         if (movedFar && dropCell && idx >= 0) {
@@ -1091,8 +1137,8 @@ function bootstrap(): void {
         active: true,
         text: '把左下「玫瑰特调」拖到发光空格',
         subText: '相邻同款自动聚拢，满6份自动出杯！',
-        fromPt: boardView.getHandTrayScreenPos(0),
-        toPt: boardView.getCellScreenPos(1, 1),
+        fromPt: draggingHand ? null : boardView.getHandTrayScreenPos(0),
+        toPt: draggingHand ? null : boardView.getCellScreenPos(1, 1),
         targetRect: boardView.cellScreenRect(1, 1),
         clock,
         canSkip: true,
@@ -1103,8 +1149,8 @@ function bootstrap(): void {
         active: true,
         text: '干得漂亮！再拖「草莓奶油」到中间',
         subText: '凑满 6 份就能完成第二单啦～',
-        fromPt: boardView.getHandTrayScreenPos(1),
-        toPt: boardView.getCellScreenPos(1, 1),
+        fromPt: draggingHand ? null : boardView.getHandTrayScreenPos(1),
+        toPt: draggingHand ? null : boardView.getCellScreenPos(1, 1),
         targetRect: boardView.cellScreenRect(1, 1),
         clock,
         canSkip: true,
@@ -1130,6 +1176,14 @@ function bootstrap(): void {
       if (splashProgress >= 0.995 && hud.isReady() && fontReady && clock > 1.35) {
         screen = 'lobby';
         syncBackdropStage();
+      }
+    }
+
+    if (draggingHand && pointerIsDown && downIsTouch && screen === 'gameplay') {
+      const prevEl = dragElapsed;
+      dragElapsed = Math.min(1.0, dragElapsed + dt);
+      if (prevEl < 0.14) {
+        applyActiveDragUpdate(lastPtrX, lastPtrY);
       }
     }
 
@@ -1310,7 +1364,7 @@ function bootstrap(): void {
           goalDisplayOverride = 'modeB';
           applyWeatherMood('sunny', true);
           break;
-        case 'U06':
+        case 'U06': {
           save.tutorialDone = true;
           openLevel(4);
           goalDisplayOverride = 'modeA';
@@ -1318,8 +1372,17 @@ function bootstrap(): void {
           activeTool = 'smash';
           hoveredToolCell = findDefaultToolTarget('smash');
           boardView.setToolMode('smash');
-          hud.vfx.spawnPinnedComboDemo(curW * 0.50, curH * (curH < 720 ? 0.245 : 0.262), Math.min(curW * 0.68, 260));
+          const vistaY = Math.max(
+            hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
+            curH * (curH < 720 ? 0.165 : 0.175),
+          );
+          hud.vfx.spawnPinnedComboDemo(curW * 0.50, vistaY, curW);
+          // Also showcase a sleek Plan A fly-to-goal +100 arc zipping cleanly up toward the left goal card!
+          const c00 = boardView.getCellScreenPos(0, 0) ?? [curW * 0.25, curH * 0.36];
+          const gPt = hud.getGoalChipScreenPos('peach_bellini') ?? [curW * 0.28, 76];
+          hud.vfx.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1], curW);
           break;
+        }
         case 'U07':
           for (let id = 1; id <= 4; id++) {
             completedIds.add(id);
@@ -1399,6 +1462,54 @@ function bootstrap(): void {
     hits: () => hud.getHits(),
     handPos: (idx: number) => boardView.getHandTrayScreenPos(idx),
     cellPos: (r: number, c: number) => boardView.getCellScreenPos(r, c),
+    /** Computes the exact Sushi-Drop mobile touch finger coordinate needed to land a hand tray cleanly on (r, c). */
+    touchFingerTarget: (handIdx: number, r: number, c: number) => {
+      const hp = boardView.getHandTrayScreenPos(handIdx);
+      const cp = boardView.getCellScreenPos(r, c);
+      if (!hp || !cp) return null;
+      const lift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
+      return [
+        hp[0] + (cp[0] - hp[0]) / 1.04,
+        hp[1] + (cp[1] - hp[1] + lift) / 1.10,
+      ];
+    },
+    /** Puts a hand tray into a live held Sushi-Drop drag state for visual screenshot inspection! */
+    previewTouchDrag: (handIdx: number, r: number, c: number) => {
+      const hp = boardView.getHandTrayScreenPos(handIdx);
+      const cp = boardView.getCellScreenPos(r, c);
+      if (!hp || !cp) return null;
+      const lift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
+      const fx = hp[0] + (cp[0] - hp[0]) / 1.04;
+      const fy = hp[1] + (cp[1] - hp[1] + lift) / 1.10;
+      downX = hp[0];
+      downY = hp[1];
+      lastPtrX = fx;
+      lastPtrY = fy;
+      downHandIndex = handIdx;
+      draggingHand = true;
+      pointerIsDown = true;
+      downIsTouch = true;
+      movedFar = true;
+      dragElapsed = 0.25;
+      const mapped = computeDragScreenPos(fx, fy, true, 0.25);
+      boardView.beginDrag(handIdx, mapped.sx, mapped.sy, 0);
+      const hover = boardView.updateDrag(
+        mapped.sx,
+        mapped.sy,
+        engine.getState(),
+        (ti, rr, cc) => engine.previewPlace(ti, rr, cc),
+        0,
+      );
+      hud.markDirty();
+      return { finger: [fx, fy], trayVisual: [mapped.sx, mapped.sy], liftPx: mapped.liftPx, hover };
+    },
+    endPreviewDrag: () => {
+      pointerIsDown = false;
+      draggingHand = false;
+      downHandIndex = -1;
+      boardView.cancelDrag();
+      hud.markDirty();
+    },
     place: (trayIdx: number, r: number, c: number) => {
       const res = engine.placeTray(trayIdx, r, c);
       handleMoveResult(res);

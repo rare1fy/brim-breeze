@@ -187,7 +187,7 @@ export function fitSalonCamera(
   const centerZ = (barBackZ + frontDockZ) * 0.5;
   const target = new THREE.Vector3(0, 0.14, centerZ);
 
-  const elev = THREE.MathUtils.degToRad(isPortrait ? 47.0 : 45.5);
+  const elev = THREE.MathUtils.degToRad(isPortrait ? 45.2 : 44.5);
   const cosE = Math.cos(elev);
   const sinE = Math.sin(elev);
 
@@ -197,9 +197,13 @@ export function fitSalonCamera(
   const distH = (spanX * 0.5) / (tanH * (isPortrait ? 0.92 : 0.78));
   let dist = Math.max(distV, distH, 5.55);
 
-  // Desired screen-fraction bands so Top HUD (0..23%), Board+HandShelf (24..82.5%), and Bottom 4 Tools (84..98%) NEVER overlap!
-  const desiredTopFrac = isPortrait ? (isShortPortrait ? 0.232 : 0.252) : 0.242;
-  const maxFrontFrac = isPortrait ? (isShortPortrait ? 0.822 : 0.832) : 0.84;
+  // Desired screen-fraction bands:
+  //   0..14%   Awning + nested full-size Goal Cards (never shrunk!)
+  //   14..29.6% Open 3D Tropical Ocean + Palms + Sailboat Postcard Vista Window!
+  //   29.6..83.4% 3D Wooden Bar Board + Hand Tray Shelf
+  //   86..98%  Bottom 4 Tool Pebbles (zero overlap guaranteed via projective solver!)
+  const desiredTopFrac = isPortrait ? (isShortPortrait ? 0.264 : 0.296) : 0.278;
+  const maxFrontFrac = isPortrait ? (isShortPortrait ? 0.824 : 0.834) : 0.84;
 
   const basePos = new THREE.Vector3();
   const applyCam = () => {
@@ -233,7 +237,7 @@ export function fitSalonCamera(
   applyCam();
 
   const finalBackPt = new THREE.Vector3(0, 0.05, barBackZ).project(camera);
-  const finalBackFrac = THREE.MathUtils.clamp((1 - finalBackPt.y) * 0.5, 0.18, 0.32);
+  const finalBackFrac = THREE.MathUtils.clamp((1 - finalBackPt.y) * 0.5, 0.18, 0.35);
 
   return { target, basePos, vistaFraction: finalBackFrac };
 }

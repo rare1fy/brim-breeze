@@ -1062,6 +1062,19 @@ export class SalonBoardView {
     return this.worldToScreen(hv.homePos.clone().add(new THREE.Vector3(0, 0.25, 0)));
   }
 
+  /** Screen Y of the hand dock's upper rim: dragging back below this line safely cancels placement. */
+  getHandDockCancelScreenY(): number {
+    return this.worldToScreen(new THREE.Vector3(0, 0.12, this.dockZ - 0.62))[1];
+  }
+
+  /** Current screen position of the actively dragged tray (for QA verification & feedback). */
+  getDraggedTrayScreenPos(): [number, number] | null {
+    if (this.dragIndex < 0) return null;
+    const hv = this.handVisuals[this.dragIndex];
+    if (!hv || !hv.root.visible) return null;
+    return this.worldToScreen(hv.root.position.clone().add(new THREE.Vector3(0, 0.18, 0)));
+  }
+
   getCellScreenPos(row: number, col: number): [number, number] | null {
     const cv = this.cells[row]?.[col];
     if (!cv) return null;
@@ -1117,8 +1130,8 @@ export class SalonBoardView {
     this.dragHoverCell = null;
     const pt = this.screenToTable(sx, sy, this.scratchVec);
     if (pt) {
-      // Low 0.28 hover height keeps the held tray visually locked right over its true target cell!
-      this.dragTargetPos.set(pt.x, 0.28, pt.z + liftBiasZ);
+      // Crisp 0.18 hover altitude keeps the lifted tray visually centered directly above its glowing target cell!
+      this.dragTargetPos.set(pt.x, 0.18, pt.z + liftBiasZ);
       this.dragLastPos.copy(this.dragTargetPos);
     }
     // Cheerful crisp tap-wiggle + springy lift impulse on pickup so tray & treats feel instantly alive!
@@ -1173,7 +1186,7 @@ export class SalonBoardView {
     if (!pt) return this.dragHoverCell;
 
     const targetZ = pt.z + liftBiasZ;
-    this.dragTargetPos.set(pt.x, 0.28, targetZ);
+    this.dragTargetPos.set(pt.x, 0.18, targetZ);
 
     // Anti-misdrop snap with sticky hysteresis: keeps current target steady until cursor moves decisively closer to another cell
     let best: { row: number; col: number } | null = null;
@@ -1225,6 +1238,19 @@ export class SalonBoardView {
     if (this.selectedHandIndex < 0) return;
     const hit = this.hitTestBoardCell(sx, sy, true, snap);
     this.applyHoverPreview(this.selectedHandIndex, hit, previewFn);
+  }
+
+  /** Clears board hover snap while keeping the tray smoothly held (used in cancel-to-dock zone). */
+  clearDragHover(sx?: number, sy?: number): void {
+    if (sx !== undefined && sy !== undefined) {
+      const pt = this.screenToTable(sx, sy, this.scratchVec);
+      if (pt) this.dragTargetPos.set(pt.x, 0.18, pt.z);
+    }
+    if (this.dragHoverCell !== null) {
+      this.dragHoverCell = null;
+      this.previewLayer.clear();
+      this.refreshCoasterMaterials(null);
+    }
   }
 
   cancelDrag(): void {
@@ -1310,7 +1336,7 @@ export class SalonBoardView {
         const alpha = 1 - Math.exp(-24 * cdt);
         hv.root.position.lerp(this.dragTargetPos, alpha);
         // Subtle buoyant vertical lift pop when first picked up + gentle live hand float
-        hv.root.position.y += Math.max(0, wPop) * 0.10 + Math.sin(this.clock * 4.4) * 0.014;
+        hv.root.position.y += Math.max(0, wPop) * 0.045 + Math.sin(this.clock * 4.4) * 0.010;
         const vx = (hv.root.position.x - prevX) / cdt;
         const vz = (hv.root.position.z - prevZ) / cdt;
         const speedMag = Math.min(8.0, Math.hypot(vx, vz));
