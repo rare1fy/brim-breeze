@@ -936,15 +936,15 @@ function bootstrap(): void {
         liftPx: 6,
       };
     }
-    const targetLift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
+    const targetLift = Math.round(Math.max(66, Math.min(82, curH * 0.094)));
     const timeRamp = 1 - Math.pow(1 - Math.min(1, elapsed / 0.09), 3);
     const distRamp = Math.min(1, Math.hypot(x - downX, y - downY) / 24);
     const liftPx = targetLift * Math.max(timeRamp, distRamp);
 
     const dx = x - downX;
     const dy = y - downY;
-    const sx = Math.max(20, Math.min(curW - 20, downX + dx * 1.04));
-    const sy = Math.max(24, Math.min(curH - 20, downY + dy * 1.10 - liftPx));
+    const sx = Math.max(20, Math.min(curW - 20, downX + dx * 1.05));
+    const sy = Math.max(24, Math.min(curH - 20, downY + dy * 1.14 - liftPx));
     // Pulling thumb back down into the hand dock area cleanly cancels placement (zero misdrop on row 3!)
     const inCancelDock = y >= cancelLineY - 6 && dy > -18;
     return { sx, sy, inCancelDock, liftPx };
@@ -1458,6 +1458,16 @@ function bootstrap(): void {
       applyWeatherMood(id, instant);
       return boardView.getWeather();
     },
+    dayPhase: (p: number) => {
+      boardView.setTimeCycleSpeed(0);
+      boardView.setDayPhaseInstant(p);
+      return p;
+    },
+    setVolumes: (bgm: number, sfx: number) => {
+      audio.setBgmVolume(bgm);
+      audio.setSfxVolume(sfx);
+      hud.markDirty();
+    },
     state: () => engine.getState(),
     hits: () => hud.getHits(),
     handPos: (idx: number) => boardView.getHandTrayScreenPos(idx),
@@ -1467,10 +1477,10 @@ function bootstrap(): void {
       const hp = boardView.getHandTrayScreenPos(handIdx);
       const cp = boardView.getCellScreenPos(r, c);
       if (!hp || !cp) return null;
-      const lift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
+      const lift = Math.round(Math.max(66, Math.min(82, curH * 0.094)));
       return [
-        hp[0] + (cp[0] - hp[0]) / 1.04,
-        hp[1] + (cp[1] - hp[1] + lift) / 1.10,
+        hp[0] + (cp[0] - hp[0]) / 1.05,
+        hp[1] + (cp[1] - hp[1] + lift) / 1.14,
       ];
     },
     /** Puts a hand tray into a live held Sushi-Drop drag state for visual screenshot inspection! */
@@ -1478,9 +1488,9 @@ function bootstrap(): void {
       const hp = boardView.getHandTrayScreenPos(handIdx);
       const cp = boardView.getCellScreenPos(r, c);
       if (!hp || !cp) return null;
-      const lift = Math.round(Math.max(52, Math.min(64, curH * 0.072)));
-      const fx = hp[0] + (cp[0] - hp[0]) / 1.04;
-      const fy = hp[1] + (cp[1] - hp[1] + lift) / 1.10;
+      const lift = Math.round(Math.max(66, Math.min(82, curH * 0.094)));
+      const fx = hp[0] + (cp[0] - hp[0]) / 1.05;
+      const fy = hp[1] + (cp[1] - hp[1] + lift) / 1.14;
       downX = hp[0];
       downY = hp[1];
       lastPtrX = fx;

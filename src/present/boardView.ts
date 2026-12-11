@@ -318,6 +318,20 @@ export class SalonBoardView {
     this.timeCycleSpeed = Math.max(0, Math.min(6, speed));
   }
 
+  setDayPhaseInstant(phase: number): void {
+    this.dayPhase = ((phase % 4) + 4) % 4;
+    this.phaseGlideTarget = null;
+    sampleContinuousWeather(this.weatherState, this.dayPhase);
+    this.studio.applyWeather(this.weatherState);
+    this.vista.applyWeather(this.weatherState);
+    this.beachLobby.applyWeather(this.weatherState);
+    this.motes.setWeatherMix(
+      this.weatherState.rainStrength,
+      this.weatherState.petalStrength,
+      this.weatherState.fireflyStrength,
+    );
+  }
+
   setWeather(id: WeatherId, instant = false): void {
     const dest = phaseForWeather(id);
     if (instant) {
@@ -333,10 +347,16 @@ export class SalonBoardView {
         this.weatherState.fireflyStrength,
       );
     } else {
-      // Find shortest forward/nearest modular path to smoothly glide to the requested time of day
-      let diff = ((dest - this.dayPhase) % 4 + 4) % 4;
-      if (diff > 2.5) diff -= 4;
-      this.phaseGlideTarget = this.dayPhase + diff;
+      // Always advance naturally forward along the 24-hour celestial arc (Sunny -> Sunset -> Starry -> Dawn -> Sunny)
+      // so the player visibly watches real sunrise/sunset & moonrise/moonset instead of snapping or running backward!
+      const curMod = ((this.dayPhase % 4) + 4) % 4;
+      let diff = ((dest - curMod) % 4 + 4) % 4;
+      if (diff < 0.01) {
+        this.phaseGlideTarget = null;
+      } else {
+        this.dayPhase = curMod;
+        this.phaseGlideTarget = curMod + diff;
+      }
     }
   }
 
@@ -1668,14 +1688,16 @@ export class SalonBoardView {
       tb.mesh.scale.set(1 + wave * 0.085, 1 - wave * 0.14, 1 + wave * 0.085);
     }
 
-    // Silky continuous real-time Time-of-Day & Weather Cycle (slowly glides across Sunny -> Sunset -> Starry -> Mint Rain!)
+    // Silky continuous real-time Time-of-Day & Weather Cycle (real rising/setting Sun & Moon!)
     if (this.phaseGlideTarget !== null) {
       const diff = this.phaseGlideTarget - this.dayPhase;
-      if (Math.abs(diff) < 0.008) {
+      if (Math.abs(diff) < 0.006) {
         this.dayPhase = ((this.phaseGlideTarget % 4) + 4) % 4;
         this.phaseGlideTarget = null;
       } else {
-        this.dayPhase += diff * (1 - Math.exp(-3.4 * cdt));
+        // Cinematic bounded orbital speed (~0.72 phases/s max, silky smooth ease-out into target mood)
+        const desiredStep = Math.sign(diff) * Math.min(Math.abs(diff), Math.max(0.22, Math.abs(diff) * 1.45) * cdt, 0.78 * cdt);
+        this.dayPhase += desiredStep;
       }
     } else if (this.timeCycleSpeed > 0.001) {
       // 1 full gentle 4-mood island day = 160s at 1.0x speed (slow, soothing, unmistakable shadow & sky evolution!)

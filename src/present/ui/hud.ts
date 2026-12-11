@@ -556,7 +556,7 @@ export class SalonHud {
     }
   }
 
-  /** Hand-painted NB3 recessed toasted-sand clay groove + striped mint progress fill (zero geometric rects!). */
+  /** Hand-painted NB3 recessed toasted-sand clay groove + unstretched tiled striped mint fill (zero geometric rects!). */
   private drawNb3ProgressTrack(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -567,18 +567,14 @@ export class SalonHud {
   ): void {
     this.kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22);
     if (frac > 0.02) {
-      const insetX = Math.max(2.2, h * 0.22);
-      const insetY = Math.max(1.8, h * 0.20);
+      const insetX = Math.max(2.2, h * 0.20);
+      const insetY = Math.max(1.8, h * 0.18);
       const ix = x + insetX;
       const iy = y + insetY;
       const iw = Math.max(6, w - insetX * 2);
       const ih = Math.max(4, h - insetY * 2);
       const fillW = Math.max(ih, iw * Math.min(1, frac));
-      ctx.save();
-      roundRectPath(ctx, ix, iy, fillW, ih, ih * 0.5);
-      ctx.clip();
-      this.kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', ix, iy, iw, ih, 0.2);
-      ctx.restore();
+      this.kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, Math.min(iw, fillW), ih);
     }
   }
 

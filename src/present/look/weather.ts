@@ -290,6 +290,8 @@ export interface BlendedWeather {
   sunX: number;
   sunY: number;
   moonStrength: number;
+  moonX: number;
+  moonY: number;
   starStrength: number;
   rainStrength: number;
   petalStrength: number;
@@ -335,6 +337,8 @@ export function createBlendedWeather(initId: WeatherId = 'sunny'): BlendedWeathe
     sunX: p.sunX,
     sunY: p.sunY,
     moonStrength: p.moonStrength,
+    moonX: -0.04,
+    moonY: initId === 'starry_breeze' ? 0.172 : -0.15,
     starStrength: p.starStrength,
     rainStrength: p.rainStrength,
     petalStrength: p.petalStrength,
@@ -420,11 +424,65 @@ export function sampleContinuousWeather(state: BlendedWeather, phase: number): v
   lerpHexPair(state.foamColor, a.foamColor, b.foamColor, t);
   lerpHexPair(state.sandColor, a.sandColor, b.sandColor, t);
 
-  state.sunStrength = THREE.MathUtils.lerp(a.sunStrength, b.sunStrength, t);
+  // ── True Celestial Orbital Motion (Sun rises/arcs/sets cleanly below sea; Moon rises/arcs/sets cleanly!) ──
+  // Continuous phase in [0, 4): 0=Sunny, 1=Sakura Sunset, 2=Starry Night, 3=Rainy Dawn/Morning
+  const smoothstep01 = (e0: number, e1: number, x: number) => {
+    const u = THREE.MathUtils.clamp((x - e0) / Math.max(0.0001, e1 - e0), 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+
+  // Sun travels along an authentic elevated sky arc from dawn (3.25) -> noon/afternoon (0.0) -> sunset (1.0) -> sets (1.52)
+  if (wrapped < 1.60) {
+    // 0.0 -> 1.0: sunny high arc (-0.20, 0.24) descending smoothly to glowing horizon sunset (-0.02, 0.072)
+    // 1.0 -> 1.55: physically sinks below ocean horizon (+0.072 -> -0.15)
+    if (wrapped <= 1.0) {
+      const u = wrapped;
+      const e = u * u * (3 - 2 * u);
+      state.sunX = THREE.MathUtils.lerp(-0.20, -0.02, e);
+      state.sunY = THREE.MathUtils.lerp(0.24, 0.072, e) + Math.sin(u * Math.PI) * 0.032;
+      state.sunStrength = THREE.MathUtils.lerp(0.68, 0.98, e);
+    } else {
+      const u = THREE.MathUtils.clamp((wrapped - 1.0) / 0.55, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      state.sunX = THREE.MathUtils.lerp(-0.02, 0.14, e);
+      state.sunY = THREE.MathUtils.lerp(0.072, -0.15, e);
+      state.sunStrength = (1 - smoothstep01(0.55, 1.0, u)) * 0.98;
+    }
+  } else if (wrapped > 3.10) {
+    // 3.10 -> 4.0: morning Sun rises up OUT of the sea (-0.15 -> +0.24) as rain clears!
+    const u = THREE.MathUtils.clamp((wrapped - 3.10) / 0.90, 0, 1);
+    const e = u * u * (3 - 2 * u);
+    state.sunX = THREE.MathUtils.lerp(-0.34, -0.20, e);
+    state.sunY = THREE.MathUtils.lerp(-0.14, 0.24, e) + Math.sin(u * Math.PI) * 0.025;
+    state.sunStrength = smoothstep01(0.08, 0.65, u) * 0.68;
+  } else {
+    state.sunX = 0.18;
+    state.sunY = -0.18;
+    state.sunStrength = 0.0;
+  }
   lerpHexPair(state.sunColor, a.sunColor, b.sunColor, t);
-  state.sunX = THREE.MathUtils.lerp(a.sunX, b.sunX, t);
-  state.sunY = THREE.MathUtils.lerp(a.sunY, b.sunY, t);
-  state.moonStrength = THREE.MathUtils.lerp(a.moonStrength, b.moonStrength, t);
+
+  // Crescent Moon rises up out of eastern sea (1.22 -> 2.0), crowns starry night (-0.04, 0.172) cleanly below HUD on 9:16 & tall screens, then sets west!
+  if (wrapped >= 1.20 && wrapped <= 2.90) {
+    if (wrapped <= 2.0) {
+      const u = THREE.MathUtils.clamp((wrapped - 1.20) / 0.80, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      state.moonX = THREE.MathUtils.lerp(0.24, -0.04, e);
+      state.moonY = THREE.MathUtils.lerp(-0.14, 0.172, e) + Math.sin(u * Math.PI) * 0.024;
+      state.moonStrength = smoothstep01(0.08, 0.55, u);
+    } else {
+      const u = THREE.MathUtils.clamp((wrapped - 2.0) / 0.85, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      state.moonX = THREE.MathUtils.lerp(-0.04, -0.30, e);
+      state.moonY = THREE.MathUtils.lerp(0.172, -0.15, e) + Math.sin(u * Math.PI) * 0.018;
+      state.moonStrength = 1 - smoothstep01(0.50, 0.96, u);
+    }
+  } else {
+    state.moonX = 0.26;
+    state.moonY = -0.16;
+    state.moonStrength = 0.0;
+  }
+
   state.starStrength = THREE.MathUtils.lerp(a.starStrength, b.starStrength, t);
   state.rainStrength = THREE.MathUtils.lerp(a.rainStrength, b.rainStrength, t);
   state.petalStrength = THREE.MathUtils.lerp(a.petalStrength, b.petalStrength, t);
@@ -502,6 +560,8 @@ export function blendWeatherToward(state: BlendedWeather, targetId: WeatherId, a
   state.sunX = THREE.MathUtils.lerp(state.sunX, target.sunX, k);
   state.sunY = THREE.MathUtils.lerp(state.sunY, target.sunY, k);
   state.moonStrength = THREE.MathUtils.lerp(state.moonStrength, target.moonStrength, k);
+  state.moonX = THREE.MathUtils.lerp(state.moonX, target.moonX, k);
+  state.moonY = THREE.MathUtils.lerp(state.moonY, target.moonY, k);
   state.starStrength = THREE.MathUtils.lerp(state.starStrength, target.starStrength, k);
   state.rainStrength = THREE.MathUtils.lerp(state.rainStrength, target.rainStrength, k);
   state.petalStrength = THREE.MathUtils.lerp(state.petalStrength, target.petalStrength, k);

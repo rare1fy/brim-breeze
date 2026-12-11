@@ -329,6 +329,41 @@ export class BrimSpriteKit {
     return true;
   }
 
+  /**
+   * Unstretched, aspect-locked diagonal stripe fill (ZERO horizontal squash or stretch as progress/slider moves!).
+   * Tiles an exact integer period (6 × 90px = 67.5% of bar_loading_fill_stripe) at 1:1 native aspect inside a rounded clip!
+   */
+  drawStripedFill(
+    ctx: CanvasRenderingContext2D,
+    id: BrimSpriteId,
+    x: number,
+    y: number,
+    fillW: number,
+    h: number,
+  ): boolean {
+    const im = this.get(id);
+    if (!im || fillW <= 1 || h <= 1) return false;
+    const sw = im.width;
+    const sh = im.height;
+    // Exact 6-cycle seamless interior diagonal stripe span (measured 90px/800px = 0.1125 per cycle -> 6 * 0.1125 = 0.675)
+    const srcX = sw * 0.16;
+    const srcW = sw * 0.675;
+    // Preserve 1:1 native pixel aspect ratio so 45-deg stripes NEVER deform at any width or slider percentage!
+    const tileDstW = Math.max(h * 2, (srcW / Math.max(1, sh)) * h);
+
+    ctx.save();
+    roundRectPath(ctx, x, y, fillW, h, h * 0.5);
+    ctx.clip();
+    for (let dx = 0; dx < fillW + 1; dx += tileDstW) {
+      ctx.drawImage(im, srcX, 0, srcW, sh, x + dx, y, tileDstW + 0.75, h);
+    }
+    // Delicate top gloss sheen so the clipped pill end feels plump & tactile
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(x, y, fillW, Math.max(1.5, h * 0.22));
+    ctx.restore();
+    return true;
+  }
+
   /** Draws a smooth 9-slice preserving corner arcs, or clean aspect-fit if aspect is close to native. */
   drawNineSlice(
     ctx: CanvasRenderingContext2D,

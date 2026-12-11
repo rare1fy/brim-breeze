@@ -202,25 +202,31 @@ function drawStripedProgress(
   frac: number,
 ): void {
   const clamped = Math.max(0, Math.min(1, frac));
-  // Cream track well
+  // Hand-painted NB3 recessed toasted-sand groove track (with crisp fallback before decode)
   ctx.save();
-  roundRectPath(ctx, x, y, w, h, h * 0.5);
-  ctx.fillStyle = '#f2e0be';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(180, 145, 102, 0.28)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
+  if (!kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22)) {
+    roundRectPath(ctx, x, y, w, h, h * 0.5);
+    ctx.fillStyle = '#f2e0be';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180, 145, 102, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
 
-  const fillW = Math.max(clamped > 0.01 ? h * 0.9 : 0, w * clamped);
+  const insetX = Math.max(1.8, h * 0.14);
+  const insetY = Math.max(1.6, h * 0.14);
+  const ix = x + insetX;
+  const iy = y + insetY;
+  const iw = Math.max(4, w - insetX * 2);
+  const ih = Math.max(4, h - insetY * 2);
+
+  const fillW = clamped > 0.008 ? Math.max(ih * 0.85, iw * clamped) : 0;
   if (fillW > 2) {
-    ctx.save();
-    roundRectPath(ctx, x, y, fillW, h, h * 0.5);
-    ctx.clip();
-    if (!kit.drawThreeSlice(ctx, 'bar_loading_fill_stripe', x, y, Math.max(fillW, h * 2.2), h, 0.25)) {
+    if (!kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, Math.min(iw, fillW), ih)) {
+      roundRectPath(ctx, ix, iy, Math.min(iw, fillW), ih, ih * 0.5);
       ctx.fillStyle = '#3dc3ad';
-      ctx.fillRect(x, y, fillW, h);
+      ctx.fill();
     }
-    ctx.restore();
   }
   ctx.restore();
 }

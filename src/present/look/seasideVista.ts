@@ -524,10 +524,11 @@ export class MiamiSeasideVista {
       uSeaNear: { value: new THREE.Color(0x9ef0e6) },
       uFoamColor: { value: new THREE.Color(0xffffff) },
       uSandColor: { value: new THREE.Color(0xf6e2bd) },
-      uSunStrength: { value: 0.22 },
+      uSunStrength: { value: 0.68 },
       uSunColor: { value: new THREE.Color(0xfff8dc) },
-      uSunPos: { value: new THREE.Vector2(-0.26, 0.36) },
+      uSunPos: { value: new THREE.Vector2(-0.20, 0.24) },
       uMoonStrength: { value: 0.0 },
+      uMoonPos: { value: new THREE.Vector2(-0.04, -0.15) },
       uStarStrength: { value: 0.0 },
       uRainStrength: { value: 0.0 },
     };
@@ -562,6 +563,7 @@ export class MiamiSeasideVista {
         uniform vec3 uSunColor;
         uniform vec2 uSunPos;
         uniform float uMoonStrength;
+        uniform vec2 uMoonPos;
         uniform float uStarStrength;
         uniform float uRainStrength;
         varying vec2 vUv;
@@ -599,6 +601,9 @@ export class MiamiSeasideVista {
         void main() {
           vec2 uv = vUv;
           float horizonY = 0.48;
+          // True pixel-square isotropic coordinates: guarantees 100.0% circular Sun, Moon & Stars on EVERY viewport aspect!
+          vec2 pIso = vec2((uv.x - 0.5) * uAspect, uv.y - horizonY);
+          // Cloud framing coordinates (wider panoramic drift)
           vec2 p = vec2((uv.x - 0.5) * max(1.0, uAspect * 0.56), uv.y - horizonY);
 
           // ── DYNAMIC SKY GRADIENT (linear space uniforms from Three.Color!) ──
@@ -606,51 +611,56 @@ export class MiamiSeasideVista {
           vec3 sky = mix(uSkyLow, uSkyMid, smoothstep(0.0, 0.48, skyT));
           sky = mix(sky, uSkyTop, smoothstep(0.42, 1.0, skyT));
 
-          // ── TWINKLING ANIMAL CROSSING STARS & PERIODIC SHOOTING STAR (Starry Night!) ──
+          // ── TWINKLING ANIMAL CROSSING STARS & PERIODIC SHOOTING STAR (Isotropic circular stars!) ──
           if (uStarStrength > 0.01 && uv.y > horizonY) {
-            vec2 sGrid = floor(vec2(uv.x * 34.0, uv.y * 18.0));
-            vec2 sCell = fract(vec2(uv.x * 34.0, uv.y * 18.0)) - 0.5;
+            vec2 sUv = vec2(uv.x * uAspect * 18.0, uv.y * 18.0);
+            vec2 sGrid = floor(sUv);
+            vec2 sCell = fract(sUv) - 0.5;
             float rnd = hash(sGrid);
             if (rnd > 0.72) {
               vec2 j = vec2(hash(sGrid + 13.7) - 0.5, hash(sGrid + 7.3) - 0.5) * 0.48;
               float dist = length(sCell - j);
               float tw = 0.55 + 0.45 * sin(uTime * (2.6 + rnd * 3.8) + rnd * 40.0);
-              float star = smoothstep(0.11, 0.01, dist) * tw * smoothstep(0.06, 0.35, skyT);
+              float star = smoothstep(0.11, 0.012, dist) * tw * smoothstep(0.06, 0.35, skyT);
               sky += vec3(1.0, 0.96, 0.80) * star * uStarStrength * 1.15;
             }
             // Occasional gentle pastel shooting star gliding diagonally across the upper sky!
             float meteorCycle = mod(uTime * 0.28, 1.0);
             if (meteorCycle < 0.24) {
               float mt = meteorCycle / 0.24;
-              vec2 head = vec2(0.15 + mt * 0.42, 0.86 - mt * 0.18);
-              vec2 dirM = normalize(vec2(0.42, -0.18));
-              vec2 rel = uv - head;
+              vec2 head = vec2((-0.34 + mt * 0.68) * min(1.8, uAspect), 0.36 - mt * 0.14);
+              vec2 dirM = normalize(vec2(0.68, -0.14));
+              vec2 rel = pIso - head;
               float proj = dot(rel, dirM);
               float perp = length(rel - dirM * proj);
-              float tail = smoothstep(-0.14, 0.0, proj) * (1.0 - smoothstep(0.0, 0.012, proj));
+              float tail = smoothstep(-0.20, 0.0, proj) * (1.0 - smoothstep(0.0, 0.015, proj));
               float streak = smoothstep(0.008, 0.001, perp) * tail * sin(mt * 3.14159);
               sky += vec3(1.0, 0.95, 0.74) * streak * uStarStrength * 1.5;
             }
           }
 
-          // ── SUNSET SUN DISC & SOFT GLOW ──
-          float dSun = length(p - uSunPos);
+          // Horizon clip mask so rising/setting Sun & Moon emerge cleanly OUT of / sink cleanly INTO the ocean!
+          float aboveHorizon = smoothstep(-0.004, 0.010, uv.y - horizonY);
+
+          // ── TRUE CIRCULAR SUN DISC & WARM ATMOSPHERIC CORONA (Isotropic pIso, ZERO oval distortion!) ──
+          vec2 sunIso = vec2(uSunPos.x * min(1.85, uAspect), uSunPos.y);
+          float dSun = length(pIso - sunIso);
           if (uSunStrength > 0.01) {
-            float halo = exp(-dSun * 4.5) * 0.28 + exp(-dSun * 12.0) * 0.25;
-            float disc = 1.0 - smoothstep(0.072, 0.092, dSun);
-            sky += uSunColor * halo * uSunStrength;
-            sky = mix(sky, uSunColor * 1.15, disc * uSunStrength * 0.92);
+            float halo = exp(-dSun * 4.4) * 0.32 + exp(-dSun * 11.5) * 0.28;
+            float disc = (1.0 - smoothstep(0.064, 0.078, dSun)) * aboveHorizon;
+            sky += uSunColor * halo * uSunStrength * (0.45 + 0.55 * aboveHorizon);
+            sky = mix(sky, uSunColor * 1.16, disc * uSunStrength * 0.94);
           }
 
-          // ── CRESCENT MOON (Starry Breeze! Framed cleanly below the cafe awning!) ──
+          // ── TRUE CIRCULAR CRESCENT MOON (Isotropic pIso, rises/sets smoothly across the starry night sky!) ──
+          vec2 moonIso = vec2(uMoonPos.x * min(1.85, uAspect), uMoonPos.y);
           if (uMoonStrength > 0.01) {
-            vec2 mPos = vec2(-0.08, 0.175);
-            float dM = length(p - mPos);
-            float dCut = length(p - (mPos + vec2(0.036, 0.018)));
-            float crescent = (1.0 - smoothstep(0.068, 0.078, dM)) * smoothstep(0.056, 0.066, dCut);
-            float mGlow = exp(-dM * 7.5) * 0.26;
-            sky += vec3(0.95, 0.94, 0.78) * mGlow * uMoonStrength;
-            sky = mix(sky, vec3(1.0, 0.97, 0.78), crescent * uMoonStrength * 0.96);
+            float dM = length(pIso - moonIso);
+            float dCut = length(pIso - (moonIso + vec2(0.032, 0.014)));
+            float crescent = (1.0 - smoothstep(0.064, 0.072, dM)) * smoothstep(0.052, 0.060, dCut) * aboveHorizon;
+            float mGlow = exp(-dM * 7.2) * 0.28 * (0.35 + 0.65 * aboveHorizon);
+            sky += vec3(0.95, 0.94, 0.80) * mGlow * uMoonStrength;
+            sky = mix(sky, vec3(1.0, 0.97, 0.80), crescent * uMoonStrength * 0.98);
           }
 
           // ── SOFT FLAT-BOTTOMED CLOUDS (white crowns, grey-blue bellies, edges melt into the sky) ──
@@ -694,16 +704,22 @@ export class MiamiSeasideVista {
             float glintLine = smoothstep(0.965, 0.995, lineField) * smoothstep(0.55, 0.75, lineMask) * (0.25 + depth * 0.75);
             sea = mix(sea, uFoamColor, glintLine * (0.55 - uRainStrength * 0.30));
 
-            // Sun / moon reflection path: long soft vertical streaks
-            float reflectStrength = max(uSunStrength * 0.65, uMoonStrength * 0.58);
-            if (reflectStrength > 0.05) {
-              float rx = mix(uSunPos.x, -0.22, uMoonStrength);
-              float pathX = 0.5 + rx / max(1.0, uAspect * 0.56);
-              float spread = 0.05 + depth * 0.14;
+            // Live Sun / Moon ocean reflection path tracking the exact celestial X coordinate!
+            float sunRef = uSunStrength * smoothstep(-0.06, 0.06, uSunPos.y) * 0.72;
+            float moonRef = uMoonStrength * smoothstep(-0.06, 0.06, uMoonPos.y) * 0.65;
+            if (sunRef > 0.03) {
+              float pathX = 0.5 + (sunIso.x / max(0.4, uAspect));
+              float spread = 0.045 + depth * 0.13;
               float band = exp(-pow(abs(uv.x - pathX) / spread, 1.7));
               float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 60.0, perspZ * 3.0 - uTime * 0.8)));
-              vec3 refCol = mix(uSunColor, vec3(0.95, 0.96, 0.85), uMoonStrength);
-              sea += refCol * (band * 0.10 + band * streak * 0.32) * reflectStrength * (1.0 - depth * 0.35);
+              sea += uSunColor * (band * 0.11 + band * streak * 0.34) * sunRef * (1.0 - depth * 0.35);
+            }
+            if (moonRef > 0.03) {
+              float pathX = 0.5 + (moonIso.x / max(0.4, uAspect));
+              float spread = 0.042 + depth * 0.12;
+              float band = exp(-pow(abs(uv.x - pathX) / spread, 1.7));
+              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 60.0, perspZ * 3.0 - uTime * 0.7)));
+              sea += vec3(0.95, 0.96, 0.84) * (band * 0.10 + band * streak * 0.32) * moonRef * (1.0 - depth * 0.35);
             }
 
             // Animated circular raindrop ripples during rain
@@ -881,6 +897,7 @@ export class MiamiSeasideVista {
     this.oceanUniforms.uSunColor.value.copy(w.sunColor);
     this.oceanUniforms.uSunPos.value.set(w.sunX, w.sunY);
     this.oceanUniforms.uMoonStrength.value = w.moonStrength;
+    this.oceanUniforms.uMoonPos.value.set(w.moonX, w.moonY);
     this.oceanUniforms.uStarStrength.value = w.starStrength;
     this.oceanUniforms.uRainStrength.value = w.rainStrength;
 
@@ -996,22 +1013,57 @@ export class MiamiSeasideVista {
     // Hide duplicate 3D awning so the pixel-perfect NB3 scalloped beach awning in HUD owns the top safe-area cleanly!
     this.awningGroup.visible = false;
 
-    // Cozy cafe fairy string lights draped gracefully beneath the awning scallops (glow warmly at sunset & starry night!)
-    const bulbCount = Math.max(7, Math.min(13, count));
-    const bulbSpan = Math.min(spanHalfW * 1.85, 5.2);
-    const bulbGeo = new THREE.SphereGeometry(0.052, 8, 8);
+    // Physically anchored beach-cafe festoon string lights tied directly between the LEFT and RIGHT palm trunks!
+    // Zero floating ends in mid-air: rope knots wrap around both wooden palm trunks right below the coconuts,
+    // sagging in a natural single catenary arc cleanly over the sunset/starry bay!
+    const leftAnchorX = this.islandLeft.position.x + 0.33 * 0.86;
+    const rightAnchorX = this.islandRight.position.x - 0.33 * 0.86;
+    const anchorY = this.islandLeft.position.y + 0.34 * 0.86; // ~0.45, right under the palm coconuts!
+    const anchorZ = this.islandLeft.position.z + 0.08 * 0.86; // ~-8.43, exact trunk Z plane!
+    const spanW = Math.max(2.2, rightAnchorX - leftAnchorX);
+    const sagDepth = Math.min(0.32, spanW * 0.082);
+
+    // Physical hemp-rope knot collars hugging BOTH palm trunks
+    const knotGeo = new THREE.TorusGeometry(0.115, 0.024, 7, 14);
+    knotGeo.rotateX(Math.PI * 0.5);
+    const knotMat = new THREE.MeshStandardMaterial({ color: 0x6e4e34, roughness: 0.85 });
+    const leftKnot = new THREE.Mesh(knotGeo, knotMat);
+    leftKnot.position.set(leftAnchorX, anchorY, anchorZ);
+    const rightKnot = new THREE.Mesh(knotGeo, knotMat);
+    rightKnot.position.set(rightAnchorX, anchorY, anchorZ);
+    this.fairyGroup.add(leftKnot, rightKnot);
+
+    // Smooth catenary cord points anchored firmly from left trunk knot -> sagging bay arc -> right trunk knot
     const cordPts: THREE.Vector3[] = [];
+    const cordSamples = 17;
+    for (let i = 0; i < cordSamples; i++) {
+      const u = i / (cordSamples - 1);
+      const cx = THREE.MathUtils.lerp(leftAnchorX, rightAnchorX, u);
+      const sag = 4 * u * (1 - u) * sagDepth;
+      cordPts.push(new THREE.Vector3(cx, anchorY - sag, anchorZ));
+    }
+    const cordCurve = new THREE.CatmullRomCurve3(cordPts);
+    const cordGeo = new THREE.TubeGeometry(cordCurve, 32, 0.011, 6, false);
+    const cordMat = new THREE.MeshBasicMaterial({ color: 0x5c422f });
+    this.fairyGroup.add(new THREE.Mesh(cordGeo, cordMat));
+
+    // Hang warm vintage cafe bulbs & dark sockets cleanly along the interior of the palm-to-palm catenary cord
+    const bulbCount = Math.max(7, Math.min(11, Math.round(spanW * 2.1)));
+    const socketGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.036, 7);
+    const socketMat = new THREE.MeshBasicMaterial({ color: 0x433226 });
+    const bulbGeo = new THREE.SphereGeometry(0.044, 10, 8);
+    bulbGeo.scale(0.92, 1.18, 0.92);
     for (let i = 0; i < bulbCount; i++) {
-      const u = bulbCount > 1 ? i / (bulbCount - 1) : 0.5;
-      const bx = (u - 0.5) * bulbSpan;
-      const swag = Math.abs(Math.sin(u * Math.PI * 2)) * 0.14;
-      const by = 1.12 - swag;
-      const bz = -6.96;
-      cordPts.push(new THREE.Vector3(bx, by + 0.04, bz));
+      const u = 0.09 + (i / Math.max(1, bulbCount - 1)) * 0.82;
+      const pt = cordCurve.getPointAt(u);
+
+      const sock = new THREE.Mesh(socketGeo, socketMat);
+      sock.position.set(pt.x, pt.y - 0.018, pt.z);
+      this.fairyGroup.add(sock);
 
       const bMat = new THREE.MeshBasicMaterial({ color: 0xffe8a8, transparent: true, opacity: 0.0 });
       const bulb = new THREE.Mesh(bulbGeo, bMat);
-      bulb.position.set(bx, by, bz);
+      bulb.position.set(pt.x, pt.y - 0.056, pt.z);
       this.fairyGroup.add(bulb);
       this.fairyBulbMats.push(bMat);
 
@@ -1024,15 +1076,11 @@ export class MiamiSeasideVista {
         depthWrite: false,
       });
       const halo = new THREE.Sprite(hMat);
-      halo.position.set(bx, by, bz + 0.02);
-      halo.scale.setScalar(0.46);
+      halo.position.set(pt.x, pt.y - 0.056, pt.z + 0.03);
+      halo.scale.setScalar(0.38);
       this.fairyGroup.add(halo);
       this.fairyHalos.push(halo);
     }
-    const cordCurve = new THREE.CatmullRomCurve3(cordPts);
-    const cordGeo = new THREE.TubeGeometry(cordCurve, 28, 0.009, 5, false);
-    const cordMat = new THREE.MeshBasicMaterial({ color: 0x6f5542, transparent: true, opacity: 0.55 });
-    this.fairyGroup.add(new THREE.Mesh(cordGeo, cordMat));
   }
 
   resize(width: number, bandHeight: number): void {
@@ -1085,16 +1133,18 @@ export class MiamiSeasideVista {
       g.rightW.rotation.z = flap;
     }
 
-    // Cozy glowing awning fairy string lights blossom warmly during Sunset & Starry Night!
-    const fairyGlow = Math.min(1, Math.max(this.curPetal * 0.72, this.curFirefly * 1.05));
+    // Cozy glowing palm-to-palm cafe string lights blossom warmly during Sunset & Starry Night!
+    const fairyGlow = Math.min(1, Math.max(this.curPetal * 0.78, this.curFirefly * 1.05));
     this.fairyGroup.visible = fairyGlow > 0.03;
     if (this.fairyGroup.visible) {
+      // Subtle gentle vertical breath matching the palm breeze sway so cord stays physically alive
+      this.fairyGroup.position.y = Math.sin(this.clock * 1.1) * 0.006;
       for (let i = 0; i < this.fairyBulbMats.length; i++) {
-        const tw = 0.82 + 0.18 * Math.sin(this.clock * 2.8 + i * 1.1);
+        const tw = 0.84 + 0.16 * Math.sin(this.clock * 2.8 + i * 1.1);
         this.fairyBulbMats[i].opacity = Math.min(1, fairyGlow * 1.15);
-        this.fairyBulbMats[i].color.setRGB(1.45 * tw, 1.18 * tw, 0.64 * tw);
-        (this.fairyHalos[i].material as THREE.SpriteMaterial).opacity = fairyGlow * 0.52 * tw;
-        this.fairyHalos[i].scale.setScalar(0.38 + fairyGlow * 0.16 * tw);
+        this.fairyBulbMats[i].color.setRGB(1.42 * tw, 1.16 * tw, 0.62 * tw);
+        (this.fairyHalos[i].material as THREE.SpriteMaterial).opacity = fairyGlow * 0.48 * tw;
+        this.fairyHalos[i].scale.setScalar(0.32 + fairyGlow * 0.14 * tw);
       }
     }
 

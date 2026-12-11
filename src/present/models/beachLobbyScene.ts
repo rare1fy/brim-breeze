@@ -25,6 +25,7 @@ const SKY_OCEAN_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uTime;
+uniform float uAspect;
 uniform float uLobbyMix; // 0 = splash wide ocean vista, 1 = lobby low-angle beach macro horizon
 uniform vec3 uSkyTop;
 uniform vec3 uSkyMid;
@@ -33,6 +34,9 @@ uniform vec3 uSeaDeep;
 uniform vec3 uSeaShallow;
 uniform vec3 uSunColor;
 uniform vec2 uSunPos;
+uniform float uSunStrength;
+uniform vec2 uMoonPos;
+uniform float uMoonStrength;
 uniform float uStarStrength;
 
 float hash(vec2 p) {
@@ -59,33 +63,53 @@ float fbm(vec2 p) {
 
 void main() {
   vec2 uv = vUv;
-  float hor = mix(0.47, 0.57, uLobbyMix);
+  float hor = mix(0.47, 0.55, uLobbyMix);
+  // True pixel-square isotropic coordinates: guarantees 100.0% circular Sun, Moon & Stars on EVERY viewport aspect!
+  vec2 pIso = vec2((uv.x - 0.5) * uAspect, uv.y - hor);
 
   if (uv.y >= hor) {
     float t = clamp((uv.y - hor) / max(0.01, 1.0 - hor), 0.0, 1.0);
     vec3 sky = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.42, t));
     sky = mix(sky, uSkyTop, smoothstep(0.35, 1.0, t));
 
-    // Soft sunlit glow
-    vec2 sp = vec2(uSunPos.x, mix(hor + 0.14, hor + 0.24, uSunPos.y));
-    float sd = length((uv - sp) * vec2(0.62, 1.0));
-    sky += uSunColor * exp(-sd * 4.5) * 0.36;
+    float aboveHor = smoothstep(-0.004, 0.010, uv.y - hor);
+
+    // True circular rising/setting Sun disc + soft sunlit corona (ZERO oval stretch!)
+    if (uSunStrength > 0.01) {
+      vec2 sunIso = vec2(uSunPos.x * min(1.35, uAspect * 1.15), uSunPos.y * 0.85);
+      float sd = length(pIso - sunIso);
+      float halo = exp(-sd * 5.0) * 0.34 + exp(-sd * 14.0) * 0.25;
+      float disc = (1.0 - smoothstep(0.036, 0.044, sd)) * aboveHor;
+      sky += uSunColor * halo * uSunStrength * (0.4 + 0.6 * aboveHor);
+      sky = mix(sky, uSunColor * 1.12, disc * uSunStrength * 0.90);
+    }
+
+    // True circular rising/setting Crescent Moon (ZERO oval stretch!)
+    if (uMoonStrength > 0.01) {
+      vec2 moonIso = vec2(uMoonPos.x * min(1.35, uAspect * 1.15), uMoonPos.y * 0.85);
+      float dM = length(pIso - moonIso);
+      float dCut = length(pIso - (moonIso + vec2(0.018, 0.008)));
+      float crescent = (1.0 - smoothstep(0.036, 0.041, dM)) * smoothstep(0.029, 0.034, dCut) * aboveHor;
+      float mGlow = exp(-dM * 9.0) * 0.26 * (0.35 + 0.65 * aboveHor);
+      sky += vec3(0.95, 0.94, 0.80) * mGlow * uMoonStrength;
+      sky = mix(sky, vec3(1.0, 0.97, 0.80), crescent * uMoonStrength * 0.96);
+    }
 
     // Fluffy stylized ACNH cumulus clouds
-    vec2 cuv = vec2(uv.x * 2.5 + uTime * 0.014, (uv.y - hor) * 5.2);
+    vec2 cuv = vec2(uv.x * max(1.6, uAspect * 3.2) + uTime * 0.014, (uv.y - hor) * 5.2);
     float c1 = fbm(cuv);
     float c2 = fbm(cuv * 1.9 + vec2(3.7, 1.4));
     float cloudMask = smoothstep(0.56, 0.72, c1 * 0.72 + c2 * 0.28) * smoothstep(0.02, 0.20, t) * (1.0 - smoothstep(0.75, 0.98, t));
     vec3 cloudCol = mix(vec3(0.96, 0.99, 1.0), uSunColor * 0.4 + vec3(0.68), 0.25);
     sky = mix(sky, cloudCol, cloudMask * 0.85);
 
-    // Gentle crisp circular night stars when starry weather active
+    // Gentle crisp isotropic circular night stars when starry weather active
     if (uStarStrength > 0.05) {
-      vec2 grid = uv * vec2(58.0, 96.0);
+      vec2 grid = vec2(uv.x * uAspect * 46.0, uv.y * 46.0);
       vec2 sg = floor(grid);
       vec2 sf = fract(grid) - 0.5;
-      float hasStar = step(0.986, hash(sg));
-      float dotMask = smoothstep(0.24, 0.03, length(sf));
+      float hasStar = step(0.984, hash(sg));
+      float dotMask = smoothstep(0.22, 0.03, length(sf));
       float tw = 0.55 + 0.45 * sin(uTime * 3.0 + hash(sg + 7.0) * 18.0);
       sky += vec3(1.0, 0.96, 0.84) * hasStar * dotMask * tw * uStarStrength * smoothstep(0.15, 0.65, t);
     }
@@ -112,6 +136,58 @@ void main() {
     sea = mix(uSkyHorizon, sea, smoothstep(0.0, 0.08, d));
     gl_FragColor = vec4(sea, 1.0);
   }
+}
+`;
+
+// Crystal-clear sunlit translucent golden lager shader (Beer-Lambert core transmission + Fresnel honey-amber edge glow!)
+const BEER_LIQUID_VERT = /* glsl */ `
+varying vec3 vNormalW;
+varying vec3 vViewDir;
+varying vec3 vLocalPos;
+void main() {
+  vLocalPos = position;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vViewDir = normalize(cameraPosition - wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const BEER_LIQUID_FRAG = /* glsl */ `
+precision highp float;
+varying vec3 vNormalW;
+varying vec3 vViewDir;
+varying vec3 vLocalPos;
+uniform float uTime;
+
+void main() {
+  vec3 N = normalize(vNormalW);
+  vec3 V = normalize(vViewDir);
+  float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+  float fresnel = pow(1.0 - ndv, 2.2);
+
+  // Height gradient: warm rich amber base -> luminous backlit sunlit golden lager upper neck!
+  float h = clamp((vLocalPos.y - 0.06) / 1.25, 0.0, 1.0);
+  vec3 deepAmber = vec3(0.86, 0.44, 0.04);
+  vec3 sunlitGold = vec3(1.00, 0.77, 0.16);
+  vec3 paleChampagne = vec3(1.00, 0.90, 0.44);
+
+  vec3 baseCol = mix(deepAmber, sunlitGold, smoothstep(0.0, 0.75, h));
+  // Bright translucent core where beach sunlight shines straight through the chilled golden glass!
+  vec3 coreGlow = mix(baseCol, paleChampagne, pow(ndv, 1.55) * 0.56);
+  // Richer amber optical thickness along grazing edges + subtle meniscus rim near foam
+  vec3 col = mix(coreGlow, deepAmber * 0.90, fresnel * 0.68);
+  float meniscus = smoothstep(0.88, 1.0, h) * 0.26;
+  col += vec3(1.0, 0.95, 0.74) * meniscus;
+  // Crisp glass specular streak reflecting tropical sky light
+  vec3 L = normalize(vec3(-0.55, 0.65, 0.52));
+  vec3 H = normalize(L + V);
+  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.52;
+  col += vec3(1.0, 0.98, 0.90) * spec;
+
+  // Crystal-clear translucency: ~0.52 in backlit center so ocean & rising bubbles gleam right through, ~0.85 at rim!
+  float alpha = mix(0.52, 0.85, fresnel * 0.78 + (1.0 - h) * 0.15);
+  gl_FragColor = vec4(col, alpha);
 }
 `;
 
@@ -349,14 +425,33 @@ function makeLimeSliceTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+interface CrabLegRig {
+  hip: THREE.Group;
+  knee: THREE.Group;
+}
+
 interface CrabRig {
   root: THREE.Group;
   body: THREE.Group;
   leftClaw: THREE.Group;
   rightClaw: THREE.Group;
-  legsLeft: THREE.Mesh[];
-  legsRight: THREE.Mesh[];
+  leftThumb: THREE.Group;
+  rightThumb: THREE.Group;
+  legsLeft: CrabLegRig[];
+  legsRight: CrabLegRig[];
+  eyelids: THREE.Mesh[];
   footprints: THREE.Mesh[];
+}
+
+interface BeerBubbleSpec {
+  angle: number;
+  radialFrac: number;
+  y: number;
+  speed: number;
+  size: number;
+  wobbleAmp: number;
+  wobbleFreq: number;
+  phase: number;
 }
 
 export class BeachLobbyScene {
@@ -374,6 +469,10 @@ export class BeachLobbyScene {
   private readonly waterPlane: THREE.Mesh;
   private readonly waterUniforms: Record<string, THREE.IUniform>;
   private readonly bottleGroup: THREE.Group;
+  private readonly beerLiquidUniforms = { uTime: { value: 0 } };
+  private beerBubbles!: THREE.InstancedMesh;
+  private readonly beerBubbleSpecs: BeerBubbleSpec[] = [];
+  private readonly bubbleDummy = new THREE.Object3D();
   private readonly sandMound: THREE.Mesh;
   private readonly crab: CrabRig;
   private readonly palmLeft: THREE.Group;
@@ -392,6 +491,7 @@ export class BeachLobbyScene {
     // 1. Live Procedural Sky + Turquoise Ocean Backdrop Quad
     this.bgUniforms = {
       uTime: { value: 0 },
+      uAspect: { value: 0.56 },
       uLobbyMix: { value: 1 },
       uSkyTop: { value: new THREE.Color('#39a5f5') },
       uSkyMid: { value: new THREE.Color('#74ccfa') },
@@ -399,7 +499,10 @@ export class BeachLobbyScene {
       uSeaDeep: { value: new THREE.Color('#1386cc') },
       uSeaShallow: { value: new THREE.Color('#42dfd2') },
       uSunColor: { value: new THREE.Color('#fff1bd') },
-      uSunPos: { value: new THREE.Vector2(0.76, 0.65) },
+      uSunPos: { value: new THREE.Vector2(-0.20, 0.24) },
+      uSunStrength: { value: 0.68 },
+      uMoonPos: { value: new THREE.Vector2(-0.04, -0.15) },
+      uMoonStrength: { value: 0 },
       uStarStrength: { value: 0 },
     };
     const bgMat = new THREE.ShaderMaterial({
@@ -456,7 +559,7 @@ export class BeachLobbyScene {
       metalness: 0.0,
     });
     const sandMesh = new THREE.Mesh(sandGeo, sandMat);
-    sandMesh.position.set(0, -0.18, 1.4);
+    sandMesh.position.set(0, -0.04, 1.4);
     sandMesh.receiveShadow = true;
     this.scene.add(sandMesh);
 
@@ -476,12 +579,12 @@ export class BeachLobbyScene {
       depthWrite: false,
     });
     this.waterPlane = new THREE.Mesh(waterGeo, waterMat);
-    this.waterPlane.position.set(0, -0.015, -3.9);
+    this.waterPlane.position.set(0, -0.032, -4.05);
     this.waterPlane.renderOrder = 1;
     this.scene.add(this.waterPlane);
 
     // Organic curving lacy white seafoam ribbon licking the wet sand (custom GLSL shader!)
-    const surfGeo = new THREE.PlaneGeometry(16, 1.45, 48, 8);
+    const surfGeo = new THREE.PlaneGeometry(16, 1.35, 48, 8);
     surfGeo.rotateX(-Math.PI / 2);
     this.surfUniforms = {
       uTime: { value: 0 },
@@ -495,49 +598,52 @@ export class BeachLobbyScene {
       depthWrite: false,
     });
     this.surfMesh = new THREE.Mesh(surfGeo, surfMat);
-    this.surfMesh.position.set(0, 0.018, -0.78);
+    this.surfMesh.position.set(0, -0.008, -0.78);
     this.surfMesh.renderOrder = 2;
     this.scene.add(this.surfMesh);
 
-    // 4. Soft Sculpted Wet Sand Mound around Bottle Base (blends organically into beach sand!)
-    const moundGeo = new THREE.SphereGeometry(0.46, 24, 16);
-    moundGeo.scale(1.02, 0.18, 0.88);
+    // 4. Subtle Naturally Recessed Beach Sand Nest around Bottle Base (blends seamlessly into beach sand!)
+    const bottleX = -0.36;
+    const bottleZ = 0.14;
+    const bottleGroundY = this.getSandY(bottleX, bottleZ);
+    const moundGeo = new THREE.SphereGeometry(0.28, 24, 14);
+    moundGeo.scale(1.06, 0.11, 0.94);
     const moundMat = new THREE.MeshStandardMaterial({
       map: sandTex,
-      color: 0xf6dca8,
-      roughness: 0.92,
+      color: 0xf7e1b2,
+      roughness: 0.94,
     });
     this.sandMound = new THREE.Mesh(moundGeo, moundMat);
-    this.sandMound.position.set(-0.32, -0.02, 0.24);
+    this.sandMound.position.set(bottleX, bottleGroundY - 0.004, bottleZ);
     this.sandMound.receiveShadow = true;
     this.sandMound.castShadow = false;
     this.scene.add(this.sandMound);
 
-    // 5. HERO 3D CHILLED CORONA-STYLE AMBER GLASS BEER BOTTLE + LIME WEDGE + MICRO-CONDENSATION!
-    // Framed at 0.66 scale so the ENTIRE bottle neck + green lime wedge stand cleanly BELOW the driftwood logo!
+    // 5. HERO 3D CHILLED TRANSLUCENT AMBER BEER BOTTLE + RISING CARBONATION BUBBLES + LIME WEDGE!
+    // Positioned at a comfortable mid-distance so the whole sunny shoreline breathes naturally!
     this.bottleGroup = this.buildBeerBottle();
-    this.bottleGroup.scale.setScalar(0.66);
-    this.bottleGroup.position.set(-0.32, -0.10, 0.24);
-    this.bottleGroup.rotation.set(0.05, 0.16, -0.14);
+    this.bottleGroup.scale.setScalar(0.49);
+    this.bottleGroup.position.set(bottleX, bottleGroundY - 0.025, bottleZ);
+    this.bottleGroup.rotation.set(0.04, 0.22, -0.10);
     this.scene.add(this.bottleGroup);
 
-    // 6. HERO ANIMATED 3D CORAL SAND CRAB WITH FOOTPRINTS (framed cleanly inside narrow & wide viewports!)
+    // 6. MINIATURE ARTICULATED 3D BEACH CRAB PATROLLING ALONG THE WET SHORELINE (ZERO detached limbs!)
     this.crab = this.buildCoralCrab();
-    this.crab.root.scale.setScalar(0.58);
-    this.crab.root.position.set(0.28, 0.05, 0.56);
-    this.crab.root.rotation.y = -0.22;
+    this.crab.root.scale.setScalar(0.25);
+    this.crab.root.position.set(0.45, this.getSandY(0.45, -0.18), -0.18);
+    this.crab.root.rotation.y = -0.12;
     this.scene.add(this.crab.root);
 
-    // 7. Foreground Sculpted Scallop Shell & 5-Arm Starfish
+    // 7. Foreground Sculpted Scallop Shell & 5-Arm Starfish grounded cleanly on beach sand
     this.scallop = this.buildScallopShell();
-    this.scallop.scale.setScalar(0.82);
-    this.scallop.position.set(-0.68, 0.13, 1.18);
+    this.scallop.scale.setScalar(0.76);
+    this.scallop.position.set(-0.74, this.getSandY(-0.74, 1.16) + 0.01, 1.16);
     this.scallop.rotation.set(0.18, 0.38, -0.08);
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
-    this.starfish.scale.setScalar(0.82);
-    this.starfish.position.set(0.68, 0.12, 1.14);
+    this.starfish.scale.setScalar(0.76);
+    this.starfish.position.set(0.72, this.getSandY(0.72, 1.12) + 0.015, 1.12);
     this.starfish.rotation.set(0.06, -0.35, 0.06);
     this.scene.add(this.starfish);
 
@@ -563,6 +669,14 @@ export class BeachLobbyScene {
     this.setMode('lobby');
   }
 
+  /** Exact terrain elevation of the sculpted beach sand slope at any world (x, worldZ). */
+  private getSandY(x: number, worldZ: number): number {
+    const localZ = worldZ - 1.4;
+    const slope = THREE.MathUtils.clamp((localZ + 1.8) * 0.085, -0.32, 0.44);
+    const ripple = Math.sin(x * 1.4 + localZ * 0.7) * 0.032 + Math.cos(x * 2.5 - localZ * 1.8) * 0.016;
+    return -0.04 + slope + ripple;
+  }
+
   private buildBeerBottle(): THREE.Group {
     const grp = new THREE.Group();
 
@@ -583,20 +697,20 @@ export class BeachLobbyScene {
     const glassGeo = new THREE.LatheGeometry(glassPts, 32);
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4fcff,
-      roughness: 0.08,
+      roughness: 0.05,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.22,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      ior: 1.5,
+      clearcoatRoughness: 0.04,
+      ior: 1.52,
       depthWrite: false,
     });
     const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-    glassMesh.renderOrder = 4;
+    glassMesh.renderOrder = 6;
     grp.add(glassMesh);
 
-    // Warm sunlit golden lager liquid core inside bottle
+    // Crystal-clear sunlit translucent golden lager liquid core (Beer-Lambert + Fresnel shader so ocean & bubbles gleam through!)
     const liqPts = [
       new THREE.Vector2(0.01, 0.06),
       new THREE.Vector2(0.268, 0.06),
@@ -607,48 +721,80 @@ export class BeachLobbyScene {
       new THREE.Vector2(0.01, 1.31),
     ];
     const liqGeo = new THREE.LatheGeometry(liqPts, 28);
-    const liqMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf49d12,
-      emissive: 0xc96506,
-      emissiveIntensity: 0.30,
-      roughness: 0.14,
-      metalness: 0.0,
-      clearcoat: 0.72,
+    const liqMat = new THREE.ShaderMaterial({
+      vertexShader: BEER_LIQUID_VERT,
+      fragmentShader: BEER_LIQUID_FRAG,
+      uniforms: this.beerLiquidUniforms,
       transparent: true,
-      opacity: 0.94,
+      depthWrite: false,
+      side: THREE.FrontSide,
     });
     const liqMesh = new THREE.Mesh(liqGeo, liqMat);
-    liqMesh.castShadow = true;
+    liqMesh.renderOrder = 3;
     grp.add(liqMesh);
+
+    // 54 live effervescent carbonation bubbles streaming continuously up through the translucent golden beer!
+    const bubGeo = new THREE.SphereGeometry(1.0, 8, 8);
+    const bubMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8dc,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    });
+    const bubCount = 54;
+    this.beerBubbles = new THREE.InstancedMesh(bubGeo, bubMat, bubCount);
+    this.beerBubbles.renderOrder = 4;
+    this.beerBubbleSpecs.length = 0;
+    let bSeed = 91827;
+    const rndB = () => {
+      bSeed = (bSeed * 16807) % 2147483647;
+      return (bSeed - 1) / 2147483646;
+    };
+    for (let i = 0; i < bubCount; i++) {
+      this.beerBubbleSpecs.push({
+        angle: rndB() * Math.PI * 2,
+        radialFrac: 0.14 + rndB() * 0.72,
+        y: 0.10 + rndB() * 1.18,
+        speed: 0.24 + rndB() * 0.36,
+        size: 0.0085 + rndB() * 0.0125,
+        wobbleAmp: 0.008 + rndB() * 0.014,
+        wobbleFreq: 2.2 + rndB() * 2.8,
+        phase: rndB() * Math.PI * 2,
+      });
+    }
+    grp.add(this.beerBubbles);
 
     // Frothy creamy beer foam collar + organic bubbly foam puffs at top of liquid
     const foamGeo = new THREE.CylinderGeometry(0.108, 0.116, 0.12, 22);
     const foamMat = new THREE.MeshStandardMaterial({
       color: 0xfffaf0,
       emissive: 0xfff3d8,
-      emissiveIntensity: 0.18,
-      roughness: 0.56,
+      emissiveIntensity: 0.22,
+      roughness: 0.52,
     });
     const foamMesh = new THREE.Mesh(foamGeo, foamMat);
     foamMesh.position.y = 1.35;
+    foamMesh.renderOrder = 5;
     grp.add(foamMesh);
 
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
       const puff = new THREE.Mesh(new THREE.SphereGeometry(0.042 + (i % 3) * 0.008, 10, 8), foamMat);
       puff.position.set(Math.cos(a) * 0.056, 1.39 + (i % 2) * 0.02, Math.sin(a) * 0.056);
+      puff.renderOrder = 5;
       grp.add(puff);
     }
 
-    // Curved matte paper beach-sunrise label on front belly
-    const labelGeo = new THREE.CylinderGeometry(0.301, 0.301, 0.46, 24, 1, true, -0.78, 1.56);
+    // Compact lower-belly matte paper sunrise label (leaves upper golden beer & bubbles 100% open to view!)
+    const labelGeo = new THREE.CylinderGeometry(0.301, 0.301, 0.36, 24, 1, true, -0.70, 1.40);
     const labelMat = new THREE.MeshStandardMaterial({
       map: makeBeerLabelTexture(),
       roughness: 0.72,
       metalness: 0.0,
     });
     const labelMesh = new THREE.Mesh(labelGeo, labelMat);
-    labelMesh.position.y = 0.50;
+    labelMesh.position.y = 0.43;
+    labelMesh.renderOrder = 5;
     grp.add(labelMesh);
 
     // 76 organically scattered fine glistening glass condensation micro-dewdrops (NO pearl-necklace spiral!)
@@ -693,7 +839,7 @@ export class BeachLobbyScene {
       drops.setMatrixAt(i, dummy.matrix);
     }
     drops.instanceMatrix.needsUpdate = true;
-    drops.renderOrder = 5;
+    drops.renderOrder = 7;
     grp.add(drops);
 
     // Juicy fresh 3D Green Lime Wedge tucked cleanly in the bottle neck!
@@ -718,102 +864,200 @@ export class BeachLobbyScene {
     const body = new THREE.Group();
     root.add(body);
 
-    const shellMat = new THREE.MeshStandardMaterial({ color: 0xf4795b, roughness: 0.42 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.52 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffef8, roughness: 0.25 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b271e, roughness: 0.20 });
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xf47556, roughness: 0.40 });
+    const shellDark = new THREE.MeshStandardMaterial({ color: 0xe35f42, roughness: 0.44 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfdd8b8, roughness: 0.50 });
+    const blushMat = new THREE.MeshStandardMaterial({ color: 0xffa49b, roughness: 0.55 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffef8, roughness: 0.22 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3b271e, roughness: 0.18 });
 
-    // Plump adorable round coral crab body
+    // Plump adorable round coral crab carapace + belly
     const carapace = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), shellMat);
-    carapace.scale.set(1.22, 0.78, 0.92);
+    carapace.scale.set(1.24, 0.76, 0.92);
     carapace.position.y = 0.18;
     carapace.castShadow = true;
     body.add(carapace);
 
     const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), bellyMat);
-    belly.scale.set(1.12, 0.52, 0.85);
-    belly.position.set(0, 0.11, 0.06);
+    belly.scale.set(1.12, 0.50, 0.85);
+    belly.position.set(0, 0.115, 0.05);
     body.add(belly);
 
-    // Tall cute eye stalks + glossy white eyeballs + dark pupils
+    // Cute rosy cheeks + sweet curved smile
     for (const side of [-1, 1]) {
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.14, 10), shellMat);
-      stalk.position.set(side * 0.088, 0.36, 0.10);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), blushMat);
+      cheek.scale.set(1.2, 0.72, 0.5);
+      cheek.position.set(side * 0.125, 0.185, 0.195);
+      body.add(cheek);
+    }
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.011, 6, 14, Math.PI), darkMat);
+    smile.rotation.z = Math.PI;
+    smile.position.set(0, 0.185, 0.222);
+    body.add(smile);
+
+    // Eye stalks rooted deep inside carapace sockets + cute blinking eyelids
+    const eyelids: THREE.Mesh[] = [];
+    for (const side of [-1, 1]) {
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), shellMat);
+      socket.position.set(side * 0.082, 0.30, 0.088);
+      body.add(socket);
+
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.13, 10), shellMat);
+      stalk.position.set(side * 0.092, 0.36, 0.098);
       stalk.rotation.z = -side * 0.14;
       body.add(stalk);
 
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.058, 14, 12), whiteMat);
-      eye.position.set(side * 0.102, 0.43, 0.115);
+      eye.position.set(side * 0.104, 0.43, 0.112);
       body.add(eye);
 
       const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), darkMat);
-      pupil.position.set(side * 0.102, 0.435, 0.165);
+      pupil.position.set(side * 0.104, 0.434, 0.162);
       body.add(pupil);
+
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.010, 6, 6), whiteMat);
+      glint.position.set(side * 0.114, 0.448, 0.182);
+      body.add(glint);
+
+      const lid = new THREE.Mesh(
+        new THREE.SphereGeometry(0.061, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        shellMat,
+      );
+      lid.position.set(side * 0.104, 0.43, 0.112);
+      lid.rotation.x = -Math.PI * 0.55;
+      body.add(lid);
+      eyelids.push(lid);
     }
 
-    // Sweet curved smile
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.010, 6, 14, Math.PI), darkMat);
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, 0.185, 0.22);
-    body.add(smile);
+    // Properly articulated hierarchical Claw Arms (Shoulder socket -> Upper Arm -> Elbow ball -> Forearm -> Hinged Pincer!)
+    // ZERO floating or disconnected pieces at ANY rotation angle!
+    const makeClaw = (side: number): { arm: THREE.Group; thumb: THREE.Group } => {
+      const shoulder = new THREE.Group();
+      // Plant shoulder pivot INSIDE the carapace shoulder!
+      shoulder.position.set(side * 0.21, 0.165, 0.115);
 
-    // Articulated waving claws
-    const makeClaw = (side: number) => {
-      const cg = new THREE.Group();
-      cg.position.set(side * 0.25, 0.18, 0.12);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.16, 10), shellMat);
-      arm.rotation.z = side * 0.85;
-      arm.position.set(side * 0.07, 0.04, 0.04);
-      cg.add(arm);
+      const joint0 = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), shellDark);
+      shoulder.add(joint0);
 
-      const pincerTop = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), shellMat);
-      pincerTop.scale.set(1.15, 0.72, 0.85);
-      pincerTop.position.set(side * 0.17, 0.12, 0.08);
+      // Upper arm extending cleanly from (0,0,0) -> (side*0.10, 0.035, 0.05)
+      const upperLen = 0.115;
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, upperLen, 10), shellDark);
+      upperArm.position.set(side * 0.052, 0.018, 0.025);
+      upperArm.rotation.set(0.38, 0, -side * 1.24);
+      shoulder.add(upperArm);
+
+      // Elbow group at the exact tip of upperArm
+      const elbow = new THREE.Group();
+      elbow.position.set(side * 0.102, 0.036, 0.052);
+      shoulder.add(elbow);
+
+      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), shellMat);
+      elbow.add(elbowBall);
+
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.09, 10), shellMat);
+      forearm.position.set(side * 0.032, 0.036, 0.022);
+      forearm.rotation.set(0.28, 0, -side * 0.72);
+      elbow.add(forearm);
+
+      // Plump rounded main claw mounted seamlessly on forearm tip
+      const clawHead = new THREE.Group();
+      clawHead.position.set(side * 0.068, 0.078, 0.044);
+      elbow.add(clawHead);
+
+      const pincerTop = new THREE.Mesh(new THREE.SphereGeometry(0.088, 14, 12), shellMat);
+      pincerTop.scale.set(1.18, 0.72, 0.85);
+      pincerTop.position.set(side * 0.02, 0.016, 0.01);
       pincerTop.castShadow = true;
-      cg.add(pincerTop);
+      clawHead.add(pincerTop);
 
-      const pincerBot = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), bellyMat);
-      pincerBot.scale.set(1.0, 0.55, 0.75);
-      pincerBot.position.set(side * 0.15, 0.065, 0.09);
-      cg.add(pincerBot);
-      return cg;
+      // Articulated hinged lower thumb pincer (opens & snaps playfully!)
+      const thumb = new THREE.Group();
+      thumb.position.set(side * 0.005, -0.022, 0.012);
+      const pincerBot = new THREE.Mesh(new THREE.SphereGeometry(0.060, 12, 10), bellyMat);
+      pincerBot.scale.set(1.08, 0.54, 0.72);
+      pincerBot.position.set(side * 0.022, -0.012, 0.006);
+      thumb.add(pincerBot);
+      clawHead.add(thumb);
+
+      return { arm: shoulder, thumb };
     };
-    const leftClaw = makeClaw(-1);
-    const rightClaw = makeClaw(1);
-    body.add(leftClaw, rightClaw);
+    const leftC = makeClaw(-1);
+    const rightC = makeClaw(1);
+    body.add(leftC.arm, rightC.arm);
 
-    // 6 cute scuttling legs (3 left, 3 right)
-    const legGeo = new THREE.CylinderGeometry(0.018, 0.014, 0.18, 8);
-    const legsLeft: THREE.Mesh[] = [];
-    const legsRight: THREE.Mesh[] = [];
+    // 6 Articulated 2-Segment Hierarchical Legs (Hip socket inside carapace -> Femur -> Knee ball -> Lower Tibia!)
+    // Every pivot sits inside its parent socket so legs NEVER detach while scuttling!
+    const legsLeft: CrabLegRig[] = [];
+    const legsRight: CrabLegRig[] = [];
+    const jointGeo = new THREE.SphereGeometry(0.024, 8, 8);
+    const femurGeo = new THREE.CylinderGeometry(0.019, 0.023, 0.11, 8);
+    const tibiaGeo = new THREE.ConeGeometry(0.020, 0.145, 8);
+
+    const makeLeg = (side: number, zOff: number, splayY: number): CrabLegRig => {
+      const hip = new THREE.Group();
+      // Buried solidly inside the lower carapace edge!
+      hip.position.set(side * 0.215, 0.125, zOff);
+      hip.rotation.y = splayY;
+
+      const hipBall = new THREE.Mesh(jointGeo, shellDark);
+      hip.add(hipBall);
+
+      // Femur runs outward + slightly upward from hip (0,0,0) -> (side*0.095, 0.032, 0)
+      const femur = new THREE.Mesh(femurGeo, shellDark);
+      femur.position.set(side * 0.048, 0.016, 0);
+      femur.rotation.z = -side * 1.24;
+      hip.add(femur);
+
+      // Knee pivot at exact tip of femur
+      const knee = new THREE.Group();
+      knee.position.set(side * 0.095, 0.032, 0);
+      hip.add(knee);
+
+      const kneeBall = new THREE.Mesh(jointGeo, shellMat);
+      kneeBall.scale.setScalar(0.92);
+      knee.add(kneeBall);
+
+      // Tapered lower leg reaching cleanly downward from knee onto the wet sand!
+      const tibia = new THREE.Mesh(tibiaGeo, shellMat);
+      tibia.rotation.z = Math.PI + side * 0.34;
+      tibia.position.set(side * 0.026, -0.068, 0);
+      knee.add(tibia);
+
+      body.add(hip);
+      return { hip, knee };
+    };
+
     for (let i = 0; i < 3; i++) {
-      const zOff = (i - 1) * 0.09;
-      const ll = new THREE.Mesh(legGeo, shellMat);
-      ll.position.set(-0.26, 0.09, zOff);
-      ll.rotation.z = 0.68;
-      body.add(ll);
-      legsLeft.push(ll);
-
-      const lr = new THREE.Mesh(legGeo, shellMat);
-      lr.position.set(0.26, 0.09, zOff);
-      lr.rotation.z = -0.68;
-      body.add(lr);
-      legsRight.push(lr);
+      const zOff = (i - 1) * 0.088;
+      const splay = (1 - i) * 0.28;
+      legsLeft.push(makeLeg(-1, zOff, -splay));
+      legsRight.push(makeLeg(1, zOff, splay));
     }
 
-    // Little sandy footprint dimples trailing beside the crab!
-    const fpGeo = new THREE.CircleGeometry(0.026, 10);
+    // Tiny subtle wet-sand dimple trail behind the patrolling crab
+    const fpGeo = new THREE.CircleGeometry(0.032, 8);
     fpGeo.rotateX(-Math.PI / 2);
-    const fpMat = new THREE.MeshBasicMaterial({ color: 0xc49c68, transparent: true, opacity: 0.45, depthWrite: false });
+    const fpMat = new THREE.MeshBasicMaterial({ color: 0xbd9560, transparent: true, opacity: 0.36, depthWrite: false });
     const footprints: THREE.Mesh[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const fp = new THREE.Mesh(fpGeo, fpMat);
-      fp.position.set(0.18 + i * 0.11, -0.02, 0.08 + (i % 2) * 0.09);
+      fp.position.set((i + 1) * -0.18, 0.012, (i % 2 === 0 ? -0.08 : 0.08));
       root.add(fp);
       footprints.push(fp);
     }
 
-    return { root, body, leftClaw, rightClaw, legsLeft, legsRight, footprints };
+    return {
+      root,
+      body,
+      leftClaw: leftC.arm,
+      rightClaw: rightC.arm,
+      leftThumb: leftC.thumb,
+      rightThumb: rightC.thumb,
+      legsLeft,
+      legsRight,
+      eyelids,
+      footprints,
+    };
   }
 
   private buildScallopShell(): THREE.Group {
@@ -946,14 +1190,17 @@ export class BeachLobbyScene {
     this.bgUniforms.uLobbyMix.value = isLobby ? 1.0 : 0.0;
     this.bottleGroup.visible = isLobby;
     this.sandMound.visible = isLobby;
-    this.crab.root.visible = isLobby;
+    // Show our cute miniature shoreline crab patrolling the beach on BOTH Splash AND Lobby!
+    this.crab.root.visible = true;
     this.palmLeft.visible = isLobby;
     this.palmRight.visible = isLobby;
   }
 
   resize(w: number, h: number): void {
-    this.camera.aspect = Math.max(0.4, w / Math.max(1, h));
-    this.camera.fov = this.mode === 'lobby' ? 35 : 38;
+    const asp = Math.max(0.4, w / Math.max(1, h));
+    this.bgUniforms.uAspect.value = asp;
+    this.camera.aspect = asp;
+    this.camera.fov = this.mode === 'lobby' ? 34 : 38;
     this.camera.updateProjectionMatrix();
   }
 
@@ -966,7 +1213,10 @@ export class BeachLobbyScene {
     this.waterUniforms.uDeep.value.copy(w.seaFar);
     this.waterUniforms.uShallow.value.copy(w.seaNear);
     this.bgUniforms.uSunColor.value.copy(w.sunColor);
-    this.bgUniforms.uSunPos.value.set(0.5 + w.sunX, w.sunY);
+    this.bgUniforms.uSunPos.value.set(w.sunX, w.sunY);
+    this.bgUniforms.uSunStrength.value = w.sunStrength;
+    this.bgUniforms.uMoonPos.value.set(w.moonX, w.moonY);
+    this.bgUniforms.uMoonStrength.value = w.moonStrength;
     this.bgUniforms.uStarStrength.value = w.starStrength;
 
     this.keyLight.color.copy(w.vistaSunColor);
@@ -979,26 +1229,58 @@ export class BeachLobbyScene {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
     this.clock += cdt;
     this.bgUniforms.uTime.value = this.clock;
+    this.beerLiquidUniforms.uTime.value = this.clock;
 
-    // Gentle living sea-breeze camera drift
+    // Gentle living sea-breeze camera drift (comfortable framing distance so bottle & shoreline breathe!)
     if (this.mode === 'lobby') {
-      const swayX = Math.sin(this.clock * 0.45) * 0.05;
-      const swayY = Math.cos(this.clock * 0.38) * 0.025;
-      this.camera.position.set(0.04 + swayX, 1.18 + swayY, 4.88);
-      this.camera.lookAt(-0.02, 0.66, 0.0);
+      const swayX = Math.sin(this.clock * 0.45) * 0.045;
+      const swayY = Math.cos(this.clock * 0.38) * 0.022;
+      this.camera.position.set(0.02 + swayX, 1.24 + swayY, 5.45);
+      this.camera.lookAt(0.0, 0.50, -0.35);
     } else {
-      const swayX = Math.sin(this.clock * 0.35) * 0.08;
-      this.camera.position.set(swayX, 1.65, 4.45);
-      this.camera.lookAt(0, 0.60, -2.8);
+      const swayX = Math.sin(this.clock * 0.35) * 0.07;
+      this.camera.position.set(swayX, 1.60, 4.65);
+      this.camera.lookAt(0, 0.52, -2.6);
     }
 
     // Rolling organic white shoreline surf wave breathing in and out
-    const waveZ = Math.sin(this.clock * 1.15) * 0.22;
+    const waveZ = Math.sin(this.clock * 1.15) * 0.16;
     this.surfMesh.position.z = -0.78 + waveZ;
     this.surfUniforms.uTime.value = this.clock;
     this.surfUniforms.uWavePhase.value = 0.5 + 0.5 * Math.sin(this.clock * 1.15 + 0.4);
     this.waterUniforms.uTime.value = this.clock;
-    this.waterPlane.position.y = -0.015 + Math.sin(this.clock * 1.15) * 0.012;
+    this.waterPlane.position.y = -0.032 + Math.sin(this.clock * 1.15) * 0.008;
+
+    // Live effervescent carbonation bubbles streaming up inside the crystal-clear golden beer bottle!
+    if (this.bottleGroup.visible) {
+      for (let i = 0; i < this.beerBubbleSpecs.length; i++) {
+        const b = this.beerBubbleSpecs[i];
+        b.y += b.speed * cdt;
+        if (b.y > 1.29) {
+          b.y = 0.09 + ((b.y - 1.29) % 0.14);
+          b.angle = (b.angle + 1.37) % (Math.PI * 2);
+        }
+        // Match inner bottle profile radius cleanly so bubbles stay 100% inside the beer liquid!
+        const maxR =
+          b.y < 0.85
+            ? 0.235
+            : b.y < 1.12
+              ? THREE.MathUtils.lerp(0.235, 0.145, (b.y - 0.85) / 0.27)
+              : THREE.MathUtils.lerp(0.145, 0.082, (b.y - 1.12) / 0.18);
+        const rad = maxR * b.radialFrac;
+        const wob = Math.sin(this.clock * b.wobbleFreq + b.phase) * b.wobbleAmp;
+        const bx = Math.cos(b.angle) * rad + wob;
+        const bz = Math.sin(b.angle) * rad + Math.cos(this.clock * b.wobbleFreq * 0.8 + b.phase) * b.wobbleAmp;
+        // Gently expand as pressure drops near the top foam collar!
+        const grow = 0.78 + ((b.y - 0.09) / 1.20) * 0.55;
+        const sc = b.size * grow;
+        this.bubbleDummy.position.set(bx, b.y, bz);
+        this.bubbleDummy.scale.set(sc, sc * 1.08, sc);
+        this.bubbleDummy.updateMatrix();
+        this.beerBubbles.setMatrixAt(i, this.bubbleDummy.matrix);
+      }
+      this.beerBubbles.instanceMatrix.needsUpdate = true;
+    }
 
     // Distant sailboat gently bobbing & gliding
     this.sailboat.position.x = 0.95 + Math.sin(this.clock * 0.14) * 0.44;
@@ -1009,18 +1291,57 @@ export class BeachLobbyScene {
     this.palmLeft.rotation.z = Math.sin(this.clock * 1.2) * 0.04;
     this.palmRight.rotation.z = Math.cos(this.clock * 1.15 + 0.5) * 0.04;
 
-    // Animated adorable 3D coral sand crab scuttling gently sideways & waving claws (stays 100% in frame!)
-    const scuttleCycle = Math.sin(this.clock * 0.58);
-    const scuttleSpeed = Math.abs(Math.cos(this.clock * 0.58));
-    this.crab.root.position.x = 0.28 + scuttleCycle * 0.08;
-    this.crab.body.position.y = Math.abs(Math.sin(this.clock * 8.0)) * 0.022 * scuttleSpeed;
-    this.crab.body.rotation.z = Math.sin(this.clock * 8.0) * 0.045 * scuttleSpeed;
-    this.crab.leftClaw.rotation.z = Math.sin(this.clock * 2.4) * 0.18 + 0.14;
-    this.crab.rightClaw.rotation.z = -Math.sin(this.clock * 2.4 + 0.9) * 0.18 - 0.14;
+    // Miniature articulated 3D beach crab patrolling naturally back and forth right along the glistening wet shoreline!
+    const cycleT = this.clock * 0.28;
+    const patrolX = this.mode === 'lobby'
+      ? 0.26 + Math.sin(cycleT) * 0.30
+      : Math.sin(cycleT) * 0.58;
+    const velX = Math.cos(cycleT);
+    const moveMag = Math.min(1, Math.abs(velX) * 1.65);
+    const shoreCurveZ = -0.18 + Math.sin(patrolX * 1.35) * 0.08;
+    const sandY = this.getSandY(patrolX, shoreCurveZ);
+
+    this.crab.root.position.set(patrolX, sandY + 0.004, shoreCurveZ);
+    // Keep crab angled charmingly along the shoreline contour
+    this.crab.root.rotation.y = -Math.cos(patrolX * 1.35) * 0.12;
+    this.crab.body.position.y = Math.abs(Math.sin(this.clock * 11.0)) * 0.022 * moveMag;
+    this.crab.body.rotation.z = Math.sin(this.clock * 11.0) * 0.055 * moveMag;
+
+    // Playful articulated claw wave & thumb snap (extra cheerful during shoreline pauses!)
+    const waveBoost = 1.0 + (1.0 - moveMag) * 0.8;
+    this.crab.leftClaw.rotation.z = 0.08 + Math.sin(this.clock * 3.1) * 0.16 * waveBoost;
+    this.crab.rightClaw.rotation.z = -0.08 - Math.sin(this.clock * 3.1 + 1.1) * 0.16 * waveBoost;
+    this.crab.leftThumb.rotation.z = 0.12 + Math.max(0, Math.sin(this.clock * 4.2)) * 0.24;
+    this.crab.rightThumb.rotation.z = -0.12 - Math.max(0, Math.sin(this.clock * 4.2 + 1.3)) * 0.24;
+
+    // Alternating tripod-gait articulated hip & knee stepping (ZERO limb detachment!)
     for (let i = 0; i < 3; i++) {
-      const ph = this.clock * 12.0 + i * 2.1;
-      this.crab.legsLeft[i].rotation.z = 0.68 + Math.sin(ph) * 0.24 * scuttleSpeed;
-      this.crab.legsRight[i].rotation.z = -0.68 - Math.cos(ph) * 0.24 * scuttleSpeed;
+      const phL = this.clock * 14.0 + i * 2.15;
+      const phR = phL + Math.PI;
+      const stepL = Math.sin(phL) * moveMag;
+      const liftL = Math.max(0, Math.cos(phL)) * moveMag;
+      this.crab.legsLeft[i].hip.rotation.z = liftL * 0.34;
+      this.crab.legsLeft[i].hip.rotation.y = -(1 - i) * 0.28 + stepL * 0.24;
+      this.crab.legsLeft[i].knee.rotation.z = -liftL * 0.28;
+
+      const stepR = Math.sin(phR) * moveMag;
+      const liftR = Math.max(0, Math.cos(phR)) * moveMag;
+      this.crab.legsRight[i].hip.rotation.z = -liftR * 0.34;
+      this.crab.legsRight[i].hip.rotation.y = (1 - i) * 0.28 - stepR * 0.24;
+      this.crab.legsRight[i].knee.rotation.z = liftR * 0.28;
+    }
+
+    // Periodic cute double eye-blink every ~4.5s
+    const blinkMod = this.clock % 4.6;
+    const blinkAmt = blinkMod < 0.16 ? Math.sin((blinkMod / 0.16) * Math.PI) : 0;
+    for (const lid of this.crab.eyelids) {
+      lid.rotation.x = THREE.MathUtils.lerp(-Math.PI * 0.55, 0.08, blinkAmt);
+    }
+
+    // Flip trailing sand footprint direction smoothly to match travel heading
+    const dirSign = velX >= 0 ? 1 : -1;
+    for (let i = 0; i < this.crab.footprints.length; i++) {
+      this.crab.footprints[i].position.x = -dirSign * (0.28 + i * 0.18);
     }
   }
 
