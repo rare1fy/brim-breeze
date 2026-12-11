@@ -76,27 +76,27 @@ function buildRichAcnhIslandCluster(
   const barkTex = getPalmBarkTextures();
   const leafTex = getPalmLeafletTextures();
 
-  const { cliffGeo, turfGeo } = buildSculptedAcnhTerracePair(1.72, 1.28, 0.34, 14, dir > 0 ? 5 : 13);
+  const { cliffGeo, turfGeo } = buildSculptedAcnhTerracePair(1.74, 1.32, 0.34, 10, dir > 0 ? 5 : 13);
   const cliffMat = makeAcnhMat(
     {
       map: cliffTex.map,
       normalMap: cliffTex.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.44, 0.44),
       vertexColors: true,
-      roughness: 0.80,
+      roughness: 0.78,
     },
-    0.05,
+    0.06,
     0.08,
   );
   const turfMat = makeAcnhMat(
     {
       map: turfTex.map,
       normalMap: turfTex.normalMap,
-      normalScale: new THREE.Vector2(0.70, 0.70),
+      normalScale: new THREE.Vector2(0.38, 0.38),
       vertexColors: true,
-      roughness: 0.72,
+      roughness: 0.70,
     },
-    0.08,
+    0.10,
     0.07,
   );
   const cliffMesh = new THREE.Mesh(cliffGeo, cliffMat);
@@ -105,8 +105,8 @@ function buildRichAcnhIslandCluster(
   turfMesh.position.set(-dir * 0.55, -1.72, -0.35);
   group.add(cliffMesh, turfMesh);
 
-  // Smooth sculpted golden sand apron hugging the waterline under the fluted terracotta cliff
-  const apronGeo = new THREE.SphereGeometry(2.12, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  // Smooth sculpted golden sand apron hugging the waterline under the rounded terracotta cliff
+  const apronGeo = new THREE.SphereGeometry(2.14, 48, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
   apronGeo.scale(1.06, 0.08, 0.76);
   solidParts.push({
     geo: apronGeo,

@@ -1633,22 +1633,22 @@ export class BeachLobbyScene {
       {
         map: cliffTex.map,
         normalMap: cliffTex.normalMap,
-        normalScale: new THREE.Vector2(0.9, 0.9),
+        normalScale: new THREE.Vector2(0.46, 0.46),
         vertexColors: true,
-        roughness: 0.80,
+        roughness: 0.78,
       },
-      0.05,
+      0.06,
       0.08,
     );
     const turfMat = makeAcnhMat(
       {
         map: turfTex.map,
         normalMap: turfTex.normalMap,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(0.40, 0.40),
         vertexColors: true,
-        roughness: 0.72,
+        roughness: 0.70,
       },
-      0.08,
+      0.10,
       0.07,
     );
     const canopyMat = makeAcnhMat(
@@ -1690,15 +1690,15 @@ export class BeachLobbyScene {
     );
     const spineMat = makeAcnhMat({ color: 0x9cd85c, roughness: 0.56 }, 0.05, 0.05);
 
-    // Warm smooth sculpted golden-sand coastal beach apron hugging the terraced terracotta bluffs
-    const apronGeo = new THREE.SphereGeometry(2.15, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    apronGeo.scale(1.22, 0.10, 0.68);
+    // Warm silky-smooth golden-sand coastal beach apron hugging the rounded terracotta bluffs
+    const apronGeo = new THREE.SphereGeometry(2.18, 48, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    apronGeo.scale(1.22, 0.11, 0.70);
     const apron = new THREE.Mesh(apronGeo, sandMat);
     apron.position.set(0.42, 0.0, 0.04);
     grp.add(apron);
 
-    const farSpitGeo = new THREE.SphereGeometry(1.15, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    farSpitGeo.scale(1.36, 0.08, 0.52);
+    const farSpitGeo = new THREE.SphereGeometry(1.18, 36, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    farSpitGeo.scale(1.36, 0.085, 0.54);
     const farSpit = new THREE.Mesh(farSpitGeo, sandMat);
     farSpit.position.set(2.22, 0.0, -0.32);
     grp.add(farSpit);

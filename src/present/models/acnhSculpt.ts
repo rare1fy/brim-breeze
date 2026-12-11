@@ -116,7 +116,7 @@ function cachedPair(key: string, build: () => PbrTexPair): PbrTexPair {
   return p;
 }
 
-/** ACNH Sunlit Terracotta Cliff Wall: rounded vertical rock ribs, horizontal clay strata & deep grass-lip AO! */
+/** ACNH Sunlit Terracotta Cliff Wall: silky broad rounded clay pillows, gentle warm strata & soft grass-lip AO (ZERO harsh slats!). */
 export function getAcnhCliffTextures(): PbrTexPair {
   return cachedPair('acnh_cliff', () => {
     const w = 512;
@@ -126,13 +126,13 @@ export function getAcnhCliffTextures(): PbrTexPair {
     const cH = makeCanvas(w, h);
     const hc = cH.getContext('2d')!;
 
-    // Warm sunlit terracotta base gradient (darker wet earth at base, creamy sunlit apricot mid, rich overhang shade at top)
+    // Warm creamy-terracotta ACNH clay gradient (soft sunlit apricot middle, warm toasted base & grass shadow top)
     const bg = m.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0.0, '#b56738');
-    bg.addColorStop(0.18, '#e39658');
-    bg.addColorStop(0.58, '#f0ad6e');
-    bg.addColorStop(0.88, '#df9357');
-    bg.addColorStop(1.0, '#c27944');
+    bg.addColorStop(0.0, '#c67d4a');
+    bg.addColorStop(0.22, '#e8a268');
+    bg.addColorStop(0.60, '#f3b77d');
+    bg.addColorStop(0.88, '#e69f66');
+    bg.addColorStop(1.0, '#d28c55');
     m.fillStyle = bg;
     m.fillRect(0, 0, w, h);
 
@@ -140,74 +140,73 @@ export function getAcnhCliffTextures(): PbrTexPair {
     hc.fillRect(0, 0, w, h);
 
     const rnd = lcg(84721);
-    const ribs = 14;
+    // 8 broad, super-soft rounded clay pillows (toroidal smooth cosine shading — NEVER narrow fence slats!)
+    const ribs = 8;
     const rw = w / ribs;
-
-    // ACNH iconic rounded vertical sculpted rock columns with warm crevices
     for (let i = 0; i < ribs; i++) {
       const x0 = i * rw;
-      const jitter = (rnd() - 0.5) * 6;
       const rg = m.createLinearGradient(x0, 0, x0 + rw, 0);
-      rg.addColorStop(0.0, 'rgba(138, 72, 34, 0.34)');
-      rg.addColorStop(0.18, 'rgba(255, 224, 178, 0.24)');
-      rg.addColorStop(0.55, 'rgba(255, 206, 152, 0.10)');
-      rg.addColorStop(0.86, 'rgba(182, 102, 54, 0.16)');
-      rg.addColorStop(1.0, 'rgba(130, 66, 30, 0.36)');
+      rg.addColorStop(0.0, 'rgba(156, 88, 46, 0.14)');
+      rg.addColorStop(0.24, 'rgba(255, 232, 196, 0.18)');
+      rg.addColorStop(0.54, 'rgba(255, 218, 174, 0.08)');
+      rg.addColorStop(0.82, 'rgba(176, 102, 56, 0.08)');
+      rg.addColorStop(1.0, 'rgba(156, 88, 46, 0.14)');
       m.fillStyle = rg;
-      m.fillRect(x0 + jitter * 0.25, 0, rw, h);
+      m.fillRect(x0, 0, rw, h);
 
       const hg = hc.createLinearGradient(x0, 0, x0 + rw, 0);
-      hg.addColorStop(0.0, '#2a2a2a');
-      hg.addColorStop(0.22, '#dcdcdc');
-      hg.addColorStop(0.52, '#f4f4f4');
-      hg.addColorStop(0.82, '#c8c8c8');
-      hg.addColorStop(1.0, '#2a2a2a');
+      hg.addColorStop(0.0, '#626262');
+      hg.addColorStop(0.25, '#bcbcbc');
+      hg.addColorStop(0.50, '#d8d8d8');
+      hg.addColorStop(0.75, '#bcbcbc');
+      hg.addColorStop(1.0, '#626262');
       hc.fillStyle = hg;
       hc.fillRect(x0, 0, rw, h);
     }
 
-    // Soft hand-painted horizontal stratified clay bands + subtle ACNH geometric rock facets
-    for (let b = 0; b < 5; b++) {
-      const by = 42 + b * 44;
-      m.strokeStyle = b % 2 === 0 ? 'rgba(154, 84, 42, 0.20)' : 'rgba(255, 232, 194, 0.22)';
-      m.lineWidth = 5 + rnd() * 4;
+    // Gentle hand-painted horizontal sandstone earth bands (soft low-contrast painterly feel)
+    for (let b = 0; b < 4; b++) {
+      const by = 54 + b * 48;
+      m.strokeStyle = b % 2 === 0 ? 'rgba(164, 96, 52, 0.12)' : 'rgba(255, 238, 206, 0.16)';
+      m.lineWidth = 8 + rnd() * 5;
+      m.lineCap = 'round';
       m.beginPath();
       for (let x = 0; x <= w; x += 16) {
-        const y = by + Math.sin((x / w) * Math.PI * 6 + b * 1.4) * 5;
+        const y = by + Math.sin((x / w) * Math.PI * 4 + b * 1.4) * 5;
         if (x === 0) m.moveTo(x, y);
         else m.lineTo(x, y);
       }
       m.stroke();
 
-      hc.strokeStyle = b % 2 === 0 ? 'rgba(65,65,65,0.45)' : 'rgba(215,215,215,0.35)';
-      hc.lineWidth = 4;
+      hc.strokeStyle = b % 2 === 0 ? 'rgba(98,98,98,0.28)' : 'rgba(172,172,172,0.24)';
+      hc.lineWidth = 6;
       hc.beginPath();
       for (let x = 0; x <= w; x += 16) {
-        const y = by + Math.sin((x / w) * Math.PI * 6 + b * 1.4) * 5;
+        const y = by + Math.sin((x / w) * Math.PI * 4 + b * 1.4) * 5;
         if (x === 0) hc.moveTo(x, y);
         else hc.lineTo(x, y);
       }
       hc.stroke();
     }
 
-    // Painterly organic sandstone pebbles & brush dabs
-    for (let i = 0; i < 160; i++) {
+    // Soft organic watercolor clay dabs
+    for (let i = 0; i < 110; i++) {
       const px = rnd() * w;
-      const py = 26 + rnd() * (h - 44);
-      const pr = 3 + rnd() * 9;
-      m.fillStyle = rnd() > 0.5 ? 'rgba(255, 232, 192, 0.14)' : 'rgba(148, 78, 38, 0.13)';
+      const py = 28 + rnd() * (h - 48);
+      const pr = 5 + rnd() * 11;
+      m.fillStyle = rnd() > 0.5 ? 'rgba(255, 236, 204, 0.11)' : 'rgba(156, 88, 46, 0.09)';
       m.beginPath();
-      m.ellipse(px, py, pr * 1.4, pr * 0.72, (rnd() - 0.5) * 0.4, 0, Math.PI * 2);
+      m.ellipse(px, py, pr * 1.5, pr * 0.78, (rnd() - 0.5) * 0.3, 0, Math.PI * 2);
       m.fill();
     }
 
-    // Deep warm-sienna shadow band right under the overhanging grass cap (top edge v=1 in Three.js -> y=0 on canvas)
-    const lipShadow = m.createLinearGradient(0, 0, 0, 54);
-    lipShadow.addColorStop(0.0, 'rgba(92, 52, 26, 0.62)');
-    lipShadow.addColorStop(0.55, 'rgba(116, 66, 32, 0.24)');
-    lipShadow.addColorStop(1.0, 'rgba(116, 66, 32, 0.0)');
+    // Soft cozy warm-sienna ambient shadow tucked right beneath the plump grass cushion rim
+    const lipShadow = m.createLinearGradient(0, 0, 0, 56);
+    lipShadow.addColorStop(0.0, 'rgba(104, 58, 28, 0.44)');
+    lipShadow.addColorStop(0.50, 'rgba(128, 76, 38, 0.16)');
+    lipShadow.addColorStop(1.0, 'rgba(128, 76, 38, 0.0)');
     m.fillStyle = lipShadow;
-    m.fillRect(0, 0, w, 54);
+    m.fillRect(0, 0, w, 56);
 
     const map = new THREE.CanvasTexture(cM);
     map.wrapS = THREE.RepeatWrapping;
@@ -215,7 +214,7 @@ export function getAcnhCliffTextures(): PbrTexPair {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
 
-    const normalMap = heightCanvasToNormalTexture(cH, 3.0);
+    const normalMap = heightCanvasToNormalTexture(cH, 1.55);
     normalMap.wrapT = THREE.ClampToEdgeWrapping;
     return { map, normalMap };
   });
@@ -1642,57 +1641,61 @@ export function buildSculptedPalmTrunkGeo(
 }
 
 /**
- * Builds the signature Animal Crossing: New Horizons Terraced Cliff + Overhanging Scalloped Grass Turf Cap!
- * Returns 2 cleanly UV-mapped meshes:
- * - `cliffGeo`: organically fluted warm terracotta rock bluff (flared sandy toe, vertical ACNH rock ribs, tucked rim)
- * - `turfGeo`: plump pillowy grass cap with scalloped overhanging grass skirt draping OVER the cliff rim!
+ * Builds the signature Animal Crossing: New Horizons Terraced Cliff + Silky Plush Rounded Grass Turf Cushion!
+ * Uses high-resolution 96-segment smooth perimeter + C2-continuous plump rolled grass shoulder tucking snugly
+ * into the rounded clay bluff (ZERO hard box edges, ZERO thin floating skirt, ZERO narrow polygonal slats!).
  */
 export function buildSculptedAcnhTerracePair(
   radiusX: number,
   radiusZ: number,
   height: number,
-  ribs = 14,
+  ribs = 8,
   seed = 1,
 ): { cliffGeo: THREE.BufferGeometry; turfGeo: THREE.BufferGeometry } {
-  const aSegs = 56;
-  const hSegs = 10;
+  const aSegs = 96;
+  const hSegs = 16;
+  const softRibs = Math.max(6, Math.min(9, Math.round(ribs * 0.62)));
 
-  // Shared organic coastal headland perimeter (zero circular cylinder look!)
+  // Silky smooth gentle organic coastal headland perimeter (plush rolling curves, zero sharp bumps!)
   const coastMod = (theta: number) =>
     1.0 +
-    0.09 * Math.sin(theta * 2.0 + seed * 1.3) +
-    0.06 * Math.cos(theta * 3.0 - seed * 2.1) +
-    0.03 * Math.sin(theta * 5.0 + seed * 0.7);
+    0.055 * Math.sin(theta * 2.0 + seed * 1.3) +
+    0.032 * Math.cos(theta * 3.0 - seed * 2.1);
 
-  // ── 1. Sculpted Vertically Ribbed ACNH Cliff Wall ──
+  // ── 1. Silky Softly-Rounded ACNH Terracotta Clay Bluff ──
   const cPos: number[] = [];
   const cUv: number[] = [];
   const cCol: number[] = [];
   const cIdx: number[] = [];
 
   for (let iy = 0; iy <= hSegs; iy++) {
-    const v = iy / hSegs; // 0 = base at sand/sea -> 1 = tucked under grass cap
+    const v = iy / hSegs; // 0 = softly flared toe in sand -> 1 = smoothly tucked into grass cushion
     const y = v * height;
-    // Slight inward batter with flared rounded foot at bottom
-    const profileR = 1.13 - v * 0.17 + 0.04 * Math.exp(-v * 6.0);
-    // Warm crevice AO under grass overhang (v -> 1) and gentle grounding at toe (v -> 0)
-    const overhangAo = 1.0 - 0.24 * Math.pow(Math.max(0, (v - 0.68) / 0.32), 1.6);
-    const toeAo = 0.86 + 0.14 * Math.min(1, v * 3.5);
+    // Smooth S-curve clay batter: wide soft sand fillet at bottom, plump gentle middle curve, clean tuck at top!
+    const toeFillet = 0.095 * Math.pow(1 - v, 2.4);
+    const bellyBulge = 0.042 * Math.sin(v * Math.PI);
+    const topTuck = -0.065 * Math.pow(Math.max(0, (v - 0.78) / 0.22), 1.8);
+    const profileR = 1.04 - v * 0.10 + toeFillet + bellyBulge + topTuck;
+
+    // Gentle warm crevice AO right under the plush grass rim + soft grounding at sandy base
+    const overhangAo = 1.0 - 0.18 * Math.pow(Math.max(0, (v - 0.70) / 0.30), 1.5);
+    const toeAo = 0.90 + 0.10 * Math.min(1, v * 3.0);
 
     for (let ia = 0; ia <= aSegs; ia++) {
       const u = ia / aSegs;
       const theta = u * Math.PI * 2;
       const cMod = coastMod(theta);
-      // Soft sculpted rounded ACNH vertical cliff columns!
-      const ribWave = Math.cos(theta * ribs + seed);
-      const ribMod = 1.0 + 0.042 * ribWave * Math.sin(v * Math.PI * 0.88 + 0.12);
+      // Broad, pillow-soft ACNH clay swells (fade smoothly to 0 at top & bottom!)
+      const ribWave = Math.cos(theta * softRibs + seed);
+      const ribEnv = Math.sin(v * Math.PI);
+      const ribMod = 1.0 + 0.020 * ribWave * ribEnv;
       const rx = radiusX * cMod * profileR * ribMod;
       const rz = radiusZ * cMod * profileR * ribMod;
 
       cPos.push(Math.cos(theta) * rx, y, Math.sin(theta) * rz);
-      cUv.push(u * 2.0, v);
-      const ao = overhangAo * toeAo * (0.92 + 0.08 * (ribWave * 0.5 + 0.5));
-      cCol.push(ao, ao * 0.98, ao * 0.95);
+      cUv.push(u * 1.5, v);
+      const ao = overhangAo * toeAo * (0.95 + 0.05 * (ribWave * 0.5 + 0.5));
+      cCol.push(ao, ao * 0.99, ao * 0.96);
     }
   }
 
@@ -1714,44 +1717,52 @@ export function buildSculptedAcnhTerracePair(
   ensureOutwardWinding(cliffGeo, 0, height * 0.5, 0);
   cliffGeo.computeVertexNormals();
 
-  // ── 2. Plump Overhanging Scalloped ACNH Grass Turf Cap ──
-  const rSegs = 12;
+  // ── 2. C2-Continuous Plush Rolled ACNH Grass Cushion Cap (smooth muffin-dome curving softly back INTO cliff!) ──
+  const rSegs = 20;
   const tPos: number[] = [];
   const tUv: number[] = [];
   const tCol: number[] = [];
   const tIdx: number[] = [];
 
+  // Smooth cushion dimensions proportional to cliff height so every island looks plush, round & cozy!
+  const domeH = Math.max(0.16, Math.min(0.32, height * 0.44));
+  const rimThickness = Math.max(0.11, Math.min(0.22, height * 0.32));
+
   for (let ir = 0; ir <= rSegs; ir++) {
-    const t = ir / rSegs; // 0 = crown center, 0.72 = outer rim bulge, 1.0 = scalloped overhanging skirt hem!
+    const t = ir / rSegs; // 0 = plush dome center -> 0.74 = smooth fat outer cheek -> 1.0 = softly tucked back into cliff!
+    // Single smooth continuous polar angle phi ∈ [0, 0.72 * PI]:
+    //   phi = 0       -> crown apex (r = 0, y = +domeH)
+    //   phi = PI/2    -> plump maximally-round equator cheek (r = 1.045, y = 0)
+    //   phi = 0.72*PI -> softly curled inward under-cheek tucked snugly into cliff wall (r = 0.91, y = -rimThickness)!
+    const phi = t * Math.PI * 0.72;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+
+    // Smooth plump rounded super-dome: wider gentle meadow crown + maximally round pillow shoulder!
+    const baseRad = Math.pow(Math.max(0, sinP), 0.78) * 1.045;
+    // Below equator (phi > PI/2), tuck gently inward so there is ZERO floating sharp paper edge!
+    const tuckFactor = phi > Math.PI * 0.5 ? Math.pow((phi - Math.PI * 0.5) / (Math.PI * 0.22), 1.35) * 0.13 : 0;
+    const radFrac = Math.max(0, baseRad - tuckFactor);
+    const yBase = cosP >= 0 ? Math.pow(cosP, 0.85) * domeH : -Math.pow(-cosP, 0.85) * rimThickness;
+
     for (let ia = 0; ia <= aSegs; ia++) {
       const u = ia / aSegs;
       const theta = u * Math.PI * 2;
       const cMod = coastMod(theta);
-      // Scalloped leafy grass overhang lobes draping playfully over the terracotta rim!
-      const scallop = Math.cos(theta * (ribs + 2) + seed * 0.9);
-
-      let radFrac: number;
-      let yOff: number;
-      if (t <= 0.72) {
-        const s = t / 0.72;
-        radFrac = s * 1.07; // overhangs past the cliff wall!
-        yOff = 0.04 + Math.cos(s * Math.PI * 0.5) * Math.min(0.24, height * 0.34);
-      } else {
-        // Thick rounded turf lip curving down into scalloped hanging overhang!
-        const s = (t - 0.72) / 0.28; // 0 -> 1 down the lip
-        radFrac = 1.07 + Math.sin(s * Math.PI * 0.72) * 0.035 - s * 0.055;
-        const skirtDrop = (0.14 + 0.045 * (scallop * 0.5 + 0.5)) * Math.min(1.15, height * 1.45);
-        yOff = 0.04 - Math.pow(s, 1.25) * skirtDrop;
-      }
+      // Ultra-gentle organic turf wave along the tucked under-hem (broad & silky, ZERO jagged scallops!)
+      const softWave = Math.cos(theta * softRibs + seed * 0.85);
+      const hemMask = Math.pow(Math.max(0, (t - 0.55) / 0.45), 1.6);
+      const yWave = softWave * rimThickness * 0.14 * hemMask;
 
       const x = Math.cos(theta) * radiusX * cMod * radFrac;
       const z = Math.sin(theta) * radiusZ * cMod * radFrac;
-      const y = height + yOff;
-      tPos.push(x, y, z);
-      tUv.push(x * 0.55 + 0.5, z * 0.55 + 0.5);
+      const y = height - rimThickness * 0.18 + yBase + yWave;
 
-      // Sunlit apple-lime crown top -> lush cooler emerald overhanging grass lip!
-      const crownT = THREE.MathUtils.clamp(1 - t * 1.08, 0, 1);
+      tPos.push(x, y, z);
+      tUv.push(x * 0.52 + 0.5, z * 0.52 + 0.5);
+
+      // Silky sunlit apple-lime meadow crown -> lush rich fresh emerald rounded cushion cheek & tucked hem!
+      const crownT = THREE.MathUtils.clamp((cosP + 0.35) / 1.35, 0, 1);
       tCol.push(
         THREE.MathUtils.lerp(0.68, 1.08, crownT),
         THREE.MathUtils.lerp(0.86, 1.08, crownT),
@@ -1774,7 +1785,7 @@ export function buildSculptedAcnhTerracePair(
   turfGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
   turfGeo.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
   turfGeo.setIndex(tIdx);
-  ensureOutwardWinding(turfGeo, 0, height - 0.15, 0);
+  ensureOutwardWinding(turfGeo, 0, height - rimThickness * 0.45, 0);
   turfGeo.computeVertexNormals();
 
   return { cliffGeo, turfGeo };
