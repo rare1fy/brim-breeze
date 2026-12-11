@@ -13,7 +13,34 @@
 
 import * as THREE from 'three';
 import { makeCanvas } from '../../platform/index';
+import { heightCanvasToNormalTexture } from '../look/materials';
 import type { BlendedWeather } from '../look/weather';
+import {
+  buildAcnhWildflower,
+  buildSculptedAcnhSailboat,
+  buildSculptedAcnhTerracePair,
+  buildSculptedAcnhTreeCrownGeo,
+  buildSculptedCrabCarapaceGeo,
+  buildSculptedCrabPincerGeo,
+  buildSculptedDriftwoodPlankGeo,
+  buildSculptedFlutedScallopGeo,
+  buildSculptedLimeWedge,
+  buildSculptedOrganicStarfishGeo,
+  buildSculptedPalmFrond,
+  buildSculptedPalmTrunkGeo,
+  buildSculptedTaperedTubeGeo,
+  getAcnhCliffTextures,
+  getAcnhFoliageTextures,
+  getAcnhTurfTextures,
+  getBeerFoamTextures,
+  getCrabCarapaceTextures,
+  getDriftwoodTextures,
+  getPalmBarkTextures,
+  getPalmLeafletTextures,
+  getScallopTextures,
+  getStarfishTextures,
+  makeAcnhMat,
+} from './acnhSculpt';
 
 export type BeachBackdropMode = 'splash' | 'lobby';
 
@@ -361,7 +388,7 @@ void main() {
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float fresnel = pow(1.0 - ndv, 1.9);
 
-  float h = clamp((vLocalPos.y - 0.06) / 1.24, 0.0, 1.0);
+  float h = clamp((vLocalPos.y - 0.06) / 1.32, 0.0, 1.0);
   // Rich backlit Pixar golden-honey lager (calibrated linear space -> vibrant honey amber after sRGB encoding!)
   vec3 deepCaramel = vec3(0.30, 0.050, 0.001);
   vec3 honeyAmber = vec3(0.74, 0.195, 0.003);
@@ -389,7 +416,7 @@ void main() {
 }
 `;
 
-// Crisp crystal-clear studio glass bottle shader (visible neck silhouette + razor-crisp vertical specular stripes!)
+// Crisp crystal-clear studio glass bottle shader (clean refractive dark-cyan rim + razor studio highlight ribbons, ZERO milky fog!)
 const BEER_GLASS_FRAG = /* glsl */ `
 precision highp float;
 varying vec3 vNormalW;
@@ -400,26 +427,33 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(vViewDir);
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndv, 2.6);
+  float fresnel = pow(1.0 - ndv, 2.8);
 
-  // Razor-crisp curved studio specular reflection strips along left & right glass edges (never milky!)
-  vec3 L1 = normalize(vec3(-0.76, 0.34, 0.55));
+  // Razor-crisp curved studio sunlight reflection ribbons along left & right glass silhouette
+  vec3 L1 = normalize(vec3(-0.78, 0.36, 0.50));
   vec3 H1 = normalize(L1 + V);
-  float spec1 = pow(max(dot(N, H1), 0.0), 92.0);
+  float spec1 = pow(max(dot(N, H1), 0.0), 120.0);
 
-  vec3 L2 = normalize(vec3(0.80, 0.22, 0.54));
+  vec3 L2 = normalize(vec3(0.82, 0.24, 0.52));
   vec3 H2 = normalize(L2 + V);
-  float spec2 = pow(max(dot(N, H2), 0.0), 110.0) * 0.65;
+  float spec2 = pow(max(dot(N, H2), 0.0), 140.0) * 0.72;
 
-  // Extra crystalline glass visibility on the empty upper neck & lip so lime wedge feels solidly seated!
-  float neckBoost = smoothstep(1.26, 1.46, vLocalPos.y);
-  float lipRim = smoothstep(1.66, 1.75, vLocalPos.y) * 0.44;
+  // Crisp refractive teal-slate glass edge contour on empty neck & rolled crown lip (reads cleanly even against white clouds!)
+  float neckZone = smoothstep(1.36, 1.54, vLocalPos.y);
+  float lipRing = smoothstep(1.86, 1.93, vLocalPos.y) * (1.0 - smoothstep(1.945, 1.96, vLocalPos.y));
+  float edgeRefract = pow(1.0 - ndv, 2.2) * (0.42 + 0.58 * neckZone);
+  float deepRim = pow(1.0 - ndv, 3.8);
 
-  vec3 glassCol = mix(vec3(0.76, 0.92, 1.0), vec3(1.0, 0.99, 0.96), clamp(spec1 + spec2 + fresnel * 0.50, 0.0, 1.0));
+  vec3 skyTint = vec3(0.62, 0.86, 0.98);
+  vec3 darkGlass = vec3(0.11, 0.30, 0.42);
+  vec3 specWhite = vec3(1.0, 0.99, 0.96);
+  vec3 baseGlass = mix(skyTint, darkGlass, clamp(edgeRefract * 0.72 + deepRim * 0.55 + lipRing * 0.45, 0.0, 0.92));
+  vec3 glassCol = mix(baseGlass, specWhite, clamp(spec1 * 1.15 + spec2 * 0.92 + lipRing * 0.38, 0.0, 1.0));
+
   float alpha = clamp(
-    0.04 + fresnel * (0.42 + neckBoost * 0.28) + spec1 * 0.85 + spec2 * 0.55 + lipRim,
+    0.04 + fresnel * (0.46 + neckZone * 0.36) + deepRim * 0.30 + spec1 * 0.92 + spec2 * 0.68 + lipRing * 0.76,
     0.0,
-    0.92
+    0.95
   );
 
   gl_FragColor = vec4(glassCol, alpha);
@@ -431,14 +465,19 @@ void main() {
 // PROCEDURAL PBR TEXTURES
 // ──────────────────────────────────────────────────────────────────────────────
 
-/** Silky sunlit pastel champagne beach sand (ZERO harsh horizontal stripes, delicate tactile quartz grain!). */
-function makeCreamySandTexture(): THREE.CanvasTexture {
+/** Silky sunlit pastel champagne beach sand + subtle tactile quartz grain NormalMap (ZERO harsh zebra stripes!). */
+function makeCreamySandTextures(): { map: THREE.CanvasTexture; normalMap: THREE.CanvasTexture } {
   const c = makeCanvas(512, 512);
   const ctx = c.getContext('2d')!;
+  const cH = makeCanvas(512, 512);
+  const hc = cH.getContext('2d')!;
+
   ctx.fillStyle = '#f3d9a8';
   ctx.fillRect(0, 0, 512, 512);
+  hc.fillStyle = '#808080';
+  hc.fillRect(0, 0, 512, 512);
 
-  // Ultra-soft organic low-contrast dune blotches (tileable subtle depth, zero zebra stripes!)
+  // Ultra-soft organic low-contrast dune blotches
   const grad = ctx.createRadialGradient(256, 256, 40, 256, 256, 280);
   grad.addColorStop(0, 'rgba(255, 245, 224, 0.14)');
   grad.addColorStop(1, 'rgba(218, 178, 124, 0.08)');
@@ -464,43 +503,21 @@ function makeCreamySandTexture(): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5.5, 5.5);
-  return tex;
-}
 
-/** Weathered coastal driftwood plank texture with warm taupe-grey grain & soft age cracks. */
-function makeDriftwoodTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(256, 128);
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#c2a686';
-  ctx.fillRect(0, 0, 256, 128);
-  for (let y = 0; y < 128; y += 2) {
-    const v = Math.sin(y * 0.22) * 14 + Math.cos(y * 0.58) * 7;
-    const r = Math.min(255, Math.max(0, Math.round(188 + v)));
-    const g = Math.min(255, Math.max(0, Math.round(160 + v * 0.85)));
-    const b = Math.min(255, Math.max(0, Math.round(130 + v * 0.72)));
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(0, y, 256, 2);
+    if (i < 9500) {
+      hc.fillStyle = pick > 0.55 ? 'rgba(176,176,176,0.34)' : 'rgba(92,92,92,0.32)';
+      hc.fillRect(x, y, 1.5, 1.5);
+    }
   }
-  ctx.strokeStyle = 'rgba(98, 74, 52, 0.28)';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 16; i++) {
-    const y0 = 5 + i * 8;
-    ctx.beginPath();
-    ctx.moveTo(0, y0);
-    ctx.bezierCurveTo(75, y0 + (i % 2 ? 3 : -3), 175, y0 + (i % 2 ? -3 : 3), 256, y0);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(5.5, 5.5);
+
+  const normalMap = heightCanvasToNormalTexture(cH, 1.35);
+  normalMap.repeat.set(5.5, 5.5);
+  return { map, normalMap };
 }
 
 /** Soft feathered radial amber light pool cast onto the driftwood coaster beneath the backlit bottle (ZERO hard circle!). */
@@ -577,124 +594,79 @@ function makePalmShadowTexture(): THREE.CanvasTexture {
 function makeBeerLabelTexture(): THREE.CanvasTexture {
   const c = makeCanvas(256, 256);
   const ctx = c.getContext('2d')!;
-  // Warm textured deckle-cream paper label (matching ref_3d_beach_lobby_v2!)
-  ctx.fillStyle = '#f8efd8';
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Artisanal deckle-edge cream cotton paper shape with gentle subtle organic border
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 240, 14);
+  ctx.clip();
+
+  const paperG = ctx.createLinearGradient(0, 0, 256, 256);
+  paperG.addColorStop(0.0, '#fbf3df');
+  paperG.addColorStop(0.55, '#f6ebd0');
+  paperG.addColorStop(1.0, '#ebdab7');
+  ctx.fillStyle = paperG;
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#e7d6b3';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(6, 6, 244, 244);
+
+  // Delicate cotton-paper fiber texture speckles
+  let ps = 8123;
+  const rnd = () => {
+    ps = (ps * 16807) % 2147483647;
+    return (ps - 1) / 2147483646;
+  };
+  for (let i = 0; i < 620; i++) {
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(255, 252, 242, 0.42)' : 'rgba(196, 174, 134, 0.22)';
+    ctx.fillRect(rnd() * 256, rnd() * 256, 1.8, 1.8);
+  }
+
+  // Soft warm embossed inner border
+  ctx.strokeStyle = 'rgba(218, 194, 150, 0.65)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 228, 228, 10);
+  ctx.stroke();
 
   const cx = 128;
-  const cy = 128;
-  ctx.fillStyle = '#f3a92a';
+  const cy = 126;
+  const sunG = ctx.createRadialGradient(cx, cy - 12, 4, cx, cy, 46);
+  sunG.addColorStop(0.0, '#ffc746');
+  sunG.addColorStop(1.0, '#ee9b24');
+  ctx.fillStyle = sunG;
   ctx.beginPath();
-  ctx.arc(cx, cy, 42, Math.PI, 0);
+  ctx.arc(cx, cy, 40, Math.PI, 0);
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = '#f3a92a';
-  ctx.lineWidth = 9;
+  ctx.strokeStyle = '#f2a428';
+  ctx.lineWidth = 8.5;
   ctx.lineCap = 'round';
   for (let i = 0; i < 7; i++) {
     const a = Math.PI + (i / 6) * Math.PI;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 53, cy + Math.sin(a) * 53);
-    ctx.lineTo(cx + Math.cos(a) * 70, cy + Math.sin(a) * 70);
+    ctx.moveTo(cx + Math.cos(a) * 51, cy + Math.sin(a) * 51);
+    ctx.lineTo(cx + Math.cos(a) * 68, cy + Math.sin(a) * 68);
     ctx.stroke();
   }
 
   const drawWave = (yBase: number, col: string) => {
     ctx.strokeStyle = col;
-    ctx.lineWidth = 17;
+    ctx.lineWidth = 16;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(28, yBase);
-    ctx.bezierCurveTo(72, yBase - 24, 108, yBase + 22, 146, yBase - 6);
-    ctx.bezierCurveTo(176, yBase - 24, 202, yBase + 16, 228, yBase);
+    ctx.moveTo(30, yBase);
+    ctx.bezierCurveTo(72, yBase - 22, 108, yBase + 20, 146, yBase - 6);
+    ctx.bezierCurveTo(176, yBase - 22, 202, yBase + 15, 226, yBase);
     ctx.stroke();
   };
-  drawWave(156, '#2bb0a0');
+  drawWave(156, '#29a99a');
   drawWave(190, '#62c8ba');
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
-}
-
-function makeLimeSliceTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(128, 128);
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#489f2c';
-  ctx.beginPath();
-  ctx.arc(64, 64, 62, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ecf9ca';
-  ctx.beginPath();
-  ctx.arc(64, 64, 54, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#9fe24e';
-  for (let i = 0; i < 8; i++) {
-    const a0 = (i / 8) * Math.PI * 2 + 0.08;
-    const a1 = ((i + 1) / 8) * Math.PI * 2 - 0.08;
-    ctx.beginPath();
-    ctx.moveTo(64, 64);
-    ctx.arc(64, 64, 48, a0, a1);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** Builds a sculpted, gracefully arched, sunlit multi-leaflet botanical palm frond! */
-function buildBotanicalPalmFrond(
-  length: number,
-  leafMat: THREE.Material,
-  leafBacklitMat: THREE.Material,
-  spineMat: THREE.Material,
-  pairs = 9,
-): THREE.Group {
-  const grp = new THREE.Group();
-  const spinePts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
-    spinePts.push(new THREE.Vector3(t * length, Math.sin(t * Math.PI * 0.78) * (length * 0.16) - t * t * (length * 0.34), 0));
-  }
-  const curve = new THREE.CatmullRomCurve3(spinePts);
-  const spineMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, length * 0.015, 6, false), spineMat);
-  grp.add(spineMesh);
-
-  // Tapered pointed banana-blade leaflet geometry (slender, graceful, pointed tip!)
-  const leafletGeo = new THREE.ConeGeometry(length * 0.056, length * 0.34, 6);
-  leafletGeo.rotateZ(-Math.PI / 2);
-  leafletGeo.scale(1.0, 0.24, 0.85);
-  leafletGeo.translate(length * 0.16, 0, 0);
-
-  for (let i = 0; i < pairs; i++) {
-    const t = 0.08 + (i / (pairs - 1)) * 0.85;
-    const p = curve.getPointAt(t);
-    const tang = curve.getTangentAt(t);
-    const pitch = Math.atan2(tang.y, tang.x);
-    const env = Math.sin(t * Math.PI * 0.92);
-    const scLen = 0.62 + env * 0.88;
-    const scWid = 0.68 + env * 0.40;
-
-    for (const side of [-1, 1] as const) {
-      const m = new THREE.Mesh(leafletGeo, (i + (side > 0 ? 1 : 0)) % 3 === 0 ? leafBacklitMat : leafMat);
-      m.position.set(p.x, p.y - 0.004, side * 0.010);
-      m.rotation.set(side * 0.24, -side * (1.06 - t * 0.28), pitch - 0.14);
-      m.scale.set(scLen, 1.0, scWid);
-      grp.add(m);
-    }
-  }
-  const tipP = curve.getPointAt(1.0);
-  const tip = new THREE.Mesh(leafletGeo, leafBacklitMat);
-  tip.position.set(tipP.x - 0.02, tipP.y, 0);
-  tip.rotation.set(0, 0, -0.72);
-  tip.scale.set(0.85, 0.9, 0.70);
-  grp.add(tip);
-  return grp;
 }
 
 interface CrabLegRig {
@@ -836,8 +808,8 @@ export class BeachLobbyScene {
     oceanMesh.renderOrder = 2;
     this.scene.add(oceanMesh);
 
-    // 4. SILKY CREAMY-CHAMPAGNE BEACH SAND SLOPE (seamlessly meets the water at shoreLineZ(x)!)
-    const sandTex = makeCreamySandTexture();
+    // 4. SILKY CREAMY-CHAMPAGNE BEACH SAND SLOPE WITH TACTILE QUARTZ NORMAL MAP!
+    const sandTex = makeCreamySandTextures();
     const sandGeo = new THREE.PlaneGeometry(18, 9.5, 48, 36);
     sandGeo.rotateX(-Math.PI / 2);
     const sp = sandGeo.attributes.position;
@@ -849,9 +821,11 @@ export class BeachLobbyScene {
     sandGeo.computeVertexNormals();
 
     const sandMat = new THREE.MeshStandardMaterial({
-      map: sandTex,
+      map: sandTex.map,
+      normalMap: sandTex.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
       color: 0xf7e1b5,
-      roughness: 0.92,
+      roughness: 0.90,
       metalness: 0.0,
     });
     const sandMesh = new THREE.Mesh(sandGeo, sandMat);
@@ -900,38 +874,38 @@ export class BeachLobbyScene {
     this.palmShadowMesh.renderOrder = 1;
     this.scene.add(this.palmShadowMesh);
 
-    // 7. HERO RUSTIC 3-PLANK WEATHERED DRIFTWOOD COASTER (matches ref_3d_beach_lobby_v2!)
+    // 7. HERO SCULPTED 3-PLANK WEATHERED DRIFTWOOD COASTER (rounded organic planks + knots + normalMap + sand nestle!)
     const bottleX = -0.34;
     const bottleZ = 0.42;
     const groundY = this.getSandY(bottleX, bottleZ);
     this.coasterGroup = this.buildDriftwoodCoaster();
-    this.coasterGroup.position.set(bottleX + 0.03, groundY + 0.005, bottleZ + 0.02);
+    this.coasterGroup.position.set(bottleX + 0.03, groundY + 0.004, bottleZ + 0.02);
     this.coasterGroup.rotation.set(0.04, 0.24, -0.02);
     this.scene.add(this.coasterGroup);
 
-    // 8. HERO STUDIO-GLASS BACKLIT GOLDEN BEER BOTTLE + 72 RISING BUBBLES + LIME WEDGE!
+    // 8. HERO SLENDER STUDIO-GLASS BACKLIT GOLDEN BEER BOTTLE + 90 FIZZY BUBBLES + SCULPTED JUICY LIME WEDGE!
     this.bottleGroup = this.buildBeerBottle();
-    this.bottleGroup.scale.setScalar(0.49);
-    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.042, bottleZ + 0.01);
+    this.bottleGroup.scale.setScalar(0.50);
+    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.044, bottleZ + 0.01);
     this.bottleGroup.rotation.set(0.02, 0.22, -0.105);
     this.scene.add(this.bottleGroup);
 
-    // 9. PLUMP PINK-IVORY FLUTED SCALLOP SHELL & CREAM STARFISH nestled beside the driftwood coaster!
+    // 9. SCULPTED PEARLESCENT FLUTED SCALLOP SHELL & PLUMP ORGANIC 5-ARM STARFISH tilted cleanly toward camera!
     this.scallop = this.buildScallopShell();
-    this.scallop.scale.setScalar(0.58);
-    this.scallop.position.set(bottleX + 0.26, this.getSandY(bottleX + 0.26, bottleZ + 0.16) + 0.018, bottleZ + 0.16);
-    this.scallop.rotation.set(0.32, 0.35, -0.16);
+    this.scallop.scale.setScalar(0.62);
+    this.scallop.position.set(bottleX + 0.27, this.getSandY(bottleX + 0.27, bottleZ + 0.18) + 0.036, bottleZ + 0.18);
+    this.scallop.rotation.set(0.74, 0.32, -0.14);
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
-    this.starfish.scale.setScalar(0.58);
-    this.starfish.position.set(bottleX + 0.44, this.getSandY(bottleX + 0.44, bottleZ + 0.08) + 0.028, bottleZ + 0.08);
-    this.starfish.rotation.set(0.18, -0.38, 0.08);
+    this.starfish.scale.setScalar(0.50);
+    this.starfish.position.set(bottleX + 0.42, this.getSandY(bottleX + 0.42, bottleZ + 0.22) + 0.022, bottleZ + 0.22);
+    this.starfish.rotation.set(0.46, -0.34, 0.14);
     this.scene.add(this.starfish);
 
-    // 10. MINIATURE ARTICULATED 3D CORAL CRAB ON GLOSSY WET TIDE STRIP (with mirror reflection & footprints!)
+    // 10. SCULPTED ACNH ARTICULATED CORAL CRAB ON GLOSSY WET TIDE STRIP (crescent pincers + curved legs + mirror reflection!)
     this.crab = this.buildCoralCrab();
-    this.crab.root.scale.setScalar(0.28);
+    this.crab.root.scale.setScalar(0.32);
     this.crab.root.position.set(0.42, this.getSandY(0.42, -0.78), -0.78);
     this.crab.root.rotation.y = -0.10;
     this.scene.add(this.crab.root);
@@ -978,25 +952,21 @@ export class BeachLobbyScene {
   private positionCornerPalms(aspect: number): void {
     // At z = 0.90 (dist 4.55 from cam z = 5.45), fov = 36 deg -> halfH = 4.55 * tan(18) = 1.478, halfW = halfH * aspect
     const halfW = 1.478 * Math.max(0.42, Math.min(0.75, aspect));
-    this.palmLeft.position.set(-halfW * 1.02, 2.48, 0.90);
-    this.palmRight.position.set(halfW * 1.08, 2.46, 0.90);
+    this.palmLeft.position.set(-halfW * 0.96, 2.44, 0.90);
+    this.palmRight.position.set(halfW * 1.04, 2.54, 0.90);
   }
 
-  /** Builds a rustic weathered 3-plank beach driftwood coaster with soft feathered golden backlit glow! */
+  /** Builds a sculpted 3-plank weathered coastal driftwood coaster (organic rounded bevels, wood knots, normalMap, sand nestle & golden backlit glow)! */
   private buildDriftwoodCoaster(): THREE.Group {
     const grp = new THREE.Group();
-    const woodTex = makeDriftwoodTexture();
-    const plankMats = [
-      new THREE.MeshStandardMaterial({ map: woodTex, color: 0xcab294, roughness: 0.85 }),
-      new THREE.MeshStandardMaterial({ map: woodTex, color: 0xbfa382, roughness: 0.88 }),
-      new THREE.MeshStandardMaterial({ map: woodTex, color: 0xd0b99c, roughness: 0.83 }),
-    ];
+    const wood = getDriftwoodTextures();
+    const plankTints = [0xd8c3a6, 0xceb596, 0xe0ccb2];
 
     // Soft grounded shadow under the coaster so it sits heavily in the creamy sand
     const baseShad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 0.58),
+      new THREE.PlaneGeometry(0.96, 0.62),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(128, 92, 54, 0.42)', 'rgba(128, 92, 54, 0.14)'),
+        map: makeSoftBlobTexture('rgba(122, 86, 48, 0.44)', 'rgba(122, 86, 48, 0.14)'),
         transparent: true,
         depthWrite: false,
       }),
@@ -1006,38 +976,83 @@ export class BeachLobbyScene {
     baseShad.renderOrder = 1;
     grp.add(baseShad);
 
-    const zOffsets = [-0.148, 0.0, 0.148];
-    const lengths = [0.66, 0.70, 0.64];
-    const yRot = [0.018, -0.014, 0.022];
+    // 3 uniquely sculpted weathered driftwood planks with rounded organic edges, wood grain & slight rustic misalignment!
+    const zOffsets = [-0.152, 0.0, 0.154];
+    const lengths = [0.68, 0.72, 0.66];
+    const widths = [0.132, 0.138, 0.130];
+    const thicks = [0.046, 0.050, 0.044];
+    const yRot = [0.022, -0.015, 0.026];
+    const xJit = [-0.014, 0.008, -0.006];
+
     for (let i = 0; i < 3; i++) {
-      const geo = new THREE.BoxGeometry(lengths[i], 0.038, 0.126);
-      const plank = new THREE.Mesh(geo, plankMats[i]);
-      plank.position.set((i - 1) * 0.012, 0.028, zOffsets[i]);
+      const mat = makeAcnhMat(
+        {
+          map: wood.map,
+          normalMap: wood.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          color: plankTints[i],
+          vertexColors: true,
+          roughness: 0.84,
+        },
+        0.05,
+        0.08,
+      );
+      const geo = buildSculptedDriftwoodPlankGeo(lengths[i], widths[i], thicks[i], 11 + i * 7);
+      const plank = new THREE.Mesh(geo, mat);
+      plank.position.set(xJit[i], 0.008, zOffsets[i]);
       plank.rotation.y = yRot[i];
       plank.castShadow = true;
       plank.receiveShadow = true;
       grp.add(plank);
     }
 
-    const battenMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x9c7e5e, roughness: 0.90 });
-    for (const bx of [-0.18, 0.18]) {
-      const batten = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.022, 0.36), battenMat);
-      batten.position.set(bx, 0.008, 0);
+    // Sculpted weathered cross-battens tucked cleanly underneath the 3 planks
+    const battenMat = makeAcnhMat(
+      {
+        map: wood.map,
+        normalMap: wood.normalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        color: 0xa68968,
+        vertexColors: true,
+        roughness: 0.88,
+      },
+      0.04,
+      0.08,
+    );
+    const battenGeo = buildSculptedDriftwoodPlankGeo(0.39, 0.062, 0.024, 41);
+    battenGeo.rotateY(Math.PI * 0.5);
+    for (const bx of [-0.19, 0.19]) {
+      const batten = new THREE.Mesh(battenGeo, battenMat);
+      batten.position.set(bx, 0.0, 0);
       batten.castShadow = true;
       grp.add(batten);
     }
 
-    // Soft feathered warm amber backlit caustic light pool right under the golden beer bottle!
+    // Soft wind-blown sand drift lip softly nestling the front-left plank edge into the beach!
+    const sandDriftMat = makeAcnhMat({ color: 0xf4d7a4, roughness: 0.92 }, 0.03, 0.05);
+    for (const [sx, sz, rx, rz] of [
+      [-0.24, 0.21, 0.14, 0.06],
+      [0.12, 0.22, 0.16, 0.05],
+      [-0.31, -0.02, 0.07, 0.14],
+    ] as Array<[number, number, number, number]>) {
+      const drift = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), sandDriftMat);
+      drift.scale.set(rx, 0.022, rz);
+      drift.position.set(sx, 0.0, sz);
+      drift.receiveShadow = true;
+      grp.add(drift);
+    }
+
+    // Soft feathered warm amber backlit caustic light pool refracted through the beer bottle onto the driftwood!
     const glowMat = new THREE.MeshBasicMaterial({
       map: makeRadialGlowTexture(),
       transparent: true,
-      opacity: 0.64,
+      opacity: 0.72,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.42), glowMat);
+    const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.44), glowMat);
     glowPlane.rotation.x = -Math.PI / 2;
-    glowPlane.position.set(-0.04, 0.049, -0.01);
+    glowPlane.position.set(-0.04, 0.060, -0.01);
     glowPlane.renderOrder = 3;
     grp.add(glowPlane);
 
@@ -1047,21 +1062,23 @@ export class BeachLobbyScene {
   private buildBeerBottle(): THREE.Group {
     const grp = new THREE.Group();
 
-    // 1. Studio-grade crystal-clear outer glass shell (visible neck + twin curved vertical specular bands!)
+    // 1. Classic Slender Long-Neck Beach Lager Glass Bottle (matching ref_3d_beach_lobby_v2 silhouette!)
     const glassPts = [
-      new THREE.Vector2(0.01, 0.0),
-      new THREE.Vector2(0.285, 0.0),
-      new THREE.Vector2(0.298, 0.07),
-      new THREE.Vector2(0.298, 0.80),
-      new THREE.Vector2(0.286, 0.95),
-      new THREE.Vector2(0.205, 1.14),
-      new THREE.Vector2(0.128, 1.34),
-      new THREE.Vector2(0.118, 1.66),
-      new THREE.Vector2(0.135, 1.72),
-      new THREE.Vector2(0.118, 1.76),
-      new THREE.Vector2(0.095, 1.73),
+      new THREE.Vector2(0.008, 0.0),
+      new THREE.Vector2(0.228, 0.0),
+      new THREE.Vector2(0.244, 0.045),
+      new THREE.Vector2(0.244, 0.78),
+      new THREE.Vector2(0.236, 0.94),
+      new THREE.Vector2(0.186, 1.12),
+      new THREE.Vector2(0.126, 1.30),
+      new THREE.Vector2(0.102, 1.48),
+      new THREE.Vector2(0.095, 1.84),
+      new THREE.Vector2(0.114, 1.90),
+      new THREE.Vector2(0.112, 1.94),
+      new THREE.Vector2(0.094, 1.95),
+      new THREE.Vector2(0.078, 1.91),
     ];
-    const glassGeo = new THREE.LatheGeometry(glassPts, 36);
+    const glassGeo = new THREE.LatheGeometry(glassPts, 40);
     const glassMat = new THREE.ShaderMaterial({
       vertexShader: BEER_VERT,
       fragmentShader: BEER_GLASS_FRAG,
@@ -1073,26 +1090,41 @@ export class BeachLobbyScene {
     glassMesh.renderOrder = 6;
     grp.add(glassMesh);
 
-    // Thick clear glass punt base rim grounding the bottle solidly onto the wood coaster
+    // Thick heavy sculpted refractive glass punt base cushion grounding the bottle onto the wood coaster
+    const puntPts = [
+      new THREE.Vector2(0.008, 0.0),
+      new THREE.Vector2(0.226, 0.0),
+      new THREE.Vector2(0.240, 0.036),
+      new THREE.Vector2(0.236, 0.088),
+      new THREE.Vector2(0.185, 0.072),
+      new THREE.Vector2(0.008, 0.082),
+    ];
     const baseRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.275, 0.285, 0.065, 24),
-      new THREE.MeshStandardMaterial({ color: 0xb9680c, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.55 }),
+      new THREE.LatheGeometry(puntPts, 32),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd07e14,
+        roughness: 0.14,
+        metalness: 0.02,
+        clearcoat: 0.9,
+        transparent: true,
+        opacity: 0.68,
+      }),
     );
-    baseRim.position.y = 0.032;
     baseRim.castShadow = true;
     grp.add(baseRim);
 
-    // 2. Luminous backlit golden-amber lager liquid core!
+    // 2. Luminous Backlit Golden-Honey Lager Liquid Core!
     const liqPts = [
-      new THREE.Vector2(0.01, 0.055),
-      new THREE.Vector2(0.272, 0.055),
-      new THREE.Vector2(0.276, 0.82),
-      new THREE.Vector2(0.258, 0.95),
-      new THREE.Vector2(0.180, 1.13),
-      new THREE.Vector2(0.110, 1.32),
-      new THREE.Vector2(0.01, 1.32),
+      new THREE.Vector2(0.008, 0.068),
+      new THREE.Vector2(0.220, 0.068),
+      new THREE.Vector2(0.224, 0.80),
+      new THREE.Vector2(0.214, 0.94),
+      new THREE.Vector2(0.166, 1.12),
+      new THREE.Vector2(0.112, 1.29),
+      new THREE.Vector2(0.094, 1.39),
+      new THREE.Vector2(0.008, 1.39),
     ];
-    const liqGeo = new THREE.LatheGeometry(liqPts, 32);
+    const liqGeo = new THREE.LatheGeometry(liqPts, 36);
     const liqMat = new THREE.ShaderMaterial({
       vertexShader: BEER_VERT,
       fragmentShader: BEER_LIQUID_FRAG,
@@ -1105,15 +1137,19 @@ export class BeachLobbyScene {
     liqMesh.renderOrder = 3;
     grp.add(liqMesh);
 
-    // 3. 72 crisp effervescent micro-bubbles streaming continuously upward through the glowing amber lager!
+    // 3. 90 Crisp Effervescent Fizzy Micro-Bubbles streaming gracefully upward inside the golden lager!
     const bubGeo = new THREE.SphereGeometry(1.0, 8, 8);
-    const bubMat = new THREE.MeshBasicMaterial({
-      color: 0xfff8dc,
+    const bubMat = new THREE.MeshPhysicalMaterial({
+      color: 0xfff5d0,
+      emissive: 0xffde88,
+      emissiveIntensity: 0.35,
+      roughness: 0.08,
+      clearcoat: 1.0,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.72,
       depthWrite: false,
     });
-    const bubCount = 72;
+    const bubCount = 90;
     this.beerBubbles = new THREE.InstancedMesh(bubGeo, bubMat, bubCount);
     this.beerBubbles.renderOrder = 4;
     this.beerBubbleSpecs.length = 0;
@@ -1125,42 +1161,65 @@ export class BeachLobbyScene {
     for (let i = 0; i < bubCount; i++) {
       this.beerBubbleSpecs.push({
         angle: rndB() * Math.PI * 2,
-        radialFrac: 0.12 + rndB() * 0.76,
-        y: 0.09 + rndB() * 1.20,
-        speed: 0.22 + rndB() * 0.34,
-        size: 0.0055 + rndB() * 0.0095,
-        wobbleAmp: 0.006 + rndB() * 0.012,
-        wobbleFreq: 2.0 + rndB() * 2.8,
+        radialFrac: 0.14 + rndB() * 0.76,
+        y: 0.09 + rndB() * 1.28,
+        speed: 0.20 + rndB() * 0.34,
+        size: 0.0032 + Math.pow(rndB(), 1.8) * 0.0072,
+        wobbleAmp: 0.005 + rndB() * 0.010,
+        wobbleFreq: 2.2 + rndB() * 2.8,
         phase: rndB() * Math.PI * 2,
       });
     }
     grp.add(this.beerBubbles);
 
-    // 4. Smooth creamy frothy beer foam collar tucked cleanly INSIDE the glass neck!
-    const foamMat = new THREE.MeshStandardMaterial({
-      color: 0xfffbf0,
-      emissive: 0xfff1d4,
-      emissiveIntensity: 0.24,
-      roughness: 0.56,
-    });
-    const foamCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.106, 0.114, 0.11, 24), foamMat);
-    foamCollar.position.y = 1.36;
-    foamCollar.renderOrder = 5;
-    grp.add(foamCollar);
-
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.026 + (i % 3) * 0.005, 8, 8), foamMat);
-      puff.position.set(Math.cos(a) * 0.068, 1.405 + (i % 2) * 0.012, Math.sin(a) * 0.068);
-      puff.renderOrder = 5;
-      grp.add(puff);
+    // 4. Sculpted Organic Micro-Bubble Beer Foam Head tucked cleanly INSIDE the slender glass neck!
+    const foamTex = getBeerFoamTextures();
+    const foamMat = makeAcnhMat(
+      {
+        map: foamTex.map,
+        normalMap: foamTex.normalMap,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        color: 0xffffff,
+        emissive: 0xfff0cc,
+        emissiveIntensity: 0.18,
+        roughness: 0.62,
+      },
+      0.06,
+      0.06,
+    );
+    const foamPts = [
+      new THREE.Vector2(0.095, 1.375),
+      new THREE.Vector2(0.096, 1.405),
+      new THREE.Vector2(0.092, 1.462),
+      new THREE.Vector2(0.088, 1.492),
+      new THREE.Vector2(0.068, 1.508),
+      new THREE.Vector2(0.036, 1.512),
+      new THREE.Vector2(0.002, 1.504),
+    ];
+    const foamGeo = new THREE.LatheGeometry(foamPts, 28);
+    // Subtle organic foamy bump modulation on the top crest so it looks naturally poured!
+    const fPos = foamGeo.attributes.position;
+    for (let i = 0; i < fPos.count; i++) {
+      const fx = fPos.getX(i);
+      const fy = fPos.getY(i);
+      const fz = fPos.getZ(i);
+      if (fy > 1.45) {
+        const ang = Math.atan2(fz, fx);
+        const crestWave = (Math.sin(ang * 5.0) * 0.006 + Math.cos(ang * 3.0 + 0.8) * 0.005) * ((fy - 1.45) / 0.062);
+        fPos.setY(i, fy + crestWave);
+      }
     }
+    foamGeo.computeVertexNormals();
+    const foamMesh = new THREE.Mesh(foamGeo, foamMat);
+    foamMesh.renderOrder = 5;
+    grp.add(foamMesh);
 
-    // 5. Matte cream paper sunrise-wave label wrapped around the lower belly
-    const labelGeo = new THREE.CylinderGeometry(0.303, 0.303, 0.40, 28, 1, true, -0.74, 1.48);
+    // 5. Artisanal Deckle-Edged Cotton Paper Sunrise-Wave Label wrapped cleanly around the belly
+    const labelGeo = new THREE.CylinderGeometry(0.249, 0.249, 0.44, 32, 1, true, -0.78, 1.56);
     const labelMat = new THREE.MeshStandardMaterial({
       map: makeBeerLabelTexture(),
-      roughness: 0.78,
+      transparent: true,
+      roughness: 0.84,
       metalness: 0.0,
     });
     const labelMesh = new THREE.Mesh(labelGeo, labelMat);
@@ -1168,19 +1227,19 @@ export class BeachLobbyScene {
     labelMesh.renderOrder = 5;
     grp.add(labelMesh);
 
-    // 6. 110 glistening chilled condensation micro-dewdrops across glass shoulder, belly & neck!
-    const dropGeo = new THREE.SphereGeometry(0.0072, 6, 6);
+    // 6. 160 Glistening Flattened Chilled Condensation Micro-Droplets & Tiny Drip Trails clinging to glass!
+    const dropGeo = new THREE.SphereGeometry(0.0068, 8, 6);
     const dropMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: 0.02,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.66,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       depthWrite: false,
     });
-    const dropCount = 110;
+    const dropCount = 160;
     const drops = new THREE.InstancedMesh(dropGeo, dropMat, dropCount);
     const dummy = new THREE.Object3D();
     let seed = 42421;
@@ -1188,22 +1247,27 @@ export class BeachLobbyScene {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
+    const bottleOuterR = (y: number) => {
+      if (y < 0.80) return 0.246;
+      if (y < 0.94) return THREE.MathUtils.lerp(0.246, 0.238, (y - 0.80) / 0.14);
+      if (y < 1.30) return THREE.MathUtils.lerp(0.238, 0.128, (y - 0.94) / 0.36);
+      if (y < 1.48) return THREE.MathUtils.lerp(0.128, 0.104, (y - 1.30) / 0.18);
+      return 0.097;
+    };
     for (let i = 0; i < dropCount; i++) {
-      let y = 0.14 + rnd() * 1.48;
+      let y = 0.12 + rnd() * 1.56;
       const ang = rnd() * Math.PI * 2;
-      if (y > 0.23 && y < 0.66 && Math.sin(ang) > 0.28) {
-        y = 0.74 + rnd() * 0.64;
+      // Keep the cotton paper label front crisp & clean
+      if (y > 0.20 && y < 0.68 && Math.sin(ang) > 0.24) {
+        y = 0.72 + rnd() * 0.76;
       }
-      const r =
-        y < 0.86
-          ? 0.300
-          : y < 1.30
-            ? THREE.MathUtils.lerp(0.294, 0.130, (y - 0.86) / 0.44)
-            : 0.121;
-      const sc = 0.45 + rnd() * 0.90;
+      const r = bottleOuterR(y);
+      const isTeardrop = i % 7 === 0;
+      const sc = isTeardrop ? 0.95 + rnd() * 0.65 : 0.38 + rnd() * 0.72;
       dummy.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
       dummy.rotation.set(0, -ang, 0);
-      dummy.scale.set(sc * 0.50, sc * 1.24, sc * 0.88);
+      // Flattened hemispherical water beads hugging the curved glass surface!
+      dummy.scale.set(sc * 0.38, sc * (isTeardrop ? 1.55 : 1.15), sc * 0.86);
       dummy.updateMatrix();
       drops.setMatrixAt(i, dummy.matrix);
     }
@@ -1211,41 +1275,71 @@ export class BeachLobbyScene {
     drops.renderOrder = 7;
     grp.add(drops);
 
-    // 7. Juicy 3D Green Lime Wedge tucked solidly HALFWAY INTO the glass bottle mouth!
-    const limeGrp = new THREE.Group();
-    limeGrp.position.set(0.03, 1.69, 0.0);
-    limeGrp.rotation.set(0.14, 0.26, -0.44);
-    const limeWedgeGeo = new THREE.CylinderGeometry(0.175, 0.175, 0.068, 20, 1, false, 0, Math.PI);
-    limeWedgeGeo.rotateZ(Math.PI / 2);
-    const limeTex = makeLimeSliceTexture();
-    const limeMat = new THREE.MeshStandardMaterial({ map: limeTex, roughness: 0.36 });
-    const rindMat = new THREE.MeshStandardMaterial({ color: 0x3b9a28, roughness: 0.48 });
-    const limeMesh = new THREE.Mesh(limeWedgeGeo, [rindMat, limeMat, limeMat]);
-    limeMesh.castShadow = true;
-    limeMesh.renderOrder = 5;
-    limeGrp.add(limeMesh);
+    // 7. TRUE SCULPTED 3D JUICY CRESCENT LIME WEDGE wedged solidly HALFWAY DOWN INTO the glass bottle neck!
+    // Lower citrus tip plunges right inside the R=0.095 mouth opening; curved green peel arches gracefully up-right!
+    const limeGrp = buildSculptedLimeWedge(0.205, 0.56);
+    limeGrp.position.set(0.012, 1.825, 0.008);
+    limeGrp.rotation.set(0.12, -0.20, 0.42);
+    limeGrp.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) obj.renderOrder = 5;
+    });
     grp.add(limeGrp);
+
+    // Subtle crisp glass rim shadow collar right around the bottle neck opening so the glass mouth reads sharply!
+    const rimRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.104, 0.012, 10, 28),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdaf4ff,
+        roughness: 0.08,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.52,
+      }),
+    );
+    rimRing.rotation.x = Math.PI * 0.5;
+    rimRing.position.y = 1.925;
+    rimRing.renderOrder = 7;
+    grp.add(rimRing);
 
     return grp;
   }
 
+  /** Sculpted Adorable ACNH Coral Crab (heart-oval carapace, true curved crescent pincer claws, curved articulated legs)! */
   private buildCoralCrab(): CrabRig {
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    const shellMat = new THREE.MeshStandardMaterial({ color: 0xf46d4e, roughness: 0.34 });
-    const shellDark = new THREE.MeshStandardMaterial({ color: 0xdf5638, roughness: 0.42 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfdd5b2, roughness: 0.48 });
-    const blushMat = new THREE.MeshStandardMaterial({ color: 0xffa49b, roughness: 0.52 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffef8, roughness: 0.18 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2f1e18, roughness: 0.16 });
+    const crabTex = getCrabCarapaceTextures();
+    const shellMat = new THREE.MeshPhysicalMaterial({
+      map: crabTex.map,
+      normalMap: crabTex.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      vertexColors: true,
+      roughness: 0.32,
+      clearcoat: 0.38,
+      clearcoatRoughness: 0.28,
+    });
+    const limbMat = makeAcnhMat({ color: 0xf26745, roughness: 0.36 }, 0.09, 0.08);
+    const jointMat = makeAcnhMat({ color: 0xd94d2e, roughness: 0.40 }, 0.06, 0.08);
+    const clawMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf86f49,
+      vertexColors: true,
+      roughness: 0.30,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.24,
+    });
+    const bellyMat = makeAcnhMat({ color: 0xfcd5b0, roughness: 0.48 }, 0.06, 0.06);
+    const blushMat = makeAcnhMat({ color: 0xffa69e, roughness: 0.52 }, 0.04, 0.04);
+    const whiteMat = new THREE.MeshPhysicalMaterial({ color: 0xfffef8, roughness: 0.14, clearcoat: 0.8 });
+    const darkMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1a14, roughness: 0.12, clearcoat: 0.9 });
 
-    // Soft feathered wet-sand contact shadow & warm coral tide mirror reflection right beneath the crab!
+    // Soft feathered wet-sand contact shadow & glossy coral tide mirror reflection right beneath the crab!
     const shadowDisc = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.56),
+      new THREE.PlaneGeometry(0.84, 0.60),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(116, 86, 58, 0.36)', 'rgba(116, 86, 58, 0.10)'),
+        map: makeSoftBlobTexture('rgba(116, 84, 54, 0.36)', 'rgba(116, 84, 54, 0.10)'),
         transparent: true,
         depthWrite: false,
       }),
@@ -1256,109 +1350,124 @@ export class BeachLobbyScene {
     root.add(shadowDisc);
 
     const wetRefl = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.64, 0.44),
+      new THREE.PlaneGeometry(0.72, 0.48),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(244, 114, 82, 0.32)', 'rgba(244, 114, 82, 0.08)'),
+        map: makeSoftBlobTexture('rgba(246, 114, 78, 0.36)', 'rgba(246, 114, 78, 0.08)'),
         transparent: true,
         depthWrite: false,
       }),
     );
     wetRefl.rotation.x = -Math.PI / 2;
-    wetRefl.position.set(0, 0.010, 0.16);
+    wetRefl.position.set(0, 0.010, 0.18);
     wetRefl.renderOrder = 2;
     root.add(wetRefl);
 
-    const carapace = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), shellMat);
-    carapace.scale.set(1.24, 0.78, 0.92);
-    carapace.position.y = 0.18;
+    // 1. Sculpted Organic Heart-Oval ACNH Carapace + Plump Apricot-Cream Belly
+    const carapace = new THREE.Mesh(buildSculptedCrabCarapaceGeo(), shellMat);
     carapace.castShadow = true;
+    carapace.receiveShadow = true;
     body.add(carapace);
 
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), bellyMat);
-    belly.scale.set(1.12, 0.50, 0.85);
-    belly.position.set(0, 0.115, 0.05);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.20, 18, 12), bellyMat);
+    belly.scale.set(1.14, 0.48, 0.86);
+    belly.position.set(0, 0.12, 0.05);
     body.add(belly);
 
+    // Soft rosy cheek dimples & crisp cute curved smile nestled snugly on the front brow
     for (const side of [-1, 1]) {
       const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), blushMat);
-      cheek.scale.set(1.2, 0.72, 0.5);
-      cheek.position.set(side * 0.125, 0.185, 0.195);
+      cheek.scale.set(1.25, 0.70, 0.45);
+      cheek.position.set(side * 0.132, 0.182, 0.214);
       body.add(cheek);
     }
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.012, 6, 14, Math.PI), darkMat);
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, 0.185, 0.222);
+    const smileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.052, 0.184, 0.236),
+      new THREE.Vector3(-0.024, 0.165, 0.246),
+      new THREE.Vector3(0.0, 0.160, 0.249),
+      new THREE.Vector3(0.024, 0.165, 0.246),
+      new THREE.Vector3(0.052, 0.184, 0.236),
+    ]);
+    const smile = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 12, 0.0105, 8, false), darkMat);
     body.add(smile);
 
+    // 2. Sculpted Tapered Eye Stalks + Glossy Expressive ACNH Eyes with Catchlights
     const eyelids: THREE.Mesh[] = [];
-    for (const side of [-1, 1]) {
-      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), shellMat);
-      socket.position.set(side * 0.080, 0.30, 0.088);
-      body.add(socket);
-
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.13, 10), shellMat);
-      stalk.position.set(side * 0.090, 0.36, 0.098);
-      stalk.rotation.z = -side * 0.12;
+    for (const side of [-1, 1] as const) {
+      const stalkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.082, 0.32, 0.095),
+        new THREE.Vector3(side * 0.094, 0.375, 0.108),
+        new THREE.Vector3(side * 0.102, 0.432, 0.118),
+      ]);
+      const stalk = new THREE.Mesh(buildSculptedTaperedTubeGeo(stalkCurve, 0.036, 0.024, 8, 10), limbMat);
+      stalk.castShadow = true;
       body.add(stalk);
 
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 12), whiteMat);
-      eye.position.set(side * 0.100, 0.435, 0.112);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 14), whiteMat);
+      eye.position.set(side * 0.104, 0.448, 0.122);
+      eye.castShadow = true;
       body.add(eye);
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.031, 10, 10), darkMat);
-      pupil.position.set(side * 0.100, 0.438, 0.165);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), darkMat);
+      pupil.position.set(side * 0.104, 0.452, 0.178);
       body.add(pupil);
 
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), whiteMat);
-      glint.position.set(side * 0.112, 0.452, 0.186);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), whiteMat);
+      glint.position.set(side * 0.118, 0.468, 0.204);
       body.add(glint);
 
+      const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6), whiteMat);
+      glint2.position.set(side * 0.092, 0.438, 0.206);
+      body.add(glint2);
+
       const lid = new THREE.Mesh(
-        new THREE.SphereGeometry(0.065, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-        shellMat,
+        new THREE.SphereGeometry(0.071, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        limbMat,
       );
-      lid.position.set(side * 0.100, 0.435, 0.112);
+      lid.position.set(side * 0.104, 0.448, 0.122);
       lid.rotation.x = -Math.PI * 0.55;
       body.add(lid);
       eyelids.push(lid);
     }
 
-    const makeClaw = (side: number): { arm: THREE.Group; thumb: THREE.Group } => {
+    // 3. Sculpted Articulated Arms + TRUE CURVED CRESCENT PINCER CLAWS (crisp unmistakable open V-notch!)
+    const makeClaw = (side: -1 | 1): { arm: THREE.Group; thumb: THREE.Group } => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.21, 0.175, 0.115);
+      shoulder.position.set(side * 0.225, 0.185, 0.115);
 
-      shoulder.add(new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), shellDark));
-      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.036, 0.12, 10), shellDark);
-      upperArm.position.set(side * 0.052, 0.022, 0.024);
-      upperArm.rotation.set(0.36, 0, -side * 1.18);
-      shoulder.add(upperArm);
+      const armCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.075, 0.018, 0.038),
+        new THREE.Vector3(side * 0.135, 0.074, 0.062),
+      ]);
+      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.038, 0.034, 10, 10), jointMat);
+      armMesh.castShadow = true;
+      shoulder.add(armMesh);
 
-      const elbow = new THREE.Group();
-      elbow.position.set(side * 0.105, 0.044, 0.050);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), limbMat);
+      elbow.position.set(side * 0.088, 0.028, 0.044);
       shoulder.add(elbow);
-      elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), shellMat));
-
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.030, 0.095, 10), shellMat);
-      forearm.position.set(side * 0.034, 0.042, 0.022);
-      forearm.rotation.set(0.24, 0, -side * 0.68);
-      elbow.add(forearm);
 
       const clawHead = new THREE.Group();
-      clawHead.position.set(side * 0.072, 0.088, 0.042);
-      elbow.add(clawHead);
+      clawHead.position.set(side * 0.130, 0.072, 0.058);
+      // Left claw waves cheerfully upward-outward like ref_3d_beach_lobby_v2; right claw angles playfully out!
+      clawHead.rotation.set(0.06, side * 0.14, side < 0 ? 0.34 : -0.46);
+      clawHead.scale.setScalar(side < 0 ? 1.18 : 1.12);
+      shoulder.add(clawHead);
 
-      const pincerTop = new THREE.Mesh(new THREE.SphereGeometry(0.102, 14, 12), shellMat);
-      pincerTop.scale.set(1.20, 0.74, 0.88);
-      pincerTop.position.set(side * 0.02, 0.018, 0.01);
-      pincerTop.castShadow = true;
-      clawHead.add(pincerTop);
+      // Sculpted plump curved crescent upper claw (palm + sweeping curved outer finger!)
+      const upperGeo = buildSculptedCrabPincerGeo(side, false);
+      const upperMesh = new THREE.Mesh(upperGeo, clawMat);
+      upperMesh.castShadow = true;
+      clawHead.add(upperMesh);
 
+      // Articulated curved lower claw thumb forming an authentic open crescent V-notch!
       const thumb = new THREE.Group();
-      thumb.position.set(side * 0.005, -0.024, 0.012);
-      const pincerBot = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), bellyMat);
-      pincerBot.scale.set(1.08, 0.54, 0.72);
-      pincerBot.position.set(side * 0.024, -0.012, 0.006);
-      thumb.add(pincerBot);
+      thumb.position.set(side * 0.018, 0.044, 0.020);
+      thumb.rotation.z = -side * 0.24;
+      const lowerGeo = buildSculptedCrabPincerGeo(side, true);
+      const lowerMesh = new THREE.Mesh(lowerGeo, clawMat);
+      lowerMesh.castShadow = true;
+      thumb.add(lowerMesh);
       clawHead.add(thumb);
 
       return { arm: shoulder, thumb };
@@ -1367,33 +1476,40 @@ export class BeachLobbyScene {
     const rightC = makeClaw(1);
     body.add(leftC.arm, rightC.arm);
 
+    // 4. Sculpted Curved Articulated Tapered Walking Legs cleanly resting on the glossy wet sand!
     const legsLeft: CrabLegRig[] = [];
     const legsRight: CrabLegRig[] = [];
-    const jointGeo = new THREE.SphereGeometry(0.024, 8, 8);
-    const femurGeo = new THREE.CylinderGeometry(0.020, 0.024, 0.11, 8);
-    const tibiaGeo = new THREE.ConeGeometry(0.021, 0.145, 8);
+    const jointGeo = new THREE.SphereGeometry(0.028, 10, 8);
 
-    const makeLeg = (side: number, zOff: number, splayY: number): CrabLegRig => {
+    const makeLeg = (side: -1 | 1, zOff: number, splayY: number): CrabLegRig => {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.215, 0.125, zOff);
+      hip.position.set(side * 0.235, 0.135, zOff);
       hip.rotation.y = splayY;
-      hip.add(new THREE.Mesh(jointGeo, shellDark));
+      hip.add(new THREE.Mesh(jointGeo, jointMat));
 
-      const femur = new THREE.Mesh(femurGeo, shellDark);
-      femur.position.set(side * 0.048, 0.016, 0);
-      femur.rotation.z = -side * 1.24;
+      const femurCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.058, 0.028, 0),
+        new THREE.Vector3(side * 0.112, 0.036, 0),
+      ]);
+      const femur = new THREE.Mesh(buildSculptedTaperedTubeGeo(femurCurve, 0.030, 0.024, 8, 8), jointMat);
+      femur.castShadow = true;
       hip.add(femur);
 
       const knee = new THREE.Group();
-      knee.position.set(side * 0.095, 0.032, 0);
+      knee.position.set(side * 0.112, 0.036, 0);
       hip.add(knee);
-      const kneeBall = new THREE.Mesh(jointGeo, shellMat);
-      kneeBall.scale.setScalar(0.92);
+      const kneeBall = new THREE.Mesh(jointGeo, limbMat);
+      kneeBall.scale.setScalar(0.95);
       knee.add(kneeBall);
 
-      const tibia = new THREE.Mesh(tibiaGeo, shellMat);
-      tibia.rotation.z = Math.PI + side * 0.34;
-      tibia.position.set(side * 0.026, -0.068, 0);
+      const tibiaCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.044, -0.068, 0.012),
+        new THREE.Vector3(side * 0.062, -0.158, 0.020),
+      ]);
+      const tibia = new THREE.Mesh(buildSculptedTaperedTubeGeo(tibiaCurve, 0.031, 0.015, 10, 8), limbMat);
+      tibia.castShadow = true;
       knee.add(tibia);
 
       body.add(hip);
@@ -1402,14 +1518,15 @@ export class BeachLobbyScene {
 
     for (let i = 0; i < 3; i++) {
       const zOff = (i - 1) * 0.088;
-      const splay = (1 - i) * 0.28;
+      const splay = (1 - i) * 0.30;
       legsLeft.push(makeLeg(-1, zOff, -splay));
       legsRight.push(makeLeg(1, zOff, splay));
     }
 
-    const fpGeo = new THREE.CircleGeometry(0.036, 8);
+    // Soft sculpted wet-sand paw prints trailing behind the crab
+    const fpGeo = new THREE.CircleGeometry(0.038, 10);
     fpGeo.rotateX(-Math.PI / 2);
-    const fpMat = new THREE.MeshBasicMaterial({ color: 0xac8354, transparent: true, opacity: 0.42, depthWrite: false });
+    const fpMat = new THREE.MeshBasicMaterial({ color: 0xa47b4e, transparent: true, opacity: 0.44, depthWrite: false });
     const footprints: THREE.Mesh[] = [];
     for (let i = 0; i < 6; i++) {
       const fp = new THREE.Mesh(fpGeo, fpMat);
@@ -1433,222 +1550,265 @@ export class BeachLobbyScene {
     };
   }
 
-  /** Plump domed fluted pastel pink-and-cream scallop shell with soft contact shadow! */
+  /** Continuous Parametric Sculpted Fluted Rosy-Ivory Bivalve Scallop Shell (11 sinusoidal ribs, pearlescent sheen)! */
   private buildScallopShell(): THREE.Group {
     const grp = new THREE.Group();
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf8b2b4, roughness: 0.42 });
-    const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff3e2, roughness: 0.46 });
+    const tex = getScallopTextures();
 
     const shad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.38),
+      new THREE.PlaneGeometry(0.46, 0.42),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(132, 92, 54, 0.36)', 'rgba(132, 92, 54, 0.08)'),
+        map: makeSoftBlobTexture('rgba(128, 88, 50, 0.36)', 'rgba(128, 88, 50, 0.08)'),
         transparent: true,
         depthWrite: false,
       }),
     );
-    shad.rotation.x = -Math.PI / 2;
-    shad.position.set(0.02, -0.012, 0.02);
+    shad.rotation.x = -Math.PI / 2 - 0.68;
+    shad.position.set(0.02, -0.042, 0.02);
     grp.add(shad);
 
-    // Plump subtle inner dome supporting crisp alternating pink/cream raised scallop flutes!
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), pinkMat);
-    dome.scale.set(1.06, 0.42, 0.96);
-    dome.position.set(0, -0.008, 0.02);
-    dome.castShadow = true;
-    grp.add(dome);
-
-    for (let i = -3; i <= 3; i++) {
-      const a = i * 0.21;
-      const rib = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.28, 8), i % 2 === 0 ? pinkMat : creamMat);
-      rib.rotation.x = Math.PI / 2 - 0.14;
-      rib.rotation.z = a;
-      rib.scale.set(0.86, 1.0, 0.62);
-      rib.position.set(Math.sin(a) * 0.052, 0.036, -Math.cos(a) * 0.02);
-      rib.castShadow = true;
-      grp.add(rib);
-    }
+    const shellMat = new THREE.MeshPhysicalMaterial({
+      map: tex.map,
+      normalMap: tex.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      vertexColors: true,
+      roughness: 0.32,
+      metalness: 0.0,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.24,
+    });
+    const shellMesh = new THREE.Mesh(buildSculptedFlutedScallopGeo(0.24), shellMat);
+    shellMesh.castShadow = true;
+    shellMesh.receiveShadow = true;
+    grp.add(shellMesh);
     return grp;
   }
 
-  /** Plump tactile 5-arm creamy-sand starfish with beaded dots & grounded contact shadow! */
+  /** Continuous Parametric Sculpted Plump 5-Arm Sandy-Cream Sea Star (organic rounded tips & dermal bead NormalMap)! */
   private buildStarfish(): THREE.Group {
     const grp = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf7d798, roughness: 0.62 });
-    const dotMat = new THREE.MeshStandardMaterial({ color: 0xfff9e6, roughness: 0.50 });
+    const tex = getStarfishTextures();
 
     const shad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.46, 0.46),
+      new THREE.PlaneGeometry(0.50, 0.50),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(132, 92, 54, 0.34)', 'rgba(132, 92, 54, 0.08)'),
+        map: makeSoftBlobTexture('rgba(128, 88, 50, 0.34)', 'rgba(128, 88, 50, 0.08)'),
         transparent: true,
         depthWrite: false,
       }),
     );
-    shad.rotation.x = -Math.PI / 2;
-    shad.position.set(0.02, -0.020, 0.02);
+    shad.rotation.x = -Math.PI / 2 - 0.58;
+    shad.position.set(0.02, -0.054, 0.02);
     grp.add(shad);
 
-    const center = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 10), mat);
-    center.scale.set(1.12, 0.58, 1.12);
-    center.castShadow = true;
-    grp.add(center);
-
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const arm = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.26, 10), mat);
-      arm.rotation.z = -Math.PI / 2;
-      arm.rotation.y = a;
-      arm.scale.set(0.72, 1.0, 1.0);
-      arm.position.set(Math.cos(a) * 0.115, 0.008, -Math.sin(a) * 0.115);
-      arm.castShadow = true;
-      grp.add(arm);
-
-      for (const frac of [0.065, 0.125]) {
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), dotMat);
-        dot.position.set(Math.cos(a) * frac, 0.046 - frac * 0.10, -Math.sin(a) * frac);
-        grp.add(dot);
-      }
-    }
+    const starMat = makeAcnhMat(
+      {
+        map: tex.map,
+        normalMap: tex.normalMap,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        vertexColors: true,
+        roughness: 0.68,
+      },
+      0.08,
+      0.08,
+    );
+    const starMesh = new THREE.Mesh(buildSculptedOrganicStarfishGeo(0.25), starMat);
+    starMesh.castShadow = true;
+    starMesh.receiveShadow = true;
+    grp.add(starMesh);
     return grp;
   }
 
-  /** Rich ACNH terraced terracotta-cliff grassy tropical islet grounded cleanly at y = 0! */
+  /** Authentic ACNH Sculpted Terraced Terracotta-Cliff Tropical Islet (fluted cliffs + overhanging scalloped turf + leaf-textured trees)! */
   private buildDistantIsland(): THREE.Group {
     const grp = new THREE.Group();
-    const sandMat = new THREE.MeshStandardMaterial({ color: 0xf4daa6, roughness: 0.86 });
-    const cliffMat = new THREE.MeshStandardMaterial({ color: 0xeba56a, roughness: 0.80 });
-    const cliffShade = new THREE.MeshStandardMaterial({ color: 0xd4874d, roughness: 0.84 });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x7acc54, roughness: 0.68 });
-    const grassBright = new THREE.MeshStandardMaterial({ color: 0x94dc5c, roughness: 0.66 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbe8654, roughness: 0.80 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4baa48, roughness: 0.60 });
-    const leafBright = new THREE.MeshStandardMaterial({ color: 0x70ca56, roughness: 0.58 });
-    const spineMat = new THREE.MeshStandardMaterial({ color: 0xa4dc6c, roughness: 0.60 });
+    const cliffTex = getAcnhCliffTextures();
+    const turfTex = getAcnhTurfTextures();
+    const foliageTex = getAcnhFoliageTextures();
+    const barkTex = getPalmBarkTextures();
+    const leafTex = getPalmLeafletTextures();
 
-    // Warm compact sandy beach apron hugging the terracotta cliffs (keeps open turquoise bay behind bottle!)
-    const apron = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 2.05, 0.20, 20), sandMat);
-    apron.scale.set(1.38, 1.0, 0.72);
-    apron.position.set(0.48, 0.07, 0);
+    const sandMat = makeAcnhMat({ color: 0xf7dfaa, roughness: 0.86 }, 0.04, 0.06);
+    const cliffMat = makeAcnhMat(
+      {
+        map: cliffTex.map,
+        normalMap: cliffTex.normalMap,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        vertexColors: true,
+        roughness: 0.80,
+      },
+      0.05,
+      0.08,
+    );
+    const turfMat = makeAcnhMat(
+      {
+        map: turfTex.map,
+        normalMap: turfTex.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        vertexColors: true,
+        roughness: 0.72,
+      },
+      0.08,
+      0.07,
+    );
+    const canopyMat = makeAcnhMat(
+      {
+        map: foliageTex.map,
+        normalMap: foliageTex.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        vertexColors: true,
+        roughness: 0.66,
+      },
+      0.10,
+      0.08,
+    );
+    const trunkMat = makeAcnhMat(
+      {
+        map: barkTex.map,
+        normalMap: barkTex.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        vertexColors: true,
+        roughness: 0.82,
+      },
+      0.06,
+      0.08,
+    );
+    const treeWoodMat = makeAcnhMat({ color: 0xb67b4b, roughness: 0.82 }, 0.06, 0.08);
+    const palmLeafMat = makeAcnhMat(
+      {
+        map: leafTex.map,
+        normalMap: leafTex.normalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        vertexColors: true,
+        emissive: new THREE.Color(0x3a6e10),
+        emissiveIntensity: 0.16,
+        roughness: 0.50,
+        side: THREE.DoubleSide,
+      },
+      0.08,
+      0.06,
+    );
+    const spineMat = makeAcnhMat({ color: 0x9cd85c, roughness: 0.56 }, 0.05, 0.05);
+
+    // Warm smooth sculpted golden-sand coastal beach apron hugging the terraced terracotta bluffs
+    const apronGeo = new THREE.SphereGeometry(2.15, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    apronGeo.scale(1.22, 0.10, 0.68);
+    const apron = new THREE.Mesh(apronGeo, sandMat);
+    apron.position.set(0.42, 0.0, 0.04);
     grp.add(apron);
 
-    const farSpit = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 1.05, 0.11, 14), sandMat);
-    farSpit.scale.set(1.35, 1.0, 0.55);
-    farSpit.position.set(2.15, 0.04, -0.32);
+    const farSpitGeo = new THREE.SphereGeometry(1.15, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    farSpitGeo.scale(1.36, 0.08, 0.52);
+    const farSpit = new THREE.Mesh(farSpitGeo, sandMat);
+    farSpit.position.set(2.22, 0.0, -0.32);
     grp.add(farSpit);
 
-    // Sculpted warm ACNH terracotta-ochre tiered coastal cliff blocks
-    const cliff1 = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.38, 0.78, 11), cliffMat);
-    cliff1.scale.set(1.25, 1.0, 0.78);
-    cliff1.position.set(-0.28, 0.44, 0);
-    grp.add(cliff1);
-
-    const cliff2 = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.06, 0.52, 10), cliffShade);
-    cliff2.scale.set(1.22, 1.0, 0.74);
-    cliff2.position.set(1.15, 0.30, -0.18);
-    grp.add(cliff2);
-
-    const cliff3 = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.74, 0.28, 9), cliffMat);
-    cliff3.scale.set(1.30, 1.0, 0.68);
-    cliff3.position.set(2.35, 0.18, -0.32);
-    grp.add(cliff3);
-
-    // Lush rounded grassy meadow caps atop each terraced cliff
-    const cap1 = new THREE.Mesh(new THREE.SphereGeometry(1.24, 16, 10), grassBright);
-    cap1.scale.set(1.24, 0.32, 0.80);
-    cap1.position.set(-0.28, 0.84, 0);
-    grp.add(cap1);
-
-    const cap2 = new THREE.Mesh(new THREE.SphereGeometry(0.92, 14, 10), grassMat);
-    cap2.scale.set(1.20, 0.30, 0.76);
-    cap2.position.set(1.15, 0.56, -0.18);
-    grp.add(cap2);
-
-    const cap3 = new THREE.Mesh(new THREE.SphereGeometry(0.60, 12, 8), grassMat);
-    cap3.scale.set(1.28, 0.26, 0.66);
-    cap3.position.set(2.35, 0.33, -0.32);
-    grp.add(cap3);
-
-    // Iconic curved ringed coconut palm standing on the left cliff crest
-    const palmX = -0.58;
-    for (let i = 0; i < 6; i++) {
-      const t = i / 5;
-      const seg = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.088 - t * 0.02, 0.108 - t * 0.02, 0.22, 8),
-        i % 2 === 0 ? trunkMat : cliffShade,
-      );
-      seg.position.set(palmX + Math.sin(t * 1.1) * 0.16, 0.96 + i * 0.19, 0.06);
-      seg.rotation.z = -0.16 - t * 0.14;
-      grp.add(seg);
+    // 3 Terraced Sculpted ACNH Coastal Bluffs (fluted terracotta cliff walls + overhanging scalloped clover turf caps!)
+    const terraces: Array<{ x: number; z: number; rx: number; rz: number; h: number; ribs: number; seed: number }> = [
+      { x: -0.30, z: 0.0, rx: 1.48, rz: 0.96, h: 0.86, ribs: 14, seed: 3 },
+      { x: 1.16, z: -0.18, rx: 1.08, rz: 0.78, h: 0.58, ribs: 12, seed: 9 },
+      { x: 2.38, z: -0.32, rx: 0.74, rz: 0.54, h: 0.34, ribs: 10, seed: 17 },
+    ];
+    for (const tc of terraces) {
+      const { cliffGeo, turfGeo } = buildSculptedAcnhTerracePair(tc.rx, tc.rz, tc.h, tc.ribs, tc.seed);
+      const cliffMesh = new THREE.Mesh(cliffGeo, cliffMat);
+      cliffMesh.position.set(tc.x, 0.02, tc.z);
+      const turfMesh = new THREE.Mesh(turfGeo, turfMat);
+      turfMesh.position.set(tc.x, 0.02, tc.z);
+      grp.add(cliffMesh, turfMesh);
     }
-    const crownPos = new THREE.Vector3(palmX + 0.18, 2.06, 0.06);
+
+    // Iconic Curved Sculpted Ringed Coconut Palm perched on the left bluff crest!
+    const palmX = -0.62;
+    const palmCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(palmX, 0.94, 0.08),
+      new THREE.Vector3(palmX + 0.06, 1.34, 0.10),
+      new THREE.Vector3(palmX + 0.16, 1.74, 0.10),
+      new THREE.Vector3(palmX + 0.22, 2.08, 0.08),
+    ]);
+    const palmTrunk = new THREE.Mesh(buildSculptedPalmTrunkGeo(palmCurve, 0.118, 0.068, 7, 12, 0.14), trunkMat);
+    grp.add(palmTrunk);
+
+    const crownPos = palmCurve.getPointAt(1.0);
     for (let i = 0; i < 6; i++) {
-      const frond = buildBotanicalPalmFrond(0.92, leafMat, leafBright, spineMat, 6);
+      const frond = buildSculptedPalmFrond(0.98, palmLeafMat, spineMat, 7, 1.08);
       frond.position.copy(crownPos);
-      frond.rotation.set(0.06, (i / 6) * Math.PI * 2, -0.10);
+      frond.rotation.set(0.08, (i / 6) * Math.PI * 2 + 0.22, -0.06);
       grp.add(frond);
     }
-    // Two cute coconuts under the crown
-    const cocoMat = new THREE.MeshStandardMaterial({ color: 0x8d5b34, roughness: 0.78 });
-    for (const cx of [-0.07, 0.07]) {
-      const coco = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), cocoMat);
-      coco.position.set(crownPos.x + cx, crownPos.y - 0.09, crownPos.z + 0.04);
+    const cocoMat = makeAcnhMat({ color: 0x996439, roughness: 0.74 }, 0.06, 0.08);
+    for (const [cx, cy, cz] of [
+      [-0.08, -0.09, 0.06],
+      [0.08, -0.08, 0.05],
+      [0.0, -0.11, -0.06],
+    ] as Array<[number, number, number]>) {
+      const coco = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), cocoMat);
+      coco.scale.set(0.94, 1.08, 0.94);
+      coco.position.set(crownPos.x + cx, crownPos.y + cy, crownPos.z + cz);
       grp.add(coco);
     }
 
-    // Adorable multi-lobe ACNH rounded green trees stepping down the terraced peninsula
-    const addAcnhTree = (tx: number, ty: number, tz: number, sc: number) => {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * sc, 0.11 * sc, 0.44 * sc, 8), trunkMat);
-      tr.position.set(tx, ty + 0.22 * sc, tz);
-      grp.add(tr);
-      const puffs: Array<[number, number, number, number]> = [
-        [0, 0.58, 0, 0.34],
-        [-0.24, 0.46, 0.06, 0.27],
-        [0.24, 0.46, 0.06, 0.27],
-        [0, 0.45, 0.18, 0.24],
+    // Adorable Sculpted ACNH Broadleaf Trees stepping down the terraced peninsula (flared trunks + bumpy leaf-textured crowns!)
+    const addAcnhTree = (tx: number, ty: number, tz: number, sc: number, seed: number) => {
+      const trPts = [
+        new THREE.Vector2(0.14 * sc, 0),
+        new THREE.Vector2(0.10 * sc, 0.12 * sc),
+        new THREE.Vector2(0.085 * sc, 0.34 * sc),
+        new THREE.Vector2(0.105 * sc, 0.48 * sc),
       ];
-      for (const [px, py, pz, r] of puffs) {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(r * sc, 10, 8), py > 0.5 ? leafBright : leafMat);
-        m.position.set(tx + px * sc, ty + py * sc, tz + pz * sc);
-        grp.add(m);
-      }
-    };
-    addAcnhTree(0.45, 0.86, -0.05, 1.06);
-    addAcnhTree(1.32, 0.60, -0.16, 0.82);
-    addAcnhTree(2.20, 0.36, -0.28, 0.56);
+      const tr = new THREE.Mesh(new THREE.LatheGeometry(trPts, 12), treeWoodMat);
+      tr.position.set(tx, ty, tz);
+      grp.add(tr);
 
-    // Sunny yellow coastal blooms dotting the green grassy bluffs
-    const flMat = new THREE.MeshBasicMaterial({ color: 0xffe458 });
-    for (const [fx, fy, fz] of [
-      [-0.22, 1.04, 0.36],
-      [0.06, 1.00, 0.44],
-      [0.88, 0.74, 0.22],
-      [1.62, 0.68, 0.16],
-    ]) {
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.062, 6, 6), flMat);
+      const crown = new THREE.Mesh(buildSculptedAcnhTreeCrownGeo(sc, seed), canopyMat);
+      crown.position.set(tx, ty + 0.08 * sc, tz);
+      grp.add(crown);
+    };
+    addAcnhTree(0.46, 0.88, -0.06, 1.12, 1);
+    addAcnhTree(1.36, 0.62, -0.18, 0.86, 5);
+    addAcnhTree(2.26, 0.38, -0.30, 0.60, 11);
+
+    // Sculpted Fluffy ACNH Shrubs & 5-Petal Sunny Yellow Coastal Wildflowers dotting the green bluffs!
+    for (const [bx, by, bz, bs] of [
+      [-0.08, 0.96, 0.42, 0.42],
+      [0.86, 0.72, 0.24, 0.34],
+      [1.76, 0.56, 0.12, 0.28],
+    ] as Array<[number, number, number, number]>) {
+      const bush = new THREE.Mesh(buildSculptedAcnhTreeCrownGeo(bs, bx * 7), canopyMat);
+      bush.scale.set(1.15, 0.72, 1.0);
+      bush.position.set(bx, by - 0.12 * bs, bz);
+      grp.add(bush);
+    }
+
+    const flowers: Array<[number, number, number, number, number]> = [
+      [-0.28, 1.05, 0.44, 0xffe456, 1.05],
+      [-0.02, 1.01, 0.54, 0xfffaf0, 0.88],
+      [0.72, 0.78, 0.30, 0xffe456, 0.92],
+      [1.58, 0.68, 0.18, 0xffd5e4, 0.82],
+    ];
+    for (const [fx, fy, fz, col, fsc] of flowers) {
+      const fl = buildAcnhWildflower(col, 0xff9a34);
       fl.position.set(fx, fy, fz);
+      fl.scale.setScalar(fsc);
       grp.add(fl);
     }
 
     return grp;
   }
 
-  /** Crisp miniature white tropical sailboat sitting right ON the 3D ocean horizon with soft water reflection! */
+  /** Sculpted Double-Ended ACNH Sailboat with Wind-Billowed 3D Cloth Sails sitting right ON the 3D ocean horizon! */
   private buildSailboat(): THREE.Group {
-    const grp = new THREE.Group();
-    const hull = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.16, 0.10, 12),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48 }),
-    );
-    hull.scale.set(1.52, 1.0, 0.62);
-    hull.position.y = 0.04;
-    grp.add(hull);
+    const grp = buildSculptedAcnhSailboat({
+      stripeColor: 0x3ec2b8,
+      jibColor: 0xf4f9ff,
+      flagColor: 0xff7b63,
+    });
 
-    // Subtle soft white water reflection right below hull
+    // Soft sunlit white water reflection right beneath the curved keel
     const refl = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.86, 0.28),
+      new THREE.PlaneGeometry(0.92, 0.30),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(255, 255, 255, 0.42)', 'rgba(255, 255, 255, 0.08)'),
+        map: makeSoftBlobTexture('rgba(255, 255, 255, 0.46)', 'rgba(255, 255, 255, 0.08)'),
         transparent: true,
         depthWrite: false,
       }),
@@ -1657,83 +1817,76 @@ export class BeachLobbyScene {
     refl.position.set(0, 0.008, 0.18);
     refl.renderOrder = 3;
     grp.add(refl);
-
-    const mast = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.014, 0.64, 6),
-      new THREE.MeshStandardMaterial({ color: 0xd8c3a5, roughness: 0.7 }),
-    );
-    mast.position.set(0.0, 0.36, 0);
-    grp.add(mast);
-
-    const sailShape = new THREE.Shape();
-    sailShape.moveTo(0, 0);
-    sailShape.lineTo(0.28, 0.02);
-    sailShape.lineTo(0, 0.56);
-    sailShape.closePath();
-    const sail = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(sailShape, { depth: 0.014, bevelEnabled: false }),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52 }),
-    );
-    sail.position.set(0.018, 0.11, -0.007);
-    grp.add(sail);
-
-    const jibShape = new THREE.Shape();
-    jibShape.moveTo(0, 0);
-    jibShape.lineTo(-0.22, 0.02);
-    jibShape.lineTo(0, 0.44);
-    jibShape.closePath();
-    const jib = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(jibShape, { depth: 0.012, bevelEnabled: false }),
-      new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.55 }),
-    );
-    jib.position.set(-0.014, 0.11, -0.006);
-    grp.add(jib);
     return grp;
   }
 
-  /** Sculpted corner palm framing: upper-left curved ringed trunk + feathered sunlit fronds on BOTH upper corners! */
+  /** Lush Sculpted Botanical Corner Palms: continuous curved ringed coconut bark trunk + broad backlit V-folded fronds! */
   private buildCornerPalm(side: number): THREE.Group {
     const grp = new THREE.Group();
-    const leafRich = new THREE.MeshStandardMaterial({ color: 0x52a634, roughness: 0.52, side: THREE.DoubleSide });
-    const leafBacklit = new THREE.MeshStandardMaterial({ color: 0x93d442, roughness: 0.46, side: THREE.DoubleSide });
-    const spineMat = new THREE.MeshStandardMaterial({ color: 0xb4e264, roughness: 0.50, side: THREE.DoubleSide });
+    const leafTex = getPalmLeafletTextures();
+    const barkTex = getPalmBarkTextures();
+
+    const leafMat = makeAcnhMat(
+      {
+        map: leafTex.map,
+        normalMap: leafTex.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        vertexColors: true,
+        emissive: new THREE.Color(0x4a7d12),
+        emissiveIntensity: 0.24, // warm backlit sunlit tropical leaf translucency!
+        roughness: 0.44,
+        side: THREE.DoubleSide,
+      },
+      0.10,
+      0.06,
+    );
+    const spineMat = makeAcnhMat({ color: 0xa4df56, roughness: 0.48 }, 0.06, 0.05);
 
     if (side < 0) {
-      // Warm sculpted tactile ringed coconut palm trunk curving cleanly up out of the upper-left corner!
-      const barkA = new THREE.MeshStandardMaterial({ color: 0xdda876, roughness: 0.76 });
-      const barkB = new THREE.MeshStandardMaterial({ color: 0xc68e5c, roughness: 0.80 });
-      const ringGeo = new THREE.CylinderGeometry(0.118, 0.132, 0.135, 14);
-      for (let i = 0; i < 8; i++) {
-        const t = i / 7;
-        const seg = new THREE.Mesh(ringGeo, i % 2 === 0 ? barkA : barkB);
-        seg.position.set(-0.18 + t * 0.24, -0.76 + t * 0.90, -0.06);
-        seg.rotation.z = -0.28 + t * 0.08;
-        grp.add(seg);
-      }
+      // Continuous sculpted ringed coconut palm trunk curving gracefully into the upper-left corner (ZERO Lego cans!)
+      const trunkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.22, -0.88, -0.06),
+        new THREE.Vector3(-0.14, -0.48, -0.05),
+        new THREE.Vector3(-0.04, -0.10, -0.03),
+        new THREE.Vector3(0.06, 0.26, -0.01),
+      ]);
+      const barkMat = makeAcnhMat(
+        {
+          map: barkTex.map,
+          normalMap: barkTex.normalMap,
+          normalScale: new THREE.Vector2(1.0, 1.0),
+          vertexColors: true,
+          roughness: 0.80,
+        },
+        0.06,
+        0.08,
+      );
+      const trunk = new THREE.Mesh(buildSculptedPalmTrunkGeo(trunkCurve, 0.142, 0.118, 9, 18, 0.14), barkMat);
+      grp.add(trunk);
 
-      // Lush short-cropped arched fronds tucked neatly along the top-left edge (keeps open cerulean sky behind Logo!)
+      // Broad silky sunlit arched botanical palm fronds framing the top-left azure sky (leaves open sky for Logo!)
       const cfgs = [
-        { pos: [0.02, 0.02, 0.02], rot: [0.12, -0.06, 0.02], len: 0.58 },
-        { pos: [0.08, 0.10, -0.04], rot: [0.06, 0.08, 0.22], len: 0.56 },
-        { pos: [-0.02, 0.08, 0.06], rot: [0.18, -0.18, -0.14], len: 0.52 },
+        { pos: [0.02, 0.06, 0.02], rot: [0.16, -0.08, -0.06], len: 0.66, pairs: 9, sc: 1.05 },
+        { pos: [0.06, 0.14, -0.04], rot: [0.08, 0.10, 0.16], len: 0.62, pairs: 8, sc: 1.0 },
+        { pos: [-0.04, 0.02, 0.08], rot: [0.22, -0.20, -0.24], len: 0.56, pairs: 8, sc: 0.96 },
       ];
       for (const c of cfgs) {
-        const f = buildBotanicalPalmFrond(c.len, leafRich, leafBacklit, spineMat, 7);
+        const f = buildSculptedPalmFrond(c.len, leafMat, spineMat, c.pairs, c.sc);
         f.position.set(c.pos[0], c.pos[1], c.pos[2]);
         f.rotation.set(c.rot[0], c.rot[1], c.rot[2]);
         grp.add(f);
       }
     } else {
-      // Feathered sunlit backlit palm fronds tucked cleanly into the upper-right sky corner (NEVER poking behind Logo!)
+      // Broad silky backlit tropical palm fronds framing the upper-right sky cleanly (ZERO overlap with Logo!)
       const mirror = new THREE.Group();
       mirror.scale.x = -1;
       const cfgs = [
-        { pos: [-0.02, 0.04, 0.02], rot: [0.14, -0.08, -0.14], len: 0.58 },
-        { pos: [0.02, -0.08, 0.06], rot: [0.18, -0.14, -0.38], len: 0.54 },
-        { pos: [0.04, 0.10, -0.04], rot: [0.06, 0.10, 0.08], len: 0.52 },
+        { pos: [-0.02, 0.08, 0.02], rot: [0.16, -0.08, -0.02], len: 0.64, pairs: 9, sc: 1.06 },
+        { pos: [0.02, -0.04, 0.06], rot: [0.22, -0.14, -0.34], len: 0.56, pairs: 8, sc: 1.00 },
+        { pos: [0.04, 0.16, -0.04], rot: [0.08, 0.10, 0.14], len: 0.56, pairs: 8, sc: 0.98 },
       ];
       for (const c of cfgs) {
-        const f = buildBotanicalPalmFrond(c.len, leafRich, leafBacklit, spineMat, 7);
+        const f = buildSculptedPalmFrond(c.len, leafMat, spineMat, c.pairs, c.sc);
         f.position.set(c.pos[0], c.pos[1], c.pos[2]);
         f.rotation.set(c.rot[0], c.rot[1], c.rot[2]);
         mirror.add(f);
@@ -1833,29 +1986,29 @@ export class BeachLobbyScene {
     this.horizonProbe.set(0, 0, -45).project(this.camera);
     this.bgUniforms.uHorizonY.value = THREE.MathUtils.clamp(this.horizonProbe.y * 0.5 + 0.5, 0.25, 0.75);
 
-    // Live effervescent carbonation micro-bubbles streaming continuously up inside the glowing golden beer!
+    // Live effervescent carbonation micro-bubbles streaming continuously up inside the slender glowing golden beer!
     if (this.bottleGroup.visible) {
       for (let i = 0; i < this.beerBubbleSpecs.length; i++) {
         const b = this.beerBubbleSpecs[i];
         b.y += b.speed * cdt;
-        if (b.y > 1.30) {
-          b.y = 0.08 + ((b.y - 1.30) % 0.14);
+        if (b.y > 1.37) {
+          b.y = 0.09 + ((b.y - 1.37) % 0.14);
           b.angle = (b.angle + 1.37) % (Math.PI * 2);
         }
         const maxR =
-          b.y < 0.84
-            ? 0.242
+          b.y < 0.80
+            ? 0.200
             : b.y < 1.12
-              ? THREE.MathUtils.lerp(0.242, 0.150, (b.y - 0.84) / 0.28)
-              : THREE.MathUtils.lerp(0.150, 0.086, (b.y - 1.12) / 0.18);
+              ? THREE.MathUtils.lerp(0.200, 0.146, (b.y - 0.80) / 0.32)
+              : THREE.MathUtils.lerp(0.146, 0.080, (b.y - 1.12) / 0.25);
         const rad = maxR * b.radialFrac;
         const wob = Math.sin(this.clock * b.wobbleFreq + b.phase) * b.wobbleAmp;
         const bx = Math.cos(b.angle) * rad + wob;
         const bz = Math.sin(b.angle) * rad + Math.cos(this.clock * b.wobbleFreq * 0.8 + b.phase) * b.wobbleAmp;
-        const grow = 0.76 + ((b.y - 0.08) / 1.22) * 0.58;
+        const grow = 0.72 + ((b.y - 0.09) / 1.28) * 0.62;
         const sc = b.size * grow;
         this.bubbleDummy.position.set(bx, b.y, bz);
-        this.bubbleDummy.scale.set(sc, sc * 1.10, sc);
+        this.bubbleDummy.scale.set(sc, sc * 1.14, sc);
         this.bubbleDummy.updateMatrix();
         this.beerBubbles.setMatrixAt(i, this.bubbleDummy.matrix);
       }

@@ -17,6 +17,7 @@ import {
   type PlainPart,
   type SalonMaterialBank,
 } from '../look/materials';
+import { buildSculptedLeafletGeo, getHempRopeTextures, mergeSculptedGeos } from './acnhSculpt';
 
 // Extra-chunky Animal Crossing 3-column cell dimensions (~35% larger visual footprint per tray on mobile portrait!)
 export const CELL_STEP_X = 1.34;
@@ -355,31 +356,41 @@ export class BoardPropFactory {
     rawLidInlay.dispose();
     rawGasket.dispose();
 
-    // Layer 0 (final hemp rope): Chunky horizontal & center natural braided hemp cord + sailor knot on top!
+    // Layer 0 (final hemp rope): Chunky horizontal & center natural braided hemp cord + sailor knot on top (preserving UVs!)
     const ropeCross = new RoundedBoxGeometry(bw + 0.090, 0.062, 0.068, 2, 0.026);
+    ropeCross.translate(0, bh + 0.044, 0);
     const ropeFront = new RoundedBoxGeometry(0.068, bh + 0.14, bd + 0.088, 2, 0.026);
-    const knotLoop = new THREE.TorusGeometry(0.066, 0.025, 8, 16);
+    ropeFront.translate(0, (bh + 0.08) / 2, 0);
     const knotCore = new THREE.SphereGeometry(0.048, 10, 10);
-    const l0Parts: PlainPart[] = [
-      { geo: ropeCross, pos: [0, bh + 0.044, 0] },
-      { geo: ropeFront, pos: [0, (bh + 0.08) / 2, 0] },
-      { geo: knotCore, pos: [0, bh + 0.098, 0], scale: [1.35, 0.72, 1.05] },
-      { geo: knotLoop, pos: [-0.066, bh + 0.096, 0], rot: [Math.PI / 2, 0.18, 0.2], scale: [1.05, 0.82, 0.85] },
-      { geo: knotLoop, pos: [0.066, bh + 0.096, 0], rot: [Math.PI / 2, -0.18, -0.2], scale: [1.05, 0.82, 0.85] },
-    ];
-    this.boxLayer0Geo = mergePlainParts(l0Parts);
+    knotCore.scale(1.35, 0.72, 1.05);
+    knotCore.translate(0, bh + 0.098, 0);
+    const knotLoopL = new THREE.TorusGeometry(0.066, 0.025, 8, 16);
+    knotLoopL.scale(1.05, 0.82, 0.85);
+    knotLoopL.rotateX(Math.PI / 2);
+    knotLoopL.rotateY(0.18);
+    knotLoopL.rotateZ(0.2);
+    knotLoopL.translate(-0.066, bh + 0.096, 0);
+    const knotLoopR = new THREE.TorusGeometry(0.066, 0.025, 8, 16);
+    knotLoopR.scale(1.05, 0.82, 0.85);
+    knotLoopR.rotateX(Math.PI / 2);
+    knotLoopR.rotateY(-0.18);
+    knotLoopR.rotateZ(-0.2);
+    knotLoopR.translate(0.066, bh + 0.096, 0);
+    this.boxLayer0Geo = mergeSculptedGeos([ropeCross, ropeFront, knotCore, knotLoopL, knotLoopR]);
     ropeCross.dispose();
     ropeFront.dispose();
-    knotLoop.dispose();
+    knotLoopL.dispose();
+    knotLoopR.dispose();
     knotCore.dispose();
 
-    // Layer 1 (2nd rope): Twin heavy vertical braided side hemp straps wrapping the cooler left & right
-    const strapGeo = new RoundedBoxGeometry(0.072, bh + 0.148, bd + 0.096, 2, 0.028);
-    this.boxLayer1Geo = mergePlainParts([
-      { geo: strapGeo, pos: [-0.26, (bh + 0.08) / 2, 0] },
-      { geo: strapGeo, pos: [0.26, (bh + 0.08) / 2, 0] },
-    ]);
-    strapGeo.dispose();
+    // Layer 1 (2nd rope): Twin heavy vertical braided side hemp straps wrapping the cooler left & right (preserving UVs!)
+    const strapL = new RoundedBoxGeometry(0.072, bh + 0.148, bd + 0.096, 2, 0.028);
+    strapL.translate(-0.26, (bh + 0.08) / 2, 0);
+    const strapR = new RoundedBoxGeometry(0.072, bh + 0.148, bd + 0.096, 2, 0.028);
+    strapR.translate(0.26, (bh + 0.08) / 2, 0);
+    this.boxLayer1Geo = mergeSculptedGeos([strapL, strapR]);
+    strapL.dispose();
+    strapR.dispose();
 
     // Layer 2 (3rd rope): Thick waist hemp lashing + terracotta marine wood buckle seal
     const bellyGeo = new RoundedBoxGeometry(bw + 0.100, 0.082, bd + 0.100, 2, 0.032);
@@ -391,18 +402,25 @@ export class BoardPropFactory {
     bellyGeo.dispose();
     sealGeo.dispose();
 
-    // Warm sun-bleached beach hemp rope materials (ZERO pink takeaway ribbons!)
+    // Warm sun-bleached braided beach hemp rope materials with woven normalMap (ZERO untextured bars!)
+    const ropeTex = getHempRopeTextures();
     this.ribbonPinkMat = new THREE.MeshStandardMaterial({
-      color: 0xdab482,
-      roughness: 0.82,
-      metalness: 0.0,
-      envMapIntensity: 0.22,
-    });
-    this.ribbonMintMat = new THREE.MeshStandardMaterial({
-      color: 0xc59a66,
+      map: ropeTex.map,
+      normalMap: ropeTex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0xf4dcba,
       roughness: 0.84,
       metalness: 0.0,
-      envMapIntensity: 0.20,
+      envMapIntensity: 0.24,
+    });
+    this.ribbonMintMat = new THREE.MeshStandardMaterial({
+      map: ropeTex.map,
+      normalMap: ropeTex.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0xe4c294,
+      roughness: 0.86,
+      metalness: 0.0,
+      envMapIntensity: 0.22,
     });
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: this.mats.shadowTex,
@@ -881,9 +899,7 @@ export class BoardPropFactory {
     const potRim = new THREE.TorusGeometry(0.165, 0.025, 8, 16);
     const soilGeo = new THREE.CircleGeometry(0.145, 14);
     soilGeo.rotateX(-Math.PI / 2);
-    const leafGeo = new THREE.SphereGeometry(0.155, 10, 8);
-    leafGeo.scale(1.38, 0.25, 0.64);
-    leafGeo.translate(0.135, 0, 0);
+    const leafGeo = buildSculptedLeafletGeo(0.27, 0.115, 0.065);
     const hibGeo = new THREE.SphereGeometry(0.036, 8, 8);
 
     propParts.push({ geo: potGeo, color: 0xec9876, ao: [-0.11, 0.11, 0.85, 1.0], pos: [potX, 0.11, potZ] });

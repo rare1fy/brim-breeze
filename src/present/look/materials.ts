@@ -178,7 +178,7 @@ export function applyVerticalAo(
 }
 
 /** Converts a grayscale height canvas into a crisp RGB tangent-space NormalMap texture for real 3D specular edge glints! */
-function heightCanvasToNormalTexture(heightCanvas: HTMLCanvasElement, strength = 4.2): THREE.CanvasTexture {
+export function heightCanvasToNormalTexture(heightCanvas: HTMLCanvasElement, strength = 4.2): THREE.CanvasTexture {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
   const srcCtx = heightCanvas.getContext('2d')!;
@@ -553,7 +553,7 @@ export function createPerforatedBrassTexture(): THREE.CanvasTexture {
 }
 
 /** Injects Animal Crossing Soft Airy Sky-Blue Shadow Lift + Matte Velvet Wrap (ZERO oily sheen or purple gloom!). */
-function enhanceSoftFoodPbr(
+export function enhanceSoftFoodPbr(
   mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   rimIntensity = 0.08,
   skyShadow = 0.10,
