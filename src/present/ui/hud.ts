@@ -646,7 +646,7 @@ export class SalonHud {
     }
   }
 
-  /** Hand-painted NB3 recessed toasted-sand clay groove + smooth spring-animated tiled striped fill + glowing surge tip! */
+  /** Hand-painted NB3 recessed toasted-sand clay groove + mathematically concentric spring-animated tiled striped fill! */
   private drawNb3ProgressTrack(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -656,13 +656,8 @@ export class SalonHud {
     frac: number,
     trailFrac?: number,
   ): void {
-    this.kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22);
-    const insetX = Math.max(2.2, h * 0.20);
-    const insetY = Math.max(1.8, h * 0.18);
-    const ix = x + insetX;
-    const iy = y + insetY;
-    const iw = Math.max(6, w - insetX * 2);
-    const ih = Math.max(4, h - insetY * 2);
+    this.kit.drawProgressTrack(ctx, x, y, w, h);
+    const { ix, iy, iw, ih } = this.kit.getProgressInnerRect(x, y, w, h);
 
     const clamped = Math.max(0, Math.min(1, frac));
     const trail = Math.max(0, Math.min(1, trailFrac ?? clamped));
@@ -678,7 +673,7 @@ export class SalonHud {
     }
 
     if (clamped > 0.012) {
-      const fillW = Math.min(iw, Math.max(ih * 0.85, iw * clamped));
+      const fillW = Math.min(iw, Math.max(ih, iw * clamped));
       this.kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, fillW, ih);
 
       // Soft glossy pearl highlight at the leading tip while moving or near full

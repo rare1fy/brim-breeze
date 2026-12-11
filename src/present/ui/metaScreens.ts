@@ -211,9 +211,13 @@ function drawStripedProgress(
 ): void {
   const clamped = Math.max(0, Math.min(1, frac));
   ctx.save();
+  let ix = x;
+  let iy = y;
+  let iw = w;
+  let ih = h;
   if (!skipTrack) {
-    // Hand-painted NB3 recessed toasted-sand groove track (with crisp fallback before decode)
-    if (!kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22)) {
+    // Hand-painted NB3 recessed toasted-sand groove track (3px chroma trimmed + concentric inner well!)
+    if (!kit.drawProgressTrack(ctx, x, y, w, h)) {
       roundRectPath(ctx, x, y, w, h, h * 0.5);
       ctx.fillStyle = '#f2e0be';
       ctx.fill();
@@ -221,16 +225,14 @@ function drawStripedProgress(
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
+    const inner = kit.getProgressInnerRect(x, y, w, h);
+    ix = inner.ix;
+    iy = inner.iy;
+    iw = inner.iw;
+    ih = inner.ih;
   }
 
-  const insetX = skipTrack ? 0 : Math.max(1.8, h * 0.14);
-  const insetY = skipTrack ? 0 : Math.max(1.6, h * 0.14);
-  const ix = x + insetX;
-  const iy = y + insetY;
-  const iw = Math.max(4, w - insetX * 2);
-  const ih = Math.max(4, h - insetY * 2);
-
-  const fillW = clamped > 0.008 ? Math.max(ih * 0.85, iw * clamped) : 0;
+  const fillW = clamped > 0.008 ? Math.max(ih, iw * clamped) : 0;
   if (fillW > 2) {
     if (!kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, Math.min(iw, fillW), ih)) {
       roundRectPath(ctx, ix, iy, Math.min(iw, fillW), ih, ih * 0.5);
@@ -430,17 +432,17 @@ function drawU01Splash(
     color: '#5c3f2b',
   });
 
-  // Striped teal fill seated DIRECTLY inside panel_loading_cloud's native baked recessed groove (ZERO duplicate track!)
-  // Native groove bounds measured from panel_loading_cloud: normX 0.0750..0.9286, normY 0.4938..0.6852
-  const barX = px + panelW * 0.081;
-  const barW = panelW * 0.842;
-  const barY = py + panelH * 0.514;
-  const barH = panelH * 0.152;
+  // Mathematically concentric inner capsule inside panel_loading_cloud's native baked recessed groove!
+  // Measured groove in 560x162 sprite: x=42..520, y=80..111 (31px tall, r=15.5px); uniform 2.5px inset -> x=44.5..517.5, y=82.5..108.5 (26px tall, r=13.0px, IDENTICAL arc center!)
+  const barX = px + panelW * (44.5 / 560);
+  const barW = panelW * (473 / 560);
+  const barY = py + panelH * (82.5 / 162);
+  const barH = panelH * (26 / 162);
   drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress, true);
 
   const crabX = barX + Math.max(barH * 0.65, barW * st.splashProgress);
-  const crabY = barY + barH * 0.44 + Math.sin(st.clock * 9.0) * 1.8;
-  const crabW = Math.max(36, barH * 2.35);
+  const crabY = barY + barH * 0.45 + Math.sin(st.clock * 9.0) * 1.8;
+  const crabW = Math.max(36, barH * 2.25);
   kit.drawContain(ctx, 'icon_crab_slider', crabX, crabY, crabW, crabW * 0.85, Math.sin(st.clock * 7.5) * 0.08);
 
   // Compliance footer

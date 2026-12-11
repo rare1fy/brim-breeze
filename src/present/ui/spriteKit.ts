@@ -330,8 +330,52 @@ export class BrimSpriteKit {
   }
 
   /**
-   * Unstretched, aspect-locked diagonal stripe fill (ZERO horizontal squash or stretch as progress/slider moves!).
-   * Tiles an exact integer period (6 × 90px = 67.5% of bar_loading_fill_stripe) at 1:1 native aspect inside a rounded clip!
+   * Draws `hud_bplus_track_empty` with its 3px outer chroma edge cleanly trimmed via 3-slice,
+   * preserving perfectly circular recessed end caps at any width/height!
+   */
+  drawProgressTrack(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): boolean {
+    const im = this.get('hud_bplus_track_empty');
+    if (!im || w <= 1 || h <= 1) return false;
+    const trim = 3;
+    const sw = im.width - trim * 2;
+    const sh = im.height - trim * 2;
+    const capSrc = Math.min(Math.floor(sw * 0.22), Math.floor(sh * 0.85));
+    const capDst = Math.min(w * 0.45, (capSrc / sh) * h);
+    const midSrc = Math.max(2, sw - capSrc * 2);
+    const midDst = Math.max(0, w - capDst * 2);
+
+    ctx.drawImage(im, trim, trim, capSrc, sh, x, y, capDst + 0.5, h);
+    if (midDst > 0.5) {
+      ctx.drawImage(im, trim + capSrc, trim, midSrc, sh, x + capDst, y, midDst + 0.5, h);
+    }
+    ctx.drawImage(im, trim + sw - capSrc, trim, capSrc, sh, x + w - capDst - 0.5, y, capDst + 0.5, h);
+    return true;
+  }
+
+  /**
+   * Returns the mathematically concentric inner capsule rect inside `drawProgressTrack(x, y, w, h)`
+   * (measured from `hud_bplus_track_empty`'s trimmed 84px height: inner well sits at y=18..66, x=19..sw-19).
+   */
+  getProgressInnerRect(x: number, y: number, w: number, h: number): { ix: number; iy: number; iw: number; ih: number } {
+    const topFrac = 18 / 84; // 0.2143
+    const botFrac = 18 / 84; // 0.2143
+    const sideFrac = 18.5 / 84; // 0.2202 -> concentric semicircle caps!
+    const iy = y + h * topFrac;
+    const ih = Math.max(3, h * (1 - topFrac - botFrac));
+    const ix = x + h * sideFrac;
+    const iw = Math.max(4, w - h * sideFrac * 2);
+    return { ix, iy, iw, ih };
+  }
+
+  /**
+   * Unstretched, aspect-locked diagonal stripe fill (ZERO horizontal squash or bottom-padding clip!).
+   * Samples strictly the 100% opaque interior band (y=8%..84%) of `bar_loading_fill_stripe` inside a concentric pill clip!
    */
   drawStripedFill(
     ctx: CanvasRenderingContext2D,
@@ -345,21 +389,25 @@ export class BrimSpriteKit {
     if (!im || fillW <= 1 || h <= 1) return false;
     const sw = im.width;
     const sh = im.height;
-    // Exact 6-cycle seamless interior diagonal stripe span (measured 90px/800px = 0.1125 per cycle -> 6 * 0.1125 = 0.675)
+    // Exact 6-cycle seamless interior diagonal stripe span + strictly opaque vertical band (y=5..57 of 68px!)
     const srcX = sw * 0.16;
     const srcW = sw * 0.675;
+    const srcY = sh * 0.08;
+    const srcH = sh * 0.76;
     // Preserve 1:1 native pixel aspect ratio so 45-deg stripes NEVER deform at any width or slider percentage!
-    const tileDstW = Math.max(h * 2, (srcW / Math.max(1, sh)) * h);
+    const tileDstW = Math.max(h * 2, (srcW / Math.max(1, srcH)) * h);
 
     ctx.save();
     roundRectPath(ctx, x, y, fillW, h, h * 0.5);
     ctx.clip();
     for (let dx = 0; dx < fillW + 1; dx += tileDstW) {
-      ctx.drawImage(im, srcX, 0, srcW, sh, x + dx, y, tileDstW + 0.75, h);
+      ctx.drawImage(im, srcX, srcY, srcW, srcH, x + dx, y, tileDstW + 0.75, h);
     }
-    // Delicate top gloss sheen so the clipped pill end feels plump & tactile
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.fillRect(x, y, fillW, Math.max(1.5, h * 0.22));
+    // Delicate top gloss sheen & soft bottom depth rim so BOTH rounded corners feel plump & concentric
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fillRect(x, y, fillW, Math.max(1.5, h * 0.24));
+    ctx.fillStyle = 'rgba(14, 114, 98, 0.14)';
+    ctx.fillRect(x, y + h - Math.max(1.2, h * 0.16), fillW, Math.max(1.2, h * 0.16));
     ctx.restore();
     return true;
   }
