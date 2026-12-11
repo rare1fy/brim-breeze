@@ -56,6 +56,26 @@ function ensureOutwardWinding(geo: THREE.BufferGeometry, cx = 0, cy = 0, cz = 0)
   }
 }
 
+/** Clones a sculpted geometry and applies pos/rot/scale so multiple props can be batched into 1 draw call! */
+export function placeSculptedGeo(
+  src: THREE.BufferGeometry,
+  pos?: [number, number, number],
+  rot?: [number, number, number],
+  scale?: [number, number, number],
+): THREE.BufferGeometry {
+  const g = src.clone();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  if (rot) q.setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
+  m.compose(
+    new THREE.Vector3(pos ? pos[0] : 0, pos ? pos[1] : 0, pos ? pos[2] : 0),
+    q,
+    new THREE.Vector3(scale ? scale[0] : 1, scale ? scale[1] : 1, scale ? scale[2] : 1),
+  );
+  g.applyMatrix4(m);
+  return g;
+}
+
 /** Concatenates geometries that all share position, normal, uv, and optional color attributes (1 draw call!). */
 export function mergeSculptedGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const normalized: THREE.BufferGeometry[] = [];
@@ -1360,9 +1380,13 @@ export function buildSculptedOrganicStarfishGeo(radius = 0.25): THREE.BufferGeom
  * Builds ONE gracefully curved, V-folded, botanical 3D tropical palm leaflet ribbon blade
  * (broad lush belly, raised central midrib fold, drooping arched tip — ZERO jagged cones or blobs!).
  */
-export function buildSculptedLeafletGeo(length = 0.34, maxWidth = 0.068, droop = 0.12): THREE.BufferGeometry {
-  const lenSegs = 9;
-  const cross = [-1.0, -0.48, 0.0, 0.48, 1.0]; // 5 vertices across blade forming real V-fold roof!
+export function buildSculptedLeafletGeo(
+  length = 0.34,
+  maxWidth = 0.068,
+  droop = 0.12,
+  lenSegs = 6,
+): THREE.BufferGeometry {
+  const cross = [-1.0, 0.0, 1.0]; // Crisp 3-point V-fold roof ridge (-67% tris with identical midrib crease!)
   const pos: number[] = [];
   const uvs: number[] = [];
   const cols: number[] = [];
@@ -1418,25 +1442,19 @@ export function buildSculptedLeafletGeo(length = 0.34, maxWidth = 0.068, droop =
   return geo;
 }
 
-/**
- * Builds a complete lush botanical 3D tropical palm frond (tapered arched rachis spine + paired broad curved
- * V-folded ribbon leaflets merged into 2 crisp draw calls with botanical leaf-vein texture & normalMap!).
- */
-export function buildSculptedPalmFrond(
+/** Builds raw merged geometries for one lush tropical palm frond so an entire palm crown can batch into 2 draw calls! */
+export function buildSculptedPalmFrondGeos(
   length: number,
-  leafMat: THREE.Material,
-  spineMat: THREE.Material,
-  pairs = 10,
+  pairs = 12,
   leafletScale = 1.0,
-): THREE.Group {
-  const grp = new THREE.Group();
+): { spineGeo: THREE.BufferGeometry; bladeGeo: THREE.BufferGeometry } {
   const spinePts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
     spinePts.push(
       new THREE.Vector3(
         t * length,
-        Math.sin(t * Math.PI * 0.72) * (length * 0.16) - t * t * (length * 0.34),
+        Math.sin(t * Math.PI * 0.74) * (length * 0.17) - t * t * (length * 0.36),
         0,
       ),
     );
@@ -1444,14 +1462,14 @@ export function buildSculptedPalmFrond(
   const curve = new THREE.CatmullRomCurve3(spinePts);
 
   // Tapered rachis spine (thick at base -> whisper-thin at arching tip)
-  const spineGeo = buildSculptedTaperedTubeGeo(curve, length * 0.022, length * 0.004, 14, 7);
-  const spineMesh = new THREE.Mesh(spineGeo, spineMat);
-  grp.add(spineMesh);
+  const spineGeo = buildSculptedTaperedTubeGeo(curve, length * 0.022, length * 0.004, 10, 6);
 
+  // Broader, lushly overlapping tropical coconut ribbon leaflets (eliminates spindly comb gaps!)
   const baseLeaf = buildSculptedLeafletGeo(
-    length * 0.42 * leafletScale,
-    length * 0.115 * leafletScale,
-    length * 0.16 * leafletScale,
+    length * 0.44 * leafletScale,
+    length * 0.146 * leafletScale,
+    length * 0.175 * leafletScale,
+    6,
   );
   const bladeGeos: THREE.BufferGeometry[] = [];
   const m4 = new THREE.Matrix4();
@@ -1459,26 +1477,26 @@ export function buildSculptedPalmFrond(
   const e = new THREE.Euler();
 
   for (let i = 0; i < pairs; i++) {
-    const t = 0.07 + (i / (pairs - 1)) * 0.86;
+    const t = 0.06 + (i / (pairs - 1)) * 0.87;
     const p = curve.getPointAt(t);
     const tang = curve.getTangentAt(t);
     const pitch = Math.atan2(tang.y, tang.x);
-    const env = Math.sin(Math.pow(t, 0.85) * Math.PI * 0.94);
-    const scLen = 0.58 + env * 0.74;
-    const scWid = 0.72 + env * 0.42;
+    const env = Math.sin(Math.pow(t, 0.82) * Math.PI * 0.94);
+    const scLen = 0.62 + env * 0.74;
+    const scWid = 0.82 + env * 0.44;
 
     for (const side of [-1, 1] as const) {
       const g = baseLeaf.clone();
       // Natural botanical fan sweep + graceful downward side roll (real coconut frond drape!)
       e.set(
-        side * (0.28 + t * 0.14),
-        -side * (1.02 - t * 0.38),
+        side * (0.26 + t * 0.14),
+        -side * (0.98 - t * 0.36),
         pitch - 0.12 - t * 0.12,
         'ZYX',
       );
       q.setFromEuler(e);
       m4.compose(
-        new THREE.Vector3(p.x, p.y - 0.002, side * length * 0.012),
+        new THREE.Vector3(p.x, p.y - 0.002, side * length * 0.011),
         q,
         new THREE.Vector3(scLen, 1.0, scWid),
       );
@@ -1492,15 +1510,31 @@ export function buildSculptedPalmFrond(
   const tipG = baseLeaf.clone();
   e.set(0, 0, Math.atan2(tipT.y, tipT.x) - 0.10, 'ZYX');
   q.setFromEuler(e);
-  m4.compose(tipP, q, new THREE.Vector3(0.62, 0.9, 0.65));
+  m4.compose(tipP, q, new THREE.Vector3(0.66, 0.92, 0.72));
   tipG.applyMatrix4(m4);
   bladeGeos.push(tipG);
   baseLeaf.dispose();
 
-  const mergedBlades = mergeSculptedGeos(bladeGeos);
+  const bladeGeo = mergeSculptedGeos(bladeGeos);
   for (const g of bladeGeos) g.dispose();
-  const bladeMesh = new THREE.Mesh(mergedBlades, leafMat);
-  grp.add(bladeMesh);
+  return { spineGeo, bladeGeo };
+}
+
+/**
+ * Builds a complete lush botanical 3D tropical palm frond (tapered arched rachis spine + paired broad curved
+ * V-folded ribbon leaflets merged into 2 crisp draw calls with botanical leaf-vein texture & normalMap!).
+ */
+export function buildSculptedPalmFrond(
+  length: number,
+  leafMat: THREE.Material,
+  spineMat: THREE.Material,
+  pairs = 12,
+  leafletScale = 1.0,
+): THREE.Group {
+  const grp = new THREE.Group();
+  const { spineGeo, bladeGeo } = buildSculptedPalmFrondGeos(length, pairs, leafletScale);
+  grp.add(new THREE.Mesh(spineGeo, spineMat));
+  grp.add(new THREE.Mesh(bladeGeo, leafMat));
   return grp;
 }
 
@@ -1652,8 +1686,8 @@ export function buildSculptedAcnhTerracePair(
   ribs = 8,
   seed = 1,
 ): { cliffGeo: THREE.BufferGeometry; turfGeo: THREE.BufferGeometry } {
-  const aSegs = 96;
-  const hSegs = 16;
+  const aSegs = 64;
+  const hSegs = 12;
   const softRibs = Math.max(6, Math.min(9, Math.round(ribs * 0.62)));
 
   // Silky smooth gentle organic coastal headland perimeter (plush rolling curves, zero sharp bumps!)
@@ -1718,7 +1752,7 @@ export function buildSculptedAcnhTerracePair(
   cliffGeo.computeVertexNormals();
 
   // ── 2. C2-Continuous Plush Rolled ACNH Grass Cushion Cap (smooth muffin-dome curving softly back INTO cliff!) ──
-  const rSegs = 20;
+  const rSegs = 14;
   const tPos: number[] = [];
   const tUv: number[] = [];
   const tCol: number[] = [];
@@ -1797,20 +1831,24 @@ export function buildSculptedAcnhTerracePair(
  */
 export function buildSculptedAcnhTreeCrownGeo(scale = 1.0, seed = 1): THREE.BufferGeometry {
   const lobeSpecs: Array<[number, number, number, number, number, number]> = [
-    // Classic ACNH triple-cloud lush foliage cluster (richer organic silhouette than 4 bare balls!)
-    [0.0, 0.62, 0.02, 0.36, 0.33, 0.35],
-    [-0.27, 0.44, 0.06, 0.31, 0.27, 0.30],
-    [0.27, 0.45, 0.05, 0.31, 0.27, 0.30],
-    [0.0, 0.42, 0.20, 0.28, 0.25, 0.27],
-    [0.0, 0.44, -0.18, 0.30, 0.26, 0.28],
-    [-0.18, 0.57, 0.14, 0.25, 0.24, 0.25],
-    [0.18, 0.58, 0.12, 0.25, 0.24, 0.25],
-    [-0.32, 0.35, -0.08, 0.24, 0.21, 0.24],
-    [0.32, 0.36, -0.08, 0.24, 0.21, 0.24],
+    // Classic plush 13-lobe ACNH storybook triple-cloud botanical foliage silhouette!
+    [0.0, 0.66, 0.02, 0.39, 0.34, 0.37],
+    [-0.30, 0.44, 0.06, 0.33, 0.28, 0.32],
+    [0.30, 0.45, 0.05, 0.33, 0.28, 0.32],
+    [0.0, 0.42, 0.23, 0.30, 0.26, 0.29],
+    [0.0, 0.44, -0.21, 0.32, 0.27, 0.30],
+    [-0.20, 0.59, 0.15, 0.27, 0.25, 0.27],
+    [0.20, 0.60, 0.13, 0.27, 0.25, 0.27],
+    [-0.36, 0.34, -0.07, 0.26, 0.22, 0.25],
+    [0.36, 0.35, -0.07, 0.26, 0.22, 0.25],
+    [-0.18, 0.32, 0.19, 0.24, 0.20, 0.24],
+    [0.18, 0.33, 0.18, 0.24, 0.20, 0.24],
+    [-0.22, 0.54, -0.14, 0.25, 0.24, 0.25],
+    [0.22, 0.55, -0.14, 0.25, 0.24, 0.25],
   ];
 
   const geos: THREE.BufferGeometry[] = [];
-  const baseSphere = new THREE.SphereGeometry(1.0, 14, 11);
+  const baseSphere = new THREE.SphereGeometry(1.0, 11, 8);
   const tmpCol = new THREE.Color();
 
   for (let li = 0; li < lobeSpecs.length; li++) {
@@ -1823,19 +1861,23 @@ export function buildSculptedAcnhTreeCrownGeo(scale = 1.0, seed = 1): THREE.Buff
       const vx = pos.getX(i);
       const vy = pos.getY(i);
       const vz = pos.getZ(i);
-      // Gentle bumpy sculpted botanical leaf puffiness directly on vertices!
-      const bump = 1.0 + 0.075 * Math.sin(vx * 5.0 + seed + li) * Math.cos(vy * 5.0 - vz * 4.0);
+      // Sculpted organic scalloped leaf tuft billows directly on crown vertices!
+      const bump =
+        1.0 +
+        0.105 * Math.sin(vx * 5.2 + seed + li * 1.1) * Math.cos(vy * 5.0 - vz * 4.4) +
+        0.045 * Math.cos(vz * 6.5 + vx * 4.2 + li);
       const wx = (cx + vx * sx * bump) * scale;
       const wy = (cy + vy * sy * bump) * scale;
       const wz = (cz + vz * sz * bump) * scale;
       pos.setXYZ(i, wx, wy, wz);
 
-      // Bottom-to-top ACNH spring apple-lime crown top -> cool rich tropical emerald underside!
-      const yNorm = THREE.MathUtils.clamp((wy / scale - 0.16) / 0.78, 0, 1);
+      // Sunlit apple-lime top crown -> lush tropical emerald mid -> cozy shaded underside!
+      const yNorm = THREE.MathUtils.clamp((wy / scale - 0.14) / 0.84, 0, 1);
+      const tuftHi = THREE.MathUtils.clamp((bump - 0.90) / 0.24, 0, 1);
       tmpCol.setRGB(
-        THREE.MathUtils.lerp(0.11, 0.42, yNorm),
-        THREE.MathUtils.lerp(0.34, 0.76, yNorm),
-        THREE.MathUtils.lerp(0.10, 0.19, yNorm),
+        THREE.MathUtils.lerp(0.10, 0.45, yNorm) * (0.90 + 0.16 * tuftHi),
+        THREE.MathUtils.lerp(0.32, 0.78, yNorm) * (0.92 + 0.12 * tuftHi),
+        THREE.MathUtils.lerp(0.09, 0.18, yNorm),
       );
       cols[i * 3] = tmpCol.r;
       cols[i * 3 + 1] = tmpCol.g;
@@ -1850,6 +1892,197 @@ export function buildSculptedAcnhTreeCrownGeo(scale = 1.0, seed = 1): THREE.Buff
   const merged = mergeSculptedGeos(geos);
   for (const g of geos) g.dispose();
   return merged;
+}
+
+/**
+ * Builds a SINGLE continuous closed sculpted ACNH Heart-Cleft Blush Peach fruit (smooth cleft crease,
+ * plump cheeks, soft pointed tip, cream-to-coral blush vertex colors — ZERO overlapping sphere seams!).
+ */
+export function buildSculptedHeartPeachGeo(radius = 0.135): THREE.BufferGeometry {
+  const uSegs = 16;
+  const vSegs = 11;
+  const stride = uSegs + 1;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const cTop = new THREE.Color(0xff7e7a);
+  const cMid = new THREE.Color(0xffa68c);
+  const cTip = new THREE.Color(0xffd2a4);
+  const tmp = new THREE.Color();
+
+  for (let iv = 0; iv <= vSegs; iv++) {
+    const v = iv / vSegs; // 0 = top stem dimple -> 1 = cute soft pointed peach bottom tip!
+    const phi = v * Math.PI;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    // Heart-peach vertical profile: plump top cheeks tapering smoothly to a gentle pointed tip
+    const rEnv = Math.pow(Math.max(0, sinP), 0.82) * (1.08 - 0.24 * Math.pow(v, 1.8));
+    // Soft dimple at top stem (v near 0) & slight cute downward point at bottom (v near 1)
+    const y = radius * (cosP * 1.06 - 0.14 * Math.exp(-v * 14.0) - 0.12 * Math.pow(v, 4.0));
+
+    for (let iu = 0; iu <= uSegs; iu++) {
+      const u = iu / uSegs;
+      const theta = u * Math.PI * 2;
+      // Authentic vertical peach cleft crease running down the front (+Z -> theta = pi/2)
+      const dCleft = Math.atan2(Math.sin(theta - Math.PI * 0.5), Math.cos(theta - Math.PI * 0.5));
+      const cleft = 1.0 - 0.17 * Math.exp(-Math.pow(dCleft / 0.42, 2)) * Math.sin(phi);
+      const r = radius * rEnv * cleft;
+      pos.push(Math.cos(theta) * r * 1.04, y, Math.sin(theta) * r * 0.96);
+      uv.push(u, v);
+
+      // Rich creamy-apricot tip blending up into warm rosy-coral peach cheeks!
+      if (v < 0.55) tmp.copy(cTop).lerp(cMid, v / 0.55);
+      else tmp.copy(cMid).lerp(cTip, (v - 0.55) / 0.45);
+      const cleftShade = 0.86 + 0.14 * cleft;
+      col.push(tmp.r * cleftShade, tmp.g * cleftShade, tmp.b * cleftShade);
+    }
+  }
+
+  for (let iv = 0; iv < vSegs; iv++) {
+    for (let iu = 0; iu < uSegs; iu++) {
+      const a = iv * stride + iu;
+      const b = (iv + 1) * stride + iu;
+      const c = iv * stride + iu + 1;
+      const d = (iv + 1) * stride + iu + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  ensureOutwardWinding(geo, 0, 0, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds an organic root-flared, gently S-curved, Y-forked ACNH hardwood tree trunk with bark UVs & root AO!
+ */
+export function buildSculptedHardwoodTrunkGeo(
+  height = 1.28,
+  rBase = 0.24,
+  rTop = 0.13,
+  seed = 1,
+): THREE.BufferGeometry {
+  const s = seed % 2 === 0 ? 1 : -1;
+  const mainCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(s * 0.04, height * 0.34, 0.02),
+    new THREE.Vector3(-s * 0.02, height * 0.68, -0.01),
+    new THREE.Vector3(0, height * 0.96, 0),
+  ]);
+  const mainGeo = buildSculptedTaperedTubeGeo(mainCurve, rBase, rTop, 16, 12, true);
+  // Sculpt gentle organic root buttress flare at base (y < 0.25 * height)
+  const mPos = mainGeo.attributes.position;
+  for (let i = 0; i < mPos.count; i++) {
+    const x = mPos.getX(i);
+    const y = mPos.getY(i);
+    const z = mPos.getZ(i);
+    const t = THREE.MathUtils.clamp(y / Math.max(0.01, height), 0, 1);
+    const rootMask = Math.exp(-t * 9.5);
+    const ang = Math.atan2(z, x);
+    const buttress = 1.0 + rootMask * (0.28 + 0.16 * Math.cos(ang * 4.0 + seed));
+    mPos.setX(i, x * buttress);
+    mPos.setZ(i, z * buttress);
+  }
+  mainGeo.computeVertexNormals();
+
+  const bL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.02, height * 0.66, 0),
+    new THREE.Vector3(-0.14, height * 0.84, 0.04),
+    new THREE.Vector3(-0.28, height * 1.04, 0.06),
+  ]);
+  const bR = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.02, height * 0.68, 0),
+    new THREE.Vector3(0.15, height * 0.86, -0.03),
+    new THREE.Vector3(0.28, height * 1.05, -0.04),
+  ]);
+  const gL = buildSculptedTaperedTubeGeo(bL, rTop * 0.85, rTop * 0.45, 10, 8, true);
+  const gR = buildSculptedTaperedTubeGeo(bR, rTop * 0.85, rTop * 0.45, 10, 8, true);
+  const merged = mergeSculptedGeos([mainGeo, gL, gR]);
+  mainGeo.dispose();
+  gL.dispose();
+  gR.dispose();
+
+  // Add warm vertical cavity AO vertex colors
+  const pos = merged.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = THREE.MathUtils.clamp(pos.getY(i) / Math.max(0.01, height), 0, 1);
+    const ao = 0.78 + 0.22 * Math.sin(t * Math.PI * 0.75);
+    cols[i * 3] = ao * 0.96;
+    cols[i * 3 + 1] = ao * 0.86;
+    cols[i * 3 + 2] = ao * 0.76;
+  }
+  merged.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return merged;
+}
+
+/**
+ * Builds a ruffled multi-lobe sculpted tropical foliage shrub cushion (replaces bare green spheres!).
+ */
+export function buildSculptedTropicalBushGeo(radius = 0.34, seed = 1): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(radius, 14, 10);
+  const pos = g.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const ang = Math.atan2(z, x);
+    const elev = y / Math.max(0.001, radius);
+    // Ruffled botanical bush silhouette + flat grounded base!
+    const ruffle = 1.0 + 0.14 * Math.cos(ang * 5.0 + seed * 1.7) * Math.cos(elev * 1.6) + 0.08 * Math.sin(ang * 8.0 - seed);
+    x *= ruffle * 1.18;
+    z *= ruffle * 1.02;
+    y = y < 0 ? y * 0.46 : y * 0.84 * (0.94 + 0.08 * Math.cos(ang * 4.0 + seed));
+    pos.setXYZ(i, x, y, z);
+
+    const yN = THREE.MathUtils.clamp((y / radius + 0.35) / 1.15, 0, 1);
+    tmp.setRGB(
+      THREE.MathUtils.lerp(0.11, 0.38, yN),
+      THREE.MathUtils.lerp(0.35, 0.72, yN),
+      THREE.MathUtils.lerp(0.11, 0.18, yN),
+    );
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Builds a smooth water-worn warm sandstone/coral coastal beach boulder (flat grounded sand base!).
+ */
+export function buildSculptedCoastalBoulderGeo(rx = 0.28, ry = 0.18, rz = 0.22, seed = 1): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1.0, 12, 9);
+  const pos = g.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const n = 1.0 + 0.12 * Math.sin(x * 3.2 + seed) * Math.cos(z * 2.8 - seed) + 0.06 * Math.sin(y * 4.0 + x * 2.5);
+    x *= rx * n;
+    z *= rz * n;
+    y = y < -0.15 ? -0.15 * ry : y * ry * n;
+    pos.setXYZ(i, x, y, z);
+
+    const topN = THREE.MathUtils.clamp((y / ry + 0.2) / 1.15, 0, 1);
+    const ao = 0.78 + 0.22 * topN;
+    cols[i * 3] = ao * 0.94;
+    cols[i * 3 + 1] = ao * 0.88;
+    cols[i * 3 + 2] = ao * 0.80;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 /**
@@ -2326,24 +2559,50 @@ export function buildSculptedCrabPincerGeo(side: -1 | 1, _unused = false): THREE
   return geo;
 }
 
-/** Builds a cute sculpted 5-petal ACNH coastal wildflower cluster (blossom petals + warm center + tiny stem)! */
-export function buildAcnhWildflower(petalColor = 0xffe458, centerColor = 0xff9f34): THREE.Group {
-  const grp = new THREE.Group();
-  const petalMat = makeAcnhMat({ color: petalColor, roughness: 0.48 }, 0.08, 0.06);
-  const centerMat = makeAcnhMat({ color: centerColor, roughness: 0.44 }, 0.06, 0.05);
+/** Builds ONE vertex-colored merged 5-petal ACNH coastal wildflower BufferGeometry (1 draw call, batchable!). */
+export function buildAcnhWildflowerGeo(petalColor = 0xffe458, centerColor = 0xff9f34): THREE.BufferGeometry {
+  const geos: THREE.BufferGeometry[] = [];
+  const pCol = new THREE.Color(petalColor);
+  const cCol = new THREE.Color(centerColor);
+  const paintGeo = (src: THREE.BufferGeometry, col: THREE.Color) => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    const n = g.attributes.position.count;
+    const cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      cols[i * 3] = col.r;
+      cols[i * 3 + 1] = col.g;
+      cols[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return g;
+  };
 
-  const pGeo = new THREE.SphereGeometry(0.055, 8, 6);
-  pGeo.scale(1.28, 0.44, 0.88);
+  const pBase = new THREE.SphereGeometry(0.055, 7, 5);
+  pBase.scale(1.28, 0.44, 0.88);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const m = new THREE.Mesh(pGeo, petalMat);
-    m.position.set(Math.cos(a) * 0.058, 0.012, Math.sin(a) * 0.058);
-    m.rotation.set(0.18 * Math.sin(a), -a, -0.18 * Math.cos(a));
-    grp.add(m);
+    const g = placeSculptedGeo(pBase, [Math.cos(a) * 0.058, 0.012, Math.sin(a) * 0.058], [0.18 * Math.sin(a), -a, -0.18 * Math.cos(a)]);
+    geos.push(paintGeo(g, pCol));
+    g.dispose();
   }
-  const cMesh = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), centerMat);
-  cMesh.scale.set(1, 0.68, 1);
-  cMesh.position.y = 0.025;
-  grp.add(cMesh);
+  pBase.dispose();
+
+  const cBase = new THREE.SphereGeometry(0.042, 7, 5);
+  cBase.scale(1, 0.68, 1);
+  const cg = placeSculptedGeo(cBase, [0, 0.025, 0]);
+  geos.push(paintGeo(cg, cCol));
+  cg.dispose();
+  cBase.dispose();
+
+  const merged = mergeSculptedGeos(geos);
+  for (const g of geos) g.dispose();
+  return merged;
+}
+
+/** Builds a cute sculpted 5-petal ACNH coastal wildflower cluster in ONE single merged draw call! */
+export function buildAcnhWildflower(petalColor = 0xffe458, centerColor = 0xff9f34): THREE.Group {
+  const grp = new THREE.Group();
+  const mat = makeAcnhMat({ vertexColors: true, roughness: 0.48 }, 0.08, 0.06);
+  grp.add(new THREE.Mesh(buildAcnhWildflowerGeo(petalColor, centerColor), mat));
   return grp;
 }

@@ -24,6 +24,7 @@ import {
   type UiScreenId,
 } from './present/ui/hud';
 import type { NarratorMood, NarratorTheme } from './present/ui/narratorOverlay';
+import type { CafeGuestState, GuestAnimalId } from './present/models/animalActors3d';
 import { clearOpticalMiddleCache } from './present/ui/spriteKit';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
@@ -511,6 +512,7 @@ function bootstrap(): void {
     hud.motion.resetForLevel(effective.id, 0, 0);
 
     boardView.setToolMode('none');
+    boardView.setLevelGuest(effective.id, !skipIntro);
     boardView.syncSnapshot(engine.getState(), true);
 
     if (save.autoWeather) {
@@ -539,6 +541,7 @@ function bootstrap(): void {
   };
 
   // Initialize board snapshot & weather cleanly behind splash/lobby
+  boardView.setLevelGuest(engine.getLevel().id, false);
   boardView.syncSnapshot(engine.getState(), false);
   applyWeatherMood(save.autoWeather ? defaultWeatherForLevel(engine.getLevel().id) : save.weather, true);
   syncBackdropStage();
@@ -1231,6 +1234,14 @@ function bootstrap(): void {
         if (handleHudTap(hit, x)) return;
       }
 
+      // Easter egg: tapping the patrolling 3D coral crab on the beach makes it jump & wave!
+      if ((screen === 'lobby' || screen === 'splash') && boardView.hitTestBeachCrab(x, y)) {
+        boardView.pokeBeachCrab();
+        audio.playCakePop(2);
+        plat.vibrate('light');
+        return;
+      }
+
       // Ignore board interaction on non-gameplay screens or while end-of-level celebration plays out!
       if (screen !== 'gameplay') return;
       if (pendingOutcome) return;
@@ -1248,6 +1259,14 @@ function bootstrap(): void {
         returnScreen = 'gameplay';
         audio.playPick();
         hud.markDirty();
+        return;
+      }
+
+      // 2B. Tap the café guest peeking behind the bar counter -> cheerful paw wave!
+      if (activeTool === null && boardView.hitTestGuest(x, y)) {
+        boardView.pokeGuest();
+        audio.playCakePop(1);
+        plat.vibrate('light');
         return;
       }
 
@@ -1464,13 +1483,13 @@ function bootstrap(): void {
         if (pendingOutcome.kind === 'won') {
           const arcsDone = !hud.vfx.hasActiveArcs();
           const barVisuallyFull = Math.abs(hud.motion.goalFrac.target - hud.motion.goalFrac.value) < 0.015;
-          if ((arcsDone && barVisuallyFull && pendingOutcome.stageElapsed >= 0.18) || pendingOutcome.stageElapsed >= 0.72) {
+          if ((arcsDone && barVisuallyFull && pendingOutcome.stageElapsed >= 0.24) || pendingOutcome.stageElapsed >= 1.75) {
             hud.motion.flushPendingHolds();
             pendingOutcome.stage = 'finale';
             pendingOutcome.stageElapsed = 0;
           }
         } else {
-          if (pendingOutcome.stageElapsed >= 0.16) {
+          if (pendingOutcome.stageElapsed >= 0.20) {
             pendingOutcome.stage = 'finale';
             pendingOutcome.stageElapsed = 0;
           }
@@ -1499,7 +1518,7 @@ function bootstrap(): void {
             );
           }
         }
-        const holdDur = pendingOutcome.kind === 'won' ? 0.86 : 0.65;
+        const holdDur = pendingOutcome.kind === 'won' ? 1.42 : 0.82;
         if (pendingOutcome.stageElapsed >= holdDur) {
           const outcome = pendingOutcome;
           pendingOutcome = null;
@@ -1518,14 +1537,14 @@ function bootstrap(): void {
 
     if (bannerToast) {
       bannerToast.t += dt;
-      if (bannerToast.t < 0.22) {
-        bannerToast.alpha = Math.min(1, bannerToast.t / 0.22);
-      } else if (bannerToast.t < 2.2) {
+      if (bannerToast.t < 0.26) {
+        bannerToast.alpha = Math.min(1, bannerToast.t / 0.26);
+      } else if (bannerToast.t < 2.65) {
         bannerToast.alpha = 1;
       } else {
-        bannerToast.alpha = Math.max(0, 1 - (bannerToast.t - 2.2) / 0.45);
+        bannerToast.alpha = Math.max(0, 1 - (bannerToast.t - 2.65) / 0.55);
       }
-      if (bannerToast.t >= 2.65) bannerToast = null;
+      if (bannerToast.t >= 3.20) bannerToast = null;
       hud.markDirty();
     }
 
@@ -1575,7 +1594,13 @@ function bootstrap(): void {
       cachedIdleMove = null;
     }
 
-    // Low-space 1-slot warning pulse
+    // Low-space 1-slot warning pulse & nervous café guest cue
+    const isNearFull =
+      (screen === 'gameplay' && snap.status === 'playing' && engine.countEmptySlots() <= 1) ||
+      screen === 'rescue' ||
+      pendingOutcome?.kind === 'lost';
+    boardView.setGuestWorried(isNearFull);
+
     let lowSpaceCellPt: [number, number] | null = null;
     if (canIdleHint && engine.countEmptySlots() === 1) {
       for (let r = 0; r < snap.rows && !lowSpaceCellPt; r++) {
@@ -1740,6 +1765,7 @@ function bootstrap(): void {
           const c00 = boardView.getCellScreenPos(0, 0) ?? [curW * 0.25, curH * 0.36];
           const gPt = hud.getGoalChipScreenPos('peach_bellini') ?? [curW * 0.28, 76];
           hud.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1]);
+          boardView.snapGuestStateForQa('combo', 0.35);
           break;
         }
         case 'U07':
@@ -1925,6 +1951,21 @@ function bootstrap(): void {
       const res = engine.placeTray(trayIdx, r, c);
       handleMoveResult(res);
       return res;
+    },
+    guest: (id?: GuestAnimalId) => {
+      if (id) boardView.setGuestById(id);
+      return boardView.getGuestInfo();
+    },
+    guestReact: (st: CafeGuestState, progress = 0.35) => {
+      boardView.snapGuestStateForQa(st, progress);
+      return boardView.getGuestInfo();
+    },
+    previewCooler: (row: number, col: number, mode: 'layers' | 'unwrap' | 'open', param: number) =>
+      boardView.previewCoolerPoseForQa(row, col, mode, param),
+    crabPos: () => boardView.getCrabScreenPos(),
+    pokeCrab: () => {
+      boardView.pokeBeachCrab();
+      return boardView.getCrabScreenPos();
     },
     stats: () => ({
       calls: lastBoardCalls,

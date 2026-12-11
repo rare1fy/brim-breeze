@@ -31,9 +31,11 @@ import {
   SLOT_OFFSETS,
   type ClocheLock3D,
   type GiftBox3D,
+  type PackBox3D,
 } from './models/boardProps';
 import { SkuModelFactory, type SkuMeshInstance } from './models/skus3d';
 import { BeachLobbyScene } from './models/beachLobbyScene';
+import { CafeGuestActor, type CafeGuestState, type GuestAnimalId } from './models/animalActors3d';
 import { AmbientSunsetMotes, HoverPreviewLayer, SalonVfx } from './vfx';
 
 export type BackdropStage = 'splash' | 'lobby' | 'gameplay';
@@ -89,7 +91,7 @@ interface PackAnim {
   sku: SkuId;
   pos: THREE.Vector3;
   items: SkuMeshInstance[];
-  box: { root: THREE.Group; lid: THREE.Group };
+  box: PackBox3D;
   t: number;
   phase: 'hop' | 'box' | 'fly';
   flyFrom: THREE.Vector3;
@@ -152,6 +154,8 @@ export class SalonBoardView {
 
   private readonly studio: SalonStudio;
   private readonly beachLobby: BeachLobbyScene;
+  private readonly cafeGuest: CafeGuestActor;
+  private pendingGuestReaction: { wait: number; kind: 'match' | 'combo'; comboLevel: number } | null = null;
   private backdropStage: BackdropStage = 'lobby';
   private barRig: BarEnvironmentRig | null = null;
   private musicPlaying = true;
@@ -209,6 +213,7 @@ export class SalonBoardView {
   private goalTargetResolver: ((sku: SkuId) => [number, number] | null) | null = null;
 
   private readonly ray = new THREE.Raycaster();
+  private readonly scratchRestPos = new THREE.Vector3();
   private readonly ndc = new THREE.Vector2();
   private readonly tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly scratchVec = new THREE.Vector3();
@@ -224,10 +229,12 @@ export class SalonBoardView {
     this.propFactory = new BoardPropFactory(this.mats);
     this.studio = buildStudioLighting(this.scene, renderer, shadowSize);
     this.beachLobby = new BeachLobbyScene(this.studio.envMap);
+    this.cafeGuest = new CafeGuestActor();
     this.motes = new AmbientSunsetMotes(this.mats.glowTex, 34);
 
     this.scene.add(
       this.envGroup,
+      this.cafeGuest.root,
       this.boardGroup,
       this.itemsGroup,
       this.handGroup,
@@ -362,6 +369,7 @@ export class SalonBoardView {
 
   /** Joyful 3D star celebration fountain across the counter on level victory! */
   celebrateWin(): void {
+    this.cafeGuest.triggerWin();
     const spots = [
       new THREE.Vector3(-1.2, 0.25, -0.35),
       new THREE.Vector3(0.0, 0.35, 0.05),
@@ -371,6 +379,79 @@ export class SalonBoardView {
     for (let i = 0; i < spots.length; i++) {
       this.vfx.starBurst(spots[i], hues[i], 3);
     }
+  }
+
+  /** Selects the per-level non-Shiba café guest peeking half-body behind the bar counter. */
+  setLevelGuest(levelId: number, animateEntrance = true): GuestAnimalId {
+    const id = this.cafeGuest.setGuestForLevel(levelId, animateEntrance);
+    this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
+    return id;
+  }
+
+  /** Direct QA override to inspect any of the 5 non-Shiba guests behind the counter. */
+  setGuestById(id: GuestAnimalId): void {
+    this.cafeGuest.setGuestById(id, false);
+    this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
+  }
+
+  snapGuestStateForQa(st: CafeGuestState, progress = 0.35): void {
+    this.cafeGuest.snapStateForQa(st, progress);
+  }
+
+  /** Deterministic QA helper to inspect articulated beach cooler layers, rope-snap & hinged lid-open poses! */
+  previewCoolerPoseForQa(
+    row: number,
+    col: number,
+    mode: 'layers' | 'unwrap' | 'open',
+    param: number,
+  ): boolean {
+    const box = this.cells[row]?.[col]?.giftBox;
+    if (!box) return false;
+    box.resetAnimPose();
+    if (mode === 'layers') {
+      box.setLayers(Math.max(0, Math.min(3, Math.round(param))));
+    } else if (mode === 'unwrap') {
+      box.setLayers(2);
+      box.animateUnwrapLayer(1, param);
+    } else {
+      box.setLayers(1);
+      box.animateOpen(param);
+    }
+    return true;
+  }
+
+  getGuestInfo(): { id: GuestAnimalId; state: CafeGuestState; screenPos: [number, number] } {
+    return {
+      id: this.cafeGuest.getActiveId(),
+      state: this.cafeGuest.getState(),
+      screenPos: this.worldToScreen(this.cafeGuest.getWorldCenter()),
+    };
+  }
+
+  setGuestWorried(worried: boolean): void {
+    this.cafeGuest.setWorried(worried);
+  }
+
+  hitTestGuest(sx: number, sy: number): boolean {
+    const [gx, gy] = this.worldToScreen(this.cafeGuest.getWorldCenter());
+    const hitR = Math.max(40, Math.min(68, this.viewW * 0.12));
+    return Math.hypot(sx - gx, sy - gy) <= hitR;
+  }
+
+  pokeGuest(): void {
+    this.cafeGuest.triggerMatch();
+  }
+
+  hitTestBeachCrab(sx: number, sy: number): boolean {
+    return this.beachLobby.hitTestCrab(sx, sy);
+  }
+
+  pokeBeachCrab(): void {
+    this.beachLobby.pokeCrab();
+  }
+
+  getCrabScreenPos(): [number, number] {
+    return this.beachLobby.getCrabScreenPos();
   }
 
   /** Triggers an instant crisp tap-wiggle bounce the moment a hand tray is touched/picked up! */
@@ -615,6 +696,7 @@ export class SalonBoardView {
     this.studio.positionBarLights(this.boardW, this.boardD);
     this.barRig = this.propFactory.createCafeEnvironment(this.boardW, this.boardD);
     this.envGroup.add(this.barRig.root);
+    this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
     this.resize(this.viewW, this.viewH);
 
     // Build board cells + single merged gold coaster rim mesh for the entire grid
@@ -808,6 +890,9 @@ export class SalonBoardView {
       }
       this.trauma = Math.min(1, this.trauma + 0.30);
       this.audioHooks.onBoxOpen?.();
+      if (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0) {
+        this.cafeGuest.triggerCombo(res.action === 'clearCol' ? 3 : 2);
+      }
       if (hasClear) {
         this.pendingSync = nextSnap;
         this.animating = true;
@@ -902,6 +987,7 @@ export class SalonBoardView {
     // Schedule buttery staggered parabolic transfer flight arcs + split cocktail/dessert ASMR foley!
     let maxFlightEnd = 0;
     if (res.transfers.length > 0) {
+      this.cafeGuest.triggerPerk();
       let cocktails = 0;
       let desserts = 0;
       for (const tr of res.transfers) {
@@ -1056,6 +1142,24 @@ export class SalonBoardView {
       }
     }
 
+    // Synchronize the café guest's happy elimination reaction right when 6-packs pop or ice coolers open!
+    const openedCoolerCount = res.unwrappedBoxes.filter((b) => b.opened).length;
+    if (res.packedPlates.length > 0 || openedCoolerCount > 0) {
+      const reactKind: 'match' | 'combo' =
+        res.comboLevel >= 2 || res.packedPlates.length >= 2 || openedCoolerCount > 0 ? 'combo' : 'match';
+      const reactDelay = Math.max(0, maxFlightEnd + 0.08);
+      if (reactDelay <= 0.02) {
+        if (reactKind === 'combo') this.cafeGuest.triggerCombo(Math.max(2, res.comboLevel));
+        else this.cafeGuest.triggerMatch();
+      } else {
+        this.pendingGuestReaction = {
+          wait: reactDelay,
+          kind: reactKind,
+          comboLevel: Math.max(1, res.comboLevel),
+        };
+      }
+    }
+
     if (maxPackEnd <= 0.02 && this.unwrapAnims.length === 0 && this.clocheLifts.length === 0) {
       // Pure placement with no swaps/packs: immediate snappy settle
       this.syncSnapshot(nextSnap, res.dealtNewHand);
@@ -1065,9 +1169,10 @@ export class SalonBoardView {
     this.pendingSync = nextSnap;
     this.animating = true;
     this.animTimer = 0;
+    const unwrapDur = this.unwrapAnims.some((u) => u.opened) ? 0.96 : this.unwrapAnims.length > 0 ? 0.72 : 0;
     return {
       maxFlightEnd,
-      maxPackEnd: Math.max(maxPackEnd, this.unwrapAnims.length > 0 ? maxFlightEnd + 0.50 : 0),
+      maxPackEnd: Math.max(maxPackEnd, unwrapDur > 0 ? maxFlightEnd + unwrapDur : 0),
       hasAnims: true,
     };
   }
@@ -1167,6 +1272,7 @@ export class SalonBoardView {
       // Crisp 0.18 hover altitude keeps the lifted tray visually centered directly above its glowing target cell!
       this.dragTargetPos.set(pt.x, 0.18, pt.z + liftBiasZ);
       this.dragLastPos.copy(this.dragTargetPos);
+      this.cafeGuest.setLookTarget(pt.x / Math.max(1.2, this.boardW * 0.5));
     }
     // Cheerful crisp tap-wiggle + springy lift impulse on pickup so tray & treats feel instantly alive!
     hv.wiggleT = 0;
@@ -1221,6 +1327,7 @@ export class SalonBoardView {
 
     const targetZ = pt.z + liftBiasZ;
     this.dragTargetPos.set(pt.x, 0.18, targetZ);
+    this.cafeGuest.setLookTarget(pt.x / Math.max(1.2, this.boardW * 0.5));
 
     // Anti-misdrop snap with sticky hysteresis: keeps current target steady until cursor moves decisively closer to another cell
     let best: { row: number; col: number } | null = null;
@@ -1290,6 +1397,7 @@ export class SalonBoardView {
   cancelDrag(): void {
     this.dragIndex = -1;
     this.dragHoverCell = null;
+    this.cafeGuest.setLookTarget(null);
     this.previewLayer.clear();
     this.refreshCoasterMaterials(null);
   }
@@ -1439,14 +1547,16 @@ export class SalonBoardView {
           hv.root.position.z = hv.homePos.z;
         } else {
           const alpha = 1 - Math.exp(-16 * cdt);
-          const restPos = isSelected
-            ? new THREE.Vector3(
-                hv.homePos.x,
-                hv.homePos.y + 0.18 + Math.max(0, wPop) * 0.08 + Math.sin(this.clock * 4.5) * 0.022,
-                hv.homePos.z - 0.06,
-              )
-            : new THREE.Vector3(hv.homePos.x, hv.homePos.y + Math.max(0, wPop) * 0.05, hv.homePos.z);
-          hv.root.position.lerp(restPos, alpha);
+          if (isSelected) {
+            this.scratchRestPos.set(
+              hv.homePos.x,
+              hv.homePos.y + 0.18 + Math.max(0, wPop) * 0.08 + Math.sin(this.clock * 4.5) * 0.022,
+              hv.homePos.z - 0.06,
+            );
+          } else {
+            this.scratchRestPos.set(hv.homePos.x, hv.homePos.y + Math.max(0, wPop) * 0.05, hv.homePos.z);
+          }
+          hv.root.position.lerp(this.scratchRestPos, alpha);
         }
         const dampRot = Math.exp(-12 * cdt);
         hv.root.rotation.x = hv.root.rotation.x * dampRot + wWave * 0.075;
@@ -1580,14 +1690,14 @@ export class SalonBoardView {
             it.root.scale.setScalar(shrink);
           }
         } else if (localT < 0.44) {
-          // Tuck into pastel boutique gift box & snap lid shut with joyful elastic pop!
+          // Tuck into sculpted patisserie takeaway hamper & swing rear-hinged lid cleanly shut!
           pk.phase = 'box';
           const u = (localT - 0.24) / 0.20;
           for (const it of pk.items) it.root.visible = false;
           pk.box.root.visible = true;
           const pop = u < 0.55 ? THREE.MathUtils.lerp(0.25, 1.18, u / 0.55) : THREE.MathUtils.lerp(1.18, 1.0, (u - 0.55) / 0.45);
           pk.box.root.scale.setScalar(pop);
-          pk.box.lid.position.y = THREE.MathUtils.lerp(0.82, 0.46, Math.min(1, u * 1.45));
+          pk.box.setLidCloseProgress(Math.min(1, u * 1.25));
         } else {
           // Launch gift box gracefully to the top goal bar
           pk.phase = 'fly';
@@ -1634,7 +1744,7 @@ export class SalonBoardView {
         }
       }
 
-      // 3. Gift box ribbon unwraps
+      // 3. Articulated Beach Cooler multi-part rope-snap & rear-hinged lid-open choreography!
       for (const ub of this.unwrapAnims) {
         if (ub.triggered && ub.t >= 1) continue;
         anyActive = true;
@@ -1644,23 +1754,24 @@ export class SalonBoardView {
           ub.triggered = true;
           if (ub.opened) {
             this.audioHooks.onBoxOpen?.();
-            this.vfx.starBurst(ub.pos, '#ff8fab', 2);
-            this.vfx.burst(ub.pos, '#ffd6e4', 12, true);
+            this.vfx.starBurst(ub.pos, '#76e8d4', 2);
+            this.vfx.burst(ub.pos, '#d9f8ff', 14, true);
           } else {
             this.audioHooks.onRibbon?.();
-            this.vfx.burst(ub.pos, '#ffd27d', 14, true);
+            this.vfx.burst(ub.pos, '#f2cc8f', 14, true);
           }
-          if (cv?.giftBox) cv.giftBox.setLayers(ub.newLayers);
         }
-        ub.t = Math.min(1, (this.animTimer - ub.delay) / 0.28);
+        const dur = ub.opened ? 0.74 : 0.50;
+        ub.t = Math.min(1, (this.animTimer - ub.delay) / dur);
         if (cv?.giftBox) {
           if (ub.opened) {
-            cv.giftBox.lid.position.y = 0.45 + ub.t * 0.75;
-            cv.giftBox.lid.rotation.z = ub.t * 0.7;
-            cv.giftBox.root.scale.setScalar(Math.max(0.01, 1 - ub.t));
+            cv.giftBox.animateOpen(ub.t);
           } else {
-            const shake = Math.sin(ub.t * Math.PI * 5) * (1 - ub.t) * 0.08;
-            cv.giftBox.root.rotation.z = shake;
+            // Whip off the exact layer being peeled (layer index = ub.newLayers, keeping lower layers intact!)
+            cv.giftBox.animateUnwrapLayer(ub.newLayers, ub.t);
+            if (ub.t >= 1) {
+              cv.giftBox.setLayers(ub.newLayers);
+            }
           }
         }
       }
@@ -1730,8 +1841,28 @@ export class SalonBoardView {
       this.weatherState.fireflyStrength,
     );
 
+    // Gentle coastal-breeze micro-sway on idle beach cooler braided carry handles!
+    if (!this.animating) {
+      for (let r = 0; r < this.cells.length; r++) {
+        for (let c = 0; c < this.cells[r].length; c++) {
+          const cv = this.cells[r][c];
+          if (cv?.giftBox) cv.giftBox.updateIdle(this.clock, r * 1.7 + c * 2.3);
+        }
+      }
+    }
+
     this.studio.update(this.clock);
     this.barRig?.update(cdt, this.musicPlaying);
+    if (this.pendingGuestReaction) {
+      this.pendingGuestReaction.wait -= cdt;
+      if (this.pendingGuestReaction.wait <= 0) {
+        const pr = this.pendingGuestReaction;
+        this.pendingGuestReaction = null;
+        if (pr.kind === 'combo') this.cafeGuest.triggerCombo(pr.comboLevel);
+        else this.cafeGuest.triggerMatch();
+      }
+    }
+    this.cafeGuest.update(cdt, this.musicPlaying);
     this.vista.update(cdt);
     this.vfx.update(cdt);
     this.previewLayer.update(cdt);
@@ -1746,6 +1877,7 @@ export class SalonBoardView {
     this.trayClears = [];
     this.trayBounces = [];
     this.pendingSync = null;
+    this.pendingGuestReaction = null;
     this.animating = false;
     this.clearGroup(this.animGroup);
   }

@@ -552,59 +552,70 @@ export function createPerforatedBrassTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Injects Animal Crossing Soft Airy Sky-Blue Shadow Lift + Matte Velvet Wrap (ZERO oily sheen or purple gloom!). */
+/** Injects Animal Crossing Soft Airy Sky-Blue Shadow Lift + Matte Velvet Wrap (shared uniform shader -> 1 compiled WebGL program!). */
 export function enhanceSoftFoodPbr(
   mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   rimIntensity = 0.08,
   skyShadow = 0.10,
 ): void {
+  mat.userData.softRim = rimIntensity;
+  mat.userData.softShadow = skyShadow * 10;
+  mat.customProgramCacheKey = () => 'acnh_soft_pbr_v2';
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      /* glsl */ `
+    shader.uniforms.uSoftRim = { value: mat.userData.softRim };
+    shader.uniforms.uSoftShadow = { value: mat.userData.softShadow };
+    shader.fragmentShader =
+      'uniform float uSoftRim;\nuniform float uSoftShadow;\n' +
+      shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        /* glsl */ `
       {
         vec3 N = normalize(vNormal);
         vec3 V = normalize(vViewPosition);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float shadowMask = 1.0 - smoothstep(0.05, 0.42, lum);
-        // Cool the shade side by shifting hue (multiply), never by adding light: adding brightness here
-        // is what used to lift every shadow into the same milky value as the lit side.
-        // (Shadow colour now comes from a blue sky / warm ground ambient; multiplying a cool tint here
-        // turned yellows olive and whites grey.) Only a faint cool lift on the very darkest pixels.
-        vec3 coolShade = mix(vec3(1.0), vec3(0.98, 0.99, 1.03), shadowMask * ${(skyShadow * 10).toFixed(3)});
-        // Subtle soft matte clay rim (keeps chibi shapes plump)
-        vec3 velvetRim = vec3(1.0, 0.98, 0.94) * fres * ${rimIntensity.toFixed(3)} * (0.35 + 0.65 * lum);
+        vec3 coolShade = mix(vec3(1.0), vec3(0.98, 0.99, 1.03), shadowMask * uSoftShadow);
+        vec3 velvetRim = vec3(1.0, 0.98, 0.94) * fres * uSoftRim * (0.35 + 0.65 * lum);
         gl_FragColor.rgb = gl_FragColor.rgb * coolShade + velvetRim;
       }
       #include <dithering_fragment>
       `,
-    );
+      );
   };
 }
 
-/** Upgrades transparent glass into clean airy daylight crystal (crisp white edge, zero greasy orange glare!). */
+/** Upgrades transparent glass into clean airy daylight crystal (shared uniform shader -> 1 compiled WebGL program!). */
 function enhanceCrystalGlass(
   mat: THREE.MeshPhysicalMaterial,
   baseOpacity: number,
   edgeOpacity: number,
   rimBoost = 0.32,
 ): void {
+  mat.userData.glassBase = baseOpacity;
+  mat.userData.glassEdge = edgeOpacity;
+  mat.userData.glassRim = rimBoost;
+  mat.customProgramCacheKey = () => 'acnh_crystal_glass_v2';
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      /* glsl */ `
+    shader.uniforms.uGlassBase = { value: mat.userData.glassBase };
+    shader.uniforms.uGlassEdge = { value: mat.userData.glassEdge };
+    shader.uniforms.uGlassRim = { value: mat.userData.glassRim };
+    shader.fragmentShader =
+      'uniform float uGlassBase;\nuniform float uGlassEdge;\nuniform float uGlassRim;\n' +
+      shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        /* glsl */ `
       {
         vec3 N = normalize(vNormal);
         vec3 V = normalize(vViewPosition);
         float ndv = abs(dot(N, V));
         float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.5);
-        gl_FragColor.a = clamp(mix(${baseOpacity.toFixed(3)}, ${edgeOpacity.toFixed(3)}, fres), 0.05, 0.86);
-        gl_FragColor.rgb += vec3(0.96, 0.99, 1.0) * fres * ${rimBoost.toFixed(3)};
+        gl_FragColor.a = clamp(mix(uGlassBase, uGlassEdge, fres), 0.05, 0.86);
+        gl_FragColor.rgb += vec3(0.96, 0.99, 1.0) * fres * uGlassRim;
       }
       #include <dithering_fragment>
       `,
-    );
+      );
   };
 }
 
@@ -818,26 +829,44 @@ export function createMicroGrainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export interface SloshLiquidOptions {
+  midHex?: string;
+  bubbleStrength?: number;
+  cloudiness?: number;
+  maxRadius?: number;
+}
+
 export function createSloshLiquidMaterial(
   bottomHex: string,
   topHex: string,
   glowHex: string,
   liquidYMin: number,
   liquidYMax: number,
+  opts: SloshLiquidOptions = {},
 ): { mat: THREE.ShaderMaterial; uniforms: LiquidUniforms } {
+  const botCol = new THREE.Color(bottomHex);
+  const topCol = new THREE.Color(topHex);
+  const midCol = opts.midHex
+    ? new THREE.Color(opts.midHex)
+    : botCol.clone().lerp(topCol, 0.52);
+
   const uniforms: LiquidUniforms = {
     uTime: { value: 0 },
     uTilt: { value: new THREE.Vector2(0, 0) },
-    uBottomColor: { value: new THREE.Color(bottomHex) },
-    uTopColor: { value: new THREE.Color(topHex) },
-    uGlowColor: { value: new THREE.Color(glowHex) },
+    uBottomColor: { value: botCol },
+    uTopColor: { value: topCol },
+    uGlowColor: { value: glowHex ? new THREE.Color(glowHex) : topCol.clone() },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       ...uniforms,
+      uMidColor: { value: midCol },
       uYMin: { value: liquidYMin },
       uYMax: { value: liquidYMax },
+      uMaxR: { value: opts.maxRadius ?? 0.135 },
+      uBubbleStrength: { value: opts.bubbleStrength ?? 0.72 },
+      uCloudiness: { value: opts.cloudiness ?? 0.18 },
     },
     transparent: true,
     depthWrite: true,
@@ -848,20 +877,35 @@ export function createSloshLiquidMaterial(
       uniform float uYMax;
       varying float vH;
       varying vec3 vNormalW;
+      varying vec3 vLocalNormal;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
+      varying float vTiltMag;
 
       void main() {
         vec3 p = position;
-        float h = clamp((p.y - uYMin) / max(0.001, uYMax - uYMin), 0.0, 1.0);
-        float slosh = (p.x * uTilt.x + p.z * uTilt.y) * smoothstep(0.32, 1.0, h);
-        float ripple = sin(uTime * 5.2 + p.x * 26.0 + p.z * 21.0) * 0.005 * smoothstep(0.6, 1.0, h);
-        p.y += clamp(slosh, -0.048, 0.048) + ripple;
+        float spanY = max(0.001, uYMax - uYMin);
+        float h = clamp((p.y - uYMin) / spanY, 0.0, 1.0);
+        float topMask = smoothstep(0.50, 1.0, h);
+        float tiltMag = length(uTilt);
+        // Wall-safe slosh: scales cleanly with spanY and tucks upper edge slightly inward so liquid NEVER clips glass!
+        float slosh = clamp((p.x * uTilt.x + p.z * uTilt.y) * 0.85, -0.030, 0.030) * topMask;
+        float ripple = (sin(uTime * 5.6 + p.x * 34.0 + p.z * 28.0) * 0.0028 +
+                        cos(uTime * 4.1 - p.x * 24.0 + p.z * 32.0) * 0.0020) * (0.45 + min(1.4, tiltMag * 2.2)) * smoothstep(0.75, 1.0, h);
+        p.y += slosh + ripple;
+        p.xz *= 1.0 - topMask * min(0.032, tiltMag * 0.025);
 
         vH = h;
         vLocalPos = p;
+        vTiltMag = tiltMag;
+        // Tilt the top-surface normal subtly with the physical slosh plane so specular glints rock with the drink!
+        vec3 nLoc = normal;
+        if (nLoc.y > 0.5) {
+          nLoc = normalize(nLoc + vec3(-uTilt.x * 0.45, 0.0, -uTilt.y * 0.45));
+        }
+        vLocalNormal = nLoc;
         vec4 worldPos = modelMatrix * vec4(p, 1.0);
-        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vNormalW = normalize(mat3(modelMatrix) * nLoc);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -869,38 +913,82 @@ export function createSloshLiquidMaterial(
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uBottomColor;
+      uniform vec3 uMidColor;
       uniform vec3 uTopColor;
       uniform vec3 uGlowColor;
+      uniform float uMaxR;
+      uniform float uBubbleStrength;
+      uniform float uCloudiness;
       varying float vH;
       varying vec3 vNormalW;
+      varying vec3 vLocalNormal;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
+      varying float vTiltMag;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
 
       void main() {
         vec3 N = normalize(vNormalW);
         vec3 V = normalize(vViewDir);
-        vec3 L = normalize(vec3(-0.26, 0.62, -0.74)); // Backlit Golden Sunset Sun!
-        vec3 H = normalize(L + V);
-        vec3 Lfront = normalize(vec3(-0.35, 0.78, 0.55));
-        vec3 Hfront = normalize(Lfront + V);
+        vec3 Lkey = normalize(vec3(-0.46, 0.80, 0.40));
+        vec3 Lback = normalize(vec3(0.32, 0.58, -0.75));
+        vec3 Hkey = normalize(Lkey + V);
+        vec3 Hback = normalize(Lback + V);
 
-        float ndl = clamp(dot(N, Lfront) * 0.48 + 0.54, 0.0, 1.0);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
-        float backlight = pow(max(dot(V, -L), 0.0), 2.8) * 0.36;
-        float spec = pow(max(dot(N, H), 0.0), 72.0) * 0.62 + pow(max(dot(N, Hfront), 0.0), 56.0) * 0.40;
+        float isTop = smoothstep(0.52, 0.88, vLocalNormal.y);
+        float radialFrac = clamp(length(vLocalPos.xz) / max(0.01, uMaxR), 0.0, 1.0);
 
-        vec3 baseCol = mix(uBottomColor, uTopColor, smoothstep(0.0, 0.90, vH));
-        float bub = sin(vLocalPos.x * 65.0 + vLocalPos.z * 55.0) * sin(vLocalPos.y * 80.0 - uTime * 3.8);
-        float sparkle = smoothstep(0.92, 0.995, bub) * 0.34;
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.4);
+        float ndl = clamp(dot(N, Lkey) * 0.46 + 0.56, 0.0, 1.0);
+        float specKey = pow(max(dot(N, Hkey), 0.0), 84.0) * 0.92;
+        float specBack = pow(max(dot(N, Hback), 0.0), 52.0) * 0.46;
 
-        float meniscus = smoothstep(0.84, 1.0, vH);
-        // Luminous juicy jewel-like cocktail clarity (fresh dopamine shine, zero chalky wash!)
-        vec3 col = baseCol * (0.64 + 0.56 * ndl + backlight * 0.72 + meniscus * 0.28);
-        col += uGlowColor * (fresnel * 0.28 + sparkle * 1.15);
-        col += vec3(1.0, 0.96, 0.88) * spec * 1.25;
+        // 1. Stratified 3-stop tropical cocktail gradient (syrup base -> vivid body -> bright sunlit top!)
+        vec3 gradCol = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.52, vH));
+        gradCol = mix(gradCol, uTopColor, smoothstep(0.42, 0.96, vH));
 
-        float alpha = mix(0.96, 0.90, fresnel * 0.20);
-        gl_FragColor = vec4(col, alpha);
+        // 2. Beer-Lambert optical core translucency (deeper saturation near rim, bright glowing caustic core!)
+        float coreTrans = pow(ndv, 1.25) * (1.0 - uCloudiness * 0.55) * (1.0 - isTop);
+        float causticCore = smoothstep(0.10, 0.65, vH) * (1.0 - smoothstep(0.65, 0.98, vH)) * coreTrans;
+        vec3 sideCol = gradCol * (0.64 + 0.50 * ndl) + uGlowColor * (causticCore * 0.34 + fresnel * 0.24);
+        // Subtle sunlit bottom refraction bounce right above the thick crystal glass base!
+        float baseBounce = smoothstep(0.28, 0.0, vH) * (0.22 - uCloudiness * 0.12);
+        sideCol += uGlowColor * baseBounce;
+
+        // 3. Rising cylindrical effervescent micro-carbonation bubbles!
+        if (uBubbleStrength > 0.02 && isTop < 0.7) {
+          float ang = atan(vLocalPos.z, vLocalPos.x);
+          vec2 bUv = vec2(ang * 4.5, vLocalPos.y * 42.0 - uTime * 2.4);
+          vec2 bCell = floor(bUv);
+          vec2 bF = fract(bUv) - 0.5;
+          float rnd = hash21(bCell);
+          vec2 off = vec2(hash21(bCell + 11.3) - 0.5, hash21(bCell + 27.1) - 0.5) * 0.45;
+          float dB = length(bF - off);
+          float bub = smoothstep(0.16, 0.04, dB) * step(0.45, rnd) * smoothstep(0.05, 0.30, vH);
+          sideCol += mix(uGlowColor, vec3(1.0), 0.65) * bub * 0.62 * uBubbleStrength;
+        }
+
+        // 4. Glossy curved TOP LIQUID SURFACE (meniscus rim ring + concentric slosh ripples + sky mirror!)
+        float rippleWave = sin(radialFrac * 22.0 - uTime * 4.8 - vTiltMag * 5.0) * 0.5 + 0.5;
+        float meniscusRim = smoothstep(0.66, 0.96, radialFrac);
+        vec3 topCol = mix(uTopColor, uGlowColor, 0.28 + meniscusRim * 0.52);
+        topCol = mix(topCol, vec3(1.0, 0.99, 0.96), meniscusRim * (0.28 + uCloudiness * 0.22));
+        topCol *= 0.88 + 0.16 * ndl + 0.06 * rippleWave;
+        // Soft overhead sky-blue specular sheen across liquid surface
+        topCol += vec3(0.88, 0.96, 1.0) * fresnel * 0.32;
+
+        vec3 col = mix(sideCol, topCol, isTop);
+        col += vec3(1.0, 0.98, 0.93) * (specKey + specBack) * mix(0.95, 1.30, isTop);
+
+        // Clean jewel-like optical opacity (rich color readability + crisp glass clarity!)
+        float alpha = mix(0.86, 0.96, uCloudiness * 0.55 + isTop * 0.24 + fresnel * 0.18);
+        gl_FragColor = vec4(col, clamp(alpha, 0.82, 0.98));
       }
     `,
   });
@@ -985,17 +1073,17 @@ export function createSalonMaterials(): SalonMaterialBank {
   wallTileNorm.repeat.set(3.2, 0.9);
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf6fdff,
+    color: 0xf4fcff,
     transparent: true,
-    opacity: 0.14,
-    roughness: 0.10,
+    opacity: 0.20,
+    roughness: 0.06,
     metalness: 0.0,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 0.72,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.05,
     depthWrite: false,
   });
-  enhanceCrystalGlass(glassMat, 0.055, 0.42, 0.22);
+  enhanceCrystalGlass(glassMat, 0.095, 0.68, 0.46);
 
   const clocheMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -1171,12 +1259,12 @@ export function createSalonMaterials(): SalonMaterialBank {
     glossyDessert: glossyDessertMat,
     garnishMat: new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.34,
+      roughness: 0.28,
       metalness: 0.0,
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.18,
+      clearcoat: 0.44,
+      clearcoatRoughness: 0.14,
       vertexColors: true,
-      envMapIntensity: 0.52,
+      envMapIntensity: 0.62,
     }),
     envMatte: new THREE.MeshStandardMaterial({
       color: 0xffffff,

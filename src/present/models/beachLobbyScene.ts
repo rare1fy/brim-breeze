@@ -15,17 +15,22 @@ import * as THREE from 'three';
 import { makeCanvas } from '../../platform/index';
 import { heightCanvasToNormalTexture } from '../look/materials';
 import type { BlendedWeather } from '../look/weather';
+import { BeachCrabActor } from './animalActors3d';
 import {
-  buildAcnhWildflower,
+  buildAcnhWildflowerGeo,
   buildSculptedAcnhSailboat,
   buildSculptedAcnhTerracePair,
   buildSculptedAcnhTreeCrownGeo,
+  buildSculptedCoastalBoulderGeo,
   buildSculptedDriftwoodPlankGeo,
   buildSculptedFlutedScallopGeo,
+  buildSculptedHardwoodTrunkGeo,
   buildSculptedLimeWedge,
   buildSculptedOrganicStarfishGeo,
   buildSculptedPalmFrond,
+  buildSculptedPalmFrondGeos,
   buildSculptedPalmTrunkGeo,
+  buildSculptedTropicalBushGeo,
   getAcnhCliffTextures,
   getAcnhFoliageTextures,
   getAcnhTurfTextures,
@@ -36,6 +41,8 @@ import {
   getScallopTextures,
   getStarfishTextures,
   makeAcnhMat,
+  mergeSculptedGeos,
+  placeSculptedGeo,
 } from './acnhSculpt';
 
 export type BeachBackdropMode = 'splash' | 'lobby';
@@ -701,6 +708,8 @@ export class BeachLobbyScene {
   private readonly island: THREE.Group;
   private readonly scallop: THREE.Group;
   private readonly starfish: THREE.Group;
+  private readonly crab: BeachCrabActor;
+  private readonly crabScreenTmp = new THREE.Vector3();
 
   private readonly horizonProbe = new THREE.Vector3(0, 0, -45);
   private mode: BeachBackdropMode = 'lobby';
@@ -879,6 +888,10 @@ export class BeachLobbyScene {
     this.starfish.position.set(bottleX + 0.42, this.getSandY(bottleX + 0.42, bottleZ + 0.22) + 0.022, bottleZ + 0.22);
     this.starfish.rotation.set(0.46, -0.34, 0.14);
     this.scene.add(this.starfish);
+
+    // 9B. REAL RIGGED 3D CORAL CRAB PATROLLING THE GLOSSY WET TIDE STRIP (claws, tripod legs, footprints & tap jump!)
+    this.crab = new BeachCrabActor();
+    this.scene.add(this.crab.root);
 
     // 10. DISTANT ACNH TERRACED-CLIFF TROPICAL ISLET (left) & CRISP WHITE SAILBOAT (right) — SITTING DIRECTLY ON y = 0 OCEAN!!
     this.island = this.buildDistantIsland();
@@ -1415,35 +1428,40 @@ export class BeachLobbyScene {
     );
     const spineMat = makeAcnhMat({ color: 0x9cd85c, roughness: 0.56 }, 0.05, 0.05);
 
-    // Warm silky-smooth golden-sand coastal beach apron hugging the rounded terracotta bluffs
-    const apronGeo = new THREE.SphereGeometry(2.18, 48, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    // Warm silky-smooth golden-sand coastal beach apron + far sandbar merged into 1 draw call!
+    const apronGeo = new THREE.SphereGeometry(2.18, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
     apronGeo.scale(1.22, 0.11, 0.70);
-    const apron = new THREE.Mesh(apronGeo, sandMat);
-    apron.position.set(0.42, 0.0, 0.04);
-    grp.add(apron);
-
-    const farSpitGeo = new THREE.SphereGeometry(1.18, 36, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const farSpitGeo = new THREE.SphereGeometry(1.18, 24, 9, 0, Math.PI * 2, 0, Math.PI * 0.5);
     farSpitGeo.scale(1.36, 0.085, 0.54);
-    const farSpit = new THREE.Mesh(farSpitGeo, sandMat);
-    farSpit.position.set(2.22, 0.0, -0.32);
-    grp.add(farSpit);
+    const sA = placeSculptedGeo(apronGeo, [0.42, 0.0, 0.04]);
+    const sB = placeSculptedGeo(farSpitGeo, [2.22, 0.0, -0.32]);
+    grp.add(new THREE.Mesh(mergeSculptedGeos([sA, sB]), sandMat));
+    apronGeo.dispose();
+    farSpitGeo.dispose();
+    sA.dispose();
+    sB.dispose();
 
-    // 3 Terraced Sculpted ACNH Coastal Bluffs (fluted terracotta cliff walls + overhanging scalloped clover turf caps!)
+    // 3 Terraced Sculpted ACNH Coastal Bluffs batched into 1 cliff DC + 1 turf DC!
     const terraces: Array<{ x: number; z: number; rx: number; rz: number; h: number; ribs: number; seed: number }> = [
       { x: -0.30, z: 0.0, rx: 1.48, rz: 0.96, h: 0.86, ribs: 14, seed: 3 },
       { x: 1.16, z: -0.18, rx: 1.08, rz: 0.78, h: 0.58, ribs: 12, seed: 9 },
       { x: 2.38, z: -0.32, rx: 0.74, rz: 0.54, h: 0.34, ribs: 10, seed: 17 },
     ];
+    const cliffGeos: THREE.BufferGeometry[] = [];
+    const turfGeos: THREE.BufferGeometry[] = [];
     for (const tc of terraces) {
       const { cliffGeo, turfGeo } = buildSculptedAcnhTerracePair(tc.rx, tc.rz, tc.h, tc.ribs, tc.seed);
-      const cliffMesh = new THREE.Mesh(cliffGeo, cliffMat);
-      cliffMesh.position.set(tc.x, 0.02, tc.z);
-      const turfMesh = new THREE.Mesh(turfGeo, turfMat);
-      turfMesh.position.set(tc.x, 0.02, tc.z);
-      grp.add(cliffMesh, turfMesh);
+      cliffGeos.push(placeSculptedGeo(cliffGeo, [tc.x, 0.02, tc.z]));
+      turfGeos.push(placeSculptedGeo(turfGeo, [tc.x, 0.02, tc.z]));
+      cliffGeo.dispose();
+      turfGeo.dispose();
     }
+    grp.add(new THREE.Mesh(mergeSculptedGeos(cliffGeos), cliffMat));
+    grp.add(new THREE.Mesh(mergeSculptedGeos(turfGeos), turfMat));
+    for (const g of cliffGeos) g.dispose();
+    for (const g of turfGeos) g.dispose();
 
-    // Iconic Curved Sculpted Ringed Coconut Palm perched on the left bluff crest!
+    // Iconic Curved Sculpted Ringed Coconut Palm perched on the left bluff crest (batched fronds -> 2 DC instead of 16!)
     const palmX = -0.62;
     const palmCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(palmX, 0.94, 0.08),
@@ -1451,59 +1469,79 @@ export class BeachLobbyScene {
       new THREE.Vector3(palmX + 0.16, 1.74, 0.10),
       new THREE.Vector3(palmX + 0.22, 2.08, 0.08),
     ]);
-    const palmTrunk = new THREE.Mesh(buildSculptedPalmTrunkGeo(palmCurve, 0.118, 0.068, 7, 12, 0.14), trunkMat);
+    const palmTrunk = new THREE.Mesh(buildSculptedPalmTrunkGeo(palmCurve, 0.118, 0.068, 7, 10, 0.14), trunkMat);
     grp.add(palmTrunk);
 
     const crownPos = palmCurve.getPointAt(1.0);
-    for (let i = 0; i < 6; i++) {
-      const frond = buildSculptedPalmFrond(0.98, palmLeafMat, spineMat, 7, 1.08);
-      frond.position.copy(crownPos);
-      frond.rotation.set(0.08, (i / 6) * Math.PI * 2 + 0.22, -0.06);
-      grp.add(frond);
+    const frondBase = buildSculptedPalmFrondGeos(1.02, 11, 1.10);
+    const dBladeGeos: THREE.BufferGeometry[] = [];
+    const dSpineGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 8; i++) {
+      const rot: [number, number, number] = [0.06, (i / 8) * Math.PI * 2 + 0.22, i % 2 === 0 ? -0.08 : 0.14];
+      const pos: [number, number, number] = [crownPos.x, crownPos.y, crownPos.z];
+      dBladeGeos.push(placeSculptedGeo(frondBase.bladeGeo, pos, rot));
+      dSpineGeos.push(placeSculptedGeo(frondBase.spineGeo, pos, rot));
     }
+    frondBase.bladeGeo.dispose();
+    frondBase.spineGeo.dispose();
+    grp.add(new THREE.Mesh(mergeSculptedGeos(dBladeGeos), palmLeafMat));
+    grp.add(new THREE.Mesh(mergeSculptedGeos(dSpineGeos), spineMat));
+    for (const g of dBladeGeos) g.dispose();
+    for (const g of dSpineGeos) g.dispose();
+
     const cocoMat = makeAcnhMat({ color: 0x996439, roughness: 0.74 }, 0.06, 0.08);
+    const cocoBase = new THREE.SphereGeometry(0.074, 10, 8);
+    const cocoGeos: THREE.BufferGeometry[] = [];
     for (const [cx, cy, cz] of [
       [-0.08, -0.09, 0.06],
       [0.08, -0.08, 0.05],
       [0.0, -0.11, -0.06],
     ] as Array<[number, number, number]>) {
-      const coco = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), cocoMat);
-      coco.scale.set(0.94, 1.08, 0.94);
-      coco.position.set(crownPos.x + cx, crownPos.y + cy, crownPos.z + cz);
-      grp.add(coco);
+      cocoGeos.push(placeSculptedGeo(cocoBase, [crownPos.x + cx, crownPos.y + cy, crownPos.z + cz], undefined, [0.94, 1.08, 0.94]));
     }
+    cocoBase.dispose();
+    grp.add(new THREE.Mesh(mergeSculptedGeos(cocoGeos), cocoMat));
+    for (const g of cocoGeos) g.dispose();
 
-    // Adorable Sculpted ACNH Broadleaf Trees stepping down the terraced peninsula (flared trunks + bumpy leaf-textured crowns!)
+    // Adorable Sculpted ACNH Broadleaf Trees + Ruffled Tropical Bushes batched into 1 trunk DC + 1 foliage DC!
+    const treeTrunkGeos: THREE.BufferGeometry[] = [];
+    const foliageGeos: THREE.BufferGeometry[] = [];
     const addAcnhTree = (tx: number, ty: number, tz: number, sc: number, seed: number) => {
-      const trPts = [
-        new THREE.Vector2(0.14 * sc, 0),
-        new THREE.Vector2(0.10 * sc, 0.12 * sc),
-        new THREE.Vector2(0.085 * sc, 0.34 * sc),
-        new THREE.Vector2(0.105 * sc, 0.48 * sc),
-      ];
-      const tr = new THREE.Mesh(new THREE.LatheGeometry(trPts, 12), treeWoodMat);
-      tr.position.set(tx, ty, tz);
-      grp.add(tr);
+      const tr = buildSculptedHardwoodTrunkGeo(0.52 * sc, 0.13 * sc, 0.08 * sc, seed);
+      treeTrunkGeos.push(placeSculptedGeo(tr, [tx, ty, tz]));
+      tr.dispose();
 
-      const crown = new THREE.Mesh(buildSculptedAcnhTreeCrownGeo(sc, seed), canopyMat);
-      crown.position.set(tx, ty + 0.08 * sc, tz);
-      grp.add(crown);
+      const cr = buildSculptedAcnhTreeCrownGeo(sc, seed);
+      foliageGeos.push(placeSculptedGeo(cr, [tx, ty + 0.08 * sc, tz]));
+      cr.dispose();
     };
     addAcnhTree(0.46, 0.88, -0.06, 1.12, 1);
     addAcnhTree(1.36, 0.62, -0.18, 0.86, 5);
     addAcnhTree(2.26, 0.38, -0.30, 0.60, 11);
 
-    // Sculpted Fluffy ACNH Shrubs & 5-Petal Sunny Yellow Coastal Wildflowers dotting the green bluffs!
     for (const [bx, by, bz, bs] of [
-      [-0.08, 0.96, 0.42, 0.42],
-      [0.86, 0.72, 0.24, 0.34],
-      [1.76, 0.56, 0.12, 0.28],
+      [-0.08, 0.96, 0.42, 0.36],
+      [0.86, 0.72, 0.24, 0.28],
+      [1.76, 0.56, 0.12, 0.24],
     ] as Array<[number, number, number, number]>) {
-      const bush = new THREE.Mesh(buildSculptedAcnhTreeCrownGeo(bs, bx * 7), canopyMat);
-      bush.scale.set(1.15, 0.72, 1.0);
-      bush.position.set(bx, by - 0.12 * bs, bz);
-      grp.add(bush);
+      const b = buildSculptedTropicalBushGeo(bs, bx * 7);
+      foliageGeos.push(placeSculptedGeo(b, [bx, by, bz]));
+      b.dispose();
     }
+    grp.add(new THREE.Mesh(mergeSculptedGeos(treeTrunkGeos), treeWoodMat));
+    grp.add(new THREE.Mesh(mergeSculptedGeos(foliageGeos), canopyMat));
+    for (const g of treeTrunkGeos) g.dispose();
+    for (const g of foliageGeos) g.dispose();
+
+    // Smooth Coastal Boulders + 5-Petal Wildflowers merged into 1 single vertex-colored prop draw call!
+    const vcMat = makeAcnhMat({ vertexColors: true, roughness: 0.72 }, 0.06, 0.08);
+    const vcGeos: THREE.BufferGeometry[] = [];
+    const rA = buildSculptedCoastalBoulderGeo(0.32, 0.18, 0.24, 4);
+    const rB = buildSculptedCoastalBoulderGeo(0.22, 0.12, 0.18, 9);
+    vcGeos.push(placeSculptedGeo(rA, [1.62, 0.12, 0.36]));
+    vcGeos.push(placeSculptedGeo(rB, [2.58, 0.08, -0.08]));
+    rA.dispose();
+    rB.dispose();
 
     const flowers: Array<[number, number, number, number, number]> = [
       [-0.28, 1.05, 0.44, 0xffe456, 1.05],
@@ -1512,11 +1550,12 @@ export class BeachLobbyScene {
       [1.58, 0.68, 0.18, 0xffd5e4, 0.82],
     ];
     for (const [fx, fy, fz, col, fsc] of flowers) {
-      const fl = buildAcnhWildflower(col, 0xff9a34);
-      fl.position.set(fx, fy, fz);
-      fl.scale.setScalar(fsc);
-      grp.add(fl);
+      const fl = buildAcnhWildflowerGeo(col, 0xff9a34);
+      vcGeos.push(placeSculptedGeo(fl, [fx, fy, fz], undefined, [fsc, fsc, fsc]));
+      fl.dispose();
     }
+    grp.add(new THREE.Mesh(mergeSculptedGeos(vcGeos), vcMat));
+    for (const g of vcGeos) g.dispose();
 
     return grp;
   }
@@ -1591,9 +1630,9 @@ export class BeachLobbyScene {
 
       // Broad silky sunlit arched botanical palm fronds framing the top-left azure sky (leaves open sky for Logo!)
       const cfgs = [
-        { pos: [0.02, 0.06, 0.02], rot: [0.16, -0.08, -0.06], len: 0.66, pairs: 9, sc: 1.05 },
-        { pos: [0.06, 0.14, -0.04], rot: [0.08, 0.10, 0.16], len: 0.62, pairs: 8, sc: 1.0 },
-        { pos: [-0.04, 0.02, 0.08], rot: [0.22, -0.20, -0.24], len: 0.56, pairs: 8, sc: 0.96 },
+        { pos: [0.02, 0.06, 0.02], rot: [0.16, -0.08, -0.06], len: 0.68, pairs: 12, sc: 1.06 },
+        { pos: [0.06, 0.14, -0.04], rot: [0.08, 0.10, 0.16], len: 0.64, pairs: 11, sc: 1.02 },
+        { pos: [-0.04, 0.02, 0.08], rot: [0.22, -0.20, -0.24], len: 0.58, pairs: 11, sc: 0.98 },
       ];
       for (const c of cfgs) {
         const f = buildSculptedPalmFrond(c.len, leafMat, spineMat, c.pairs, c.sc);
@@ -1606,9 +1645,9 @@ export class BeachLobbyScene {
       const mirror = new THREE.Group();
       mirror.scale.x = -1;
       const cfgs = [
-        { pos: [-0.02, 0.08, 0.02], rot: [0.16, -0.08, -0.02], len: 0.64, pairs: 9, sc: 1.06 },
-        { pos: [0.02, -0.04, 0.06], rot: [0.22, -0.14, -0.34], len: 0.56, pairs: 8, sc: 1.00 },
-        { pos: [0.04, 0.16, -0.04], rot: [0.08, 0.10, 0.14], len: 0.56, pairs: 8, sc: 0.98 },
+        { pos: [-0.02, 0.08, 0.02], rot: [0.16, -0.08, -0.02], len: 0.66, pairs: 12, sc: 1.08 },
+        { pos: [0.02, -0.04, 0.06], rot: [0.22, -0.14, -0.34], len: 0.58, pairs: 11, sc: 1.02 },
+        { pos: [0.04, 0.16, -0.04], rot: [0.08, 0.10, 0.14], len: 0.58, pairs: 11, sc: 1.00 },
       ];
       for (const c of cfgs) {
         const f = buildSculptedPalmFrond(c.len, leafMat, spineMat, c.pairs, c.sc);
@@ -1631,6 +1670,36 @@ export class BeachLobbyScene {
     this.palmLeft.visible = isLobby;
     this.palmRight.visible = isLobby;
     this.palmShadowMesh.visible = isLobby;
+    this.crab.setMode(mode);
+    this.crab.root.visible = true;
+    this.crab.update(0.016, {
+      getShoreZ: (x) => this.getShoreZ(x),
+      getSandY: (x, z) => this.getSandY(x, z),
+    });
+  }
+
+  /** Returns true when a lobby pointer/touch lands on the patrolling beach crab. */
+  hitTestCrab(sx: number, sy: number): boolean {
+    if (!this.crab.root.visible) return false;
+    this.crab.getWorldCenter(this.crabScreenTmp).project(this.camera);
+    const cx = (this.crabScreenTmp.x * 0.5 + 0.5) * this.viewW;
+    const cy = (-this.crabScreenTmp.y * 0.5 + 0.5) * this.viewH;
+    const hitR = Math.max(44, Math.min(72, this.viewW * 0.13));
+    return Math.hypot(sx - cx, sy - cy) <= hitR;
+  }
+
+  /** Triggers the coral crab's cute startled jump & double claw wave! */
+  pokeCrab(): void {
+    this.crab.poke();
+  }
+
+  /** Returns the coral crab's current 2D screen position (useful for QA close-up inspection). */
+  getCrabScreenPos(): [number, number] {
+    this.crab.getWorldCenter(this.crabScreenTmp).project(this.camera);
+    return [
+      (this.crabScreenTmp.x * 0.5 + 0.5) * this.viewW,
+      (-this.crabScreenTmp.y * 0.5 + 0.5) * this.viewH,
+    ];
   }
 
   resize(w: number, h: number): void {
@@ -1749,6 +1818,12 @@ export class BeachLobbyScene {
     this.palmLeft.rotation.z = swayL;
     this.palmRight.rotation.z = Math.cos(this.clock * 1.08 + 0.5) * 0.028;
     this.palmShadowMesh.rotation.z = swayL * 0.6;
+
+    // Live rigged 3D coral crab scuttling along the glossy wet tide strip & waving claws!
+    this.crab.update(cdt, {
+      getShoreZ: (x) => this.getShoreZ(x),
+      getSandY: (x, z) => this.getSandY(x, z),
+    });
   }
 
   render(renderer: THREE.WebGLRenderer): void {

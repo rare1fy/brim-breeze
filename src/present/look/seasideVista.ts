@@ -15,355 +15,260 @@ import {
 } from './materials';
 import type { BlendedWeather } from './weather';
 import {
+  buildAcnhWildflowerGeo,
   buildSculptedAcnhSailboat,
   buildSculptedAcnhTerracePair,
-  buildSculptedPalmFrond,
+  buildSculptedAcnhTreeCrownGeo,
+  buildSculptedCoastalBoulderGeo,
+  buildSculptedHardwoodTrunkGeo,
+  buildSculptedHeartPeachGeo,
+  buildSculptedLeafletGeo,
+  buildSculptedPalmFrondGeos,
   buildSculptedPalmTrunkGeo,
+  buildSculptedTropicalBushGeo,
   getAcnhCliffTextures,
   getAcnhFoliageTextures,
   getAcnhTurfTextures,
   getPalmBarkTextures,
   getPalmLeafletTextures,
   makeAcnhMat,
+  mergeSculptedGeos,
+  placeSculptedGeo,
 } from '../models/acnhSculpt';
 
-/** Builds a plump sculpted heart-cleft Animal Crossing Peach fruit with blush gradient + tiny twin leaves! */
-function buildSculptedPeachParts(cx: number, cy: number, cz: number, parts: BakePart[]): void {
-  const cheekGeo = new THREE.SphereGeometry(0.115, 10, 10);
-  // Twin slightly overlapping cheeks create the iconic adorable cleft peach silhouette!
-  parts.push({
-    geo: cheekGeo,
-    color: 0xff9a8c,
-    ao: [-0.11, 0.11, 0.86, 1.0],
-    pos: [cx - 0.036, cy, cz],
-    scale: [0.88, 1.08, 0.94],
-  });
-  parts.push({
-    geo: cheekGeo,
-    color: 0xffb296,
-    ao: [-0.11, 0.11, 0.88, 1.0],
-    pos: [cx + 0.036, cy, cz],
-    scale: [0.88, 1.08, 0.94],
-  });
-  // Cute tiny pointed bottom peach tip
-  const tipGeo = new THREE.ConeGeometry(0.056, 0.075, 8);
-  tipGeo.rotateX(Math.PI);
-  parts.push({ geo: tipGeo, color: 0xffc69c, pos: [cx, cy - 0.095, cz] });
-  // Tiny green stem leaf perched on top
-  const tinyLeaf = new THREE.SphereGeometry(0.052, 8, 6);
-  tinyLeaf.scale(1.45, 0.32, 0.72);
-  parts.push({ geo: tinyLeaf, color: 0x6ac654, pos: [cx + 0.05, cy + 0.11, cz + 0.02], rot: [0.15, 0.25, 0.45] });
-  cheekGeo.dispose();
-  tipGeo.dispose();
-  tinyLeaf.dispose();
+interface IslandClusterRig {
+  root: THREE.Group;
+  palmCrown: THREE.Group;
 }
 
-/** Builds ONE rich island cove cluster split into 2 crisp meshes:
- *  1) Matte sculpted trunks, feather-notched palm fronds, coconuts, peaches, grassy hillock & wildflowers
- *  2) Leaf-textured multi-cluster Animal Crossing peach tree botanical canopy!
+interface IslandSharedMats {
+  matteMat: THREE.MeshStandardMaterial;
+  canopyMat: THREE.MeshStandardMaterial;
+  cliffMat: THREE.MeshStandardMaterial;
+  turfMat: THREE.MeshStandardMaterial;
+  palmBarkMat: THREE.MeshStandardMaterial;
+  palmLeafLowMat: THREE.MeshStandardMaterial;
+  palmLeafHighMat: THREE.MeshStandardMaterial;
+  spineMat: THREE.MeshStandardMaterial;
+}
+
+/** Builds ONE rich multi-tier sculpted ACNH coastal cove cluster batched into just 9 draw calls (ZERO visual loss!):
+ *  - Dual-tier terraced terracotta bluff + plush rolled clover turf + curving golden sand spit + coastal boulders
+ *  - Ruffled leaf-textured tropical hibiscus bushes + cupped 5-petal island hibiscus blooms + miniature mooring post
+ *  - Lush 11-frond swaying Coconut Palm (broader overlapping V-folded backlit fronds, dimpled coconuts & ringed trunk)
+ *  - Curved root-flared Y-forked Peach Tree with 13-lobe fluffy leaf canopy & 5 continuous sculpted heart-cleft peaches!
  */
 function buildRichAcnhIslandCluster(
   dir: 1 | -1,
-  matteMat: THREE.MeshStandardMaterial,
-  canopyMat: THREE.MeshStandardMaterial,
-): THREE.Group {
+  shared: IslandSharedMats,
+): IslandClusterRig {
   const group = new THREE.Group();
   const solidParts: BakePart[] = [];
+  const vertexSolidGeos: THREE.BufferGeometry[] = [];
 
-  // ── 1. Authentic Sculpted ACNH Terracotta Fluted Cliff Bluff + Overhanging Scalloped Clover Turf Cap! ──
-  const cliffTex = getAcnhCliffTextures();
-  const turfTex = getAcnhTurfTextures();
-  const barkTex = getPalmBarkTextures();
-  const leafTex = getPalmLeafletTextures();
+  // ── 1. Dual-Tier Sculpted ACNH Terraced Coastal Headland (batched: 1 cliff DC + 1 turf DC!) ──
+  const mainTier = buildSculptedAcnhTerracePair(1.78, 1.36, 0.36, 10, dir > 0 ? 5 : 13);
+  const upperTier = buildSculptedAcnhTerracePair(1.16, 0.88, 0.42, 8, dir > 0 ? 11 : 21);
 
-  const { cliffGeo, turfGeo } = buildSculptedAcnhTerracePair(1.74, 1.32, 0.34, 10, dir > 0 ? 5 : 13);
-  const cliffMat = makeAcnhMat(
-    {
-      map: cliffTex.map,
-      normalMap: cliffTex.normalMap,
-      normalScale: new THREE.Vector2(0.44, 0.44),
-      vertexColors: true,
-      roughness: 0.78,
-    },
-    0.06,
-    0.08,
-  );
-  const turfMat = makeAcnhMat(
-    {
-      map: turfTex.map,
-      normalMap: turfTex.normalMap,
-      normalScale: new THREE.Vector2(0.38, 0.38),
-      vertexColors: true,
-      roughness: 0.70,
-    },
-    0.10,
-    0.07,
-  );
-  const cliffMesh = new THREE.Mesh(cliffGeo, cliffMat);
-  cliffMesh.position.set(-dir * 0.55, -1.72, -0.35);
-  const turfMesh = new THREE.Mesh(turfGeo, turfMat);
-  turfMesh.position.set(-dir * 0.55, -1.72, -0.35);
-  group.add(cliffMesh, turfMesh);
+  const cMain = placeSculptedGeo(mainTier.cliffGeo, [-dir * 0.55, -1.72, -0.35]);
+  const cUpper = placeSculptedGeo(upperTier.cliffGeo, [-dir * 1.18, -1.52, -0.96]);
+  group.add(new THREE.Mesh(mergeSculptedGeos([cMain, cUpper]), shared.cliffMat));
+  mainTier.cliffGeo.dispose();
+  upperTier.cliffGeo.dispose();
+  cMain.dispose();
+  cUpper.dispose();
 
-  // Smooth sculpted golden sand apron hugging the waterline under the rounded terracotta cliff
-  const apronGeo = new THREE.SphereGeometry(2.14, 48, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
-  apronGeo.scale(1.06, 0.08, 0.76);
+  const tMain = placeSculptedGeo(mainTier.turfGeo, [-dir * 0.55, -1.72, -0.35]);
+  const tUpper = placeSculptedGeo(upperTier.turfGeo, [-dir * 1.18, -1.52, -0.96]);
+  group.add(new THREE.Mesh(mergeSculptedGeos([tMain, tUpper]), shared.turfMat));
+  mainTier.turfGeo.dispose();
+  upperTier.turfGeo.dispose();
+  tMain.dispose();
+  tUpper.dispose();
+
+  // Smooth sculpted golden sand beach apron + curving coastal sandbar spit
+  const apronGeo = new THREE.SphereGeometry(2.22, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  apronGeo.scale(1.08, 0.085, 0.78);
   solidParts.push({
     geo: apronGeo,
     color: 0xf4d596,
     ao: [0, 0.16, 0.88, 1.0],
-    pos: [-dir * 0.55, -1.75, -0.30],
+    pos: [-dir * 0.55, -1.76, -0.30],
   });
   apronGeo.dispose();
 
-  // Cute round scalloped leafy shoreline shrubs (fresh ACNH spring green!)
-  const shrubGeo = new THREE.SphereGeometry(0.28, 12, 10);
-  const shrubCfgs: Array<[number, number, number, number, number]> = [
-    [-dir * 0.48, -1.16, -0.18, 1.25, 0x3c9a40],
-    [-dir * 0.85, -1.10, -0.10, 1.05, 0x5aad48],
-    [-dir * 1.24, -1.14, -0.22, 1.18, 0x358f3c],
-    [dir * 0.24, -1.24, -0.12, 0.82, 0x4fa745],
+  // Water-worn coastal sandstone boulders & pebbles (merged directly into vertexSolidGeos -> 0 extra DC!)
+  const boulderCfgs: Array<[number, number, number, number, [number, number, number]]> = [
+    [0.28, 0.16, 0.22, dir > 0 ? 3 : 9, [dir * 0.74, -1.52, 0.16]],
+    [0.18, 0.11, 0.15, dir > 0 ? 7 : 15, [dir * 0.96, -1.57, 0.24]],
+    [0.22, 0.13, 0.18, dir > 0 ? 12 : 4, [-dir * 0.08, -1.48, 0.42]],
   ];
-  for (const [sx, sy, sz, sc, col] of shrubCfgs) {
-    solidParts.push({ geo: shrubGeo, color: col, ao: [-0.28, 0.28, 0.80, 1.0], pos: [sx, sy, sz], scale: [sc * 1.15, sc * 0.82, sc] });
+  for (const [rx, ry, rz, sd, pos] of boulderCfgs) {
+    const raw = buildSculptedCoastalBoulderGeo(rx, ry, rz, sd);
+    vertexSolidGeos.push(placeSculptedGeo(raw, pos));
+    raw.dispose();
   }
-  shrubGeo.dispose();
 
-  // Adorable tiny white & butter-yellow blooming island wildflowers on the mound!
-  const petalGeo = new THREE.SphereGeometry(0.042, 6, 6);
-  const flCenterGeo = new THREE.SphereGeometry(0.036, 6, 6);
-  const flowerSpots: Array<[number, number, number, number]> = [
-    [-dir * 0.22, -1.12, 0.12, 0xfffaf0],
-    [-dir * 0.62, -1.04, 0.16, 0xffd8e4],
-    [-dir * 1.04, -1.08, 0.10, 0xfffaf0],
+  // Miniature weathered beach mooring post + hemp rope loop standing cleanly on the left golden sand spit!
+  if (dir > 0) {
+    const postGeo = new THREE.CylinderGeometry(0.056, 0.068, 0.44, 9);
+    const ropeCoil = new THREE.TorusGeometry(0.064, 0.017, 7, 14);
+    ropeCoil.rotateX(Math.PI * 0.5);
+    solidParts.push({ geo: postGeo, color: 0xbc8856, ao: [-0.22, 0.22, 0.82, 1.0], pos: [1.14, -1.52, 0.24], rot: [0.06, 0, -0.10] });
+    solidParts.push({ geo: ropeCoil, color: 0xf0d6a8, pos: [1.13, -1.40, 0.24], rot: [0.06, 0, -0.10] });
+    solidParts.push({ geo: ropeCoil, color: 0xe2c28e, pos: [1.13, -1.44, 0.24], rot: [0.06, 0, -0.10] });
+    postGeo.dispose();
+    ropeCoil.dispose();
+  }
+
+  // Ruffled botanical leaf-textured tropical bushes + peach crown merged into ONE foliage draw call!
+  const foliageGeos: THREE.BufferGeometry[] = [];
+  const bushCfgs: Array<[number, number, number, number, number]> = [
+    [-dir * 0.46, -1.18, -0.14, 0.34, 3],
+    [-dir * 0.88, -1.10, -0.06, 0.29, 7],
+    [-dir * 1.28, -1.14, -0.18, 0.33, 11],
+    [dir * 0.26, -1.24, -0.08, 0.24, 15],
   ];
-  for (const [fx, fy, fz, pCol] of flowerSpots) {
-    solidParts.push({ geo: flCenterGeo, color: 0xffd24c, pos: [fx, fy + 0.015, fz] });
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2;
-      solidParts.push({
-        geo: petalGeo,
-        color: pCol,
-        pos: [fx + Math.cos(a) * 0.055, fy, fz + Math.sin(a) * 0.055],
-        scale: [1.0, 0.55, 1.0],
-      });
-    }
+  for (const [bx, by, bz, br, seed] of bushCfgs) {
+    const raw = buildSculptedTropicalBushGeo(br, seed);
+    foliageGeos.push(placeSculptedGeo(raw, [bx, by, bz]));
+    raw.dispose();
   }
-  petalGeo.dispose();
-  flCenterGeo.dispose();
 
-  // ── 2. High-Craft Continuous Sculpted Ringed-Bark Coconut Palm Tree + Broad V-Folded Botanical Fronds! ──
+  // Sculpted 5-petal coral & sunny-yellow hibiscus flowers merged into vertexSolidGeos (saves 48 DC across both islands!)
+  const hibiscusSpots: Array<[number, number, number, number, number]> = [
+    [-dir * 0.24, -1.10, 0.16, 0xff7c96, 1.15],
+    [-dir * 0.62, -1.00, 0.20, 0xffe054, 1.08],
+    [-dir * 1.02, -1.06, 0.14, 0xfffaf0, 1.02],
+    [dir * 0.22, -1.18, 0.12, 0xff9278, 0.95],
+  ];
+  for (const [fx, fy, fz, col, fsc] of hibiscusSpots) {
+    const raw = buildAcnhWildflowerGeo(col, 0xff9a34);
+    vertexSolidGeos.push(placeSculptedGeo(raw, [fx, fy, fz], undefined, [fsc, fsc, fsc]));
+    raw.dispose();
+  }
+
+  // ── 2. Lush Swaying 11-Frond Sculpted Ringed-Bark Coconut Palm Tree! ──
   const trunkCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(dir * 0.04, -1.32, 0.08),
+    new THREE.Vector3(dir * 0.04, -1.34, 0.08),
     new THREE.Vector3(dir * 0.18, -0.68, 0.08),
     new THREE.Vector3(dir * 0.30, -0.02, 0.08),
     new THREE.Vector3(dir * 0.36, 0.58, 0.08),
   ]);
-  const palmBarkMat = makeAcnhMat(
-    {
-      map: barkTex.map,
-      normalMap: barkTex.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      vertexColors: true,
-      roughness: 0.80,
-    },
-    0.06,
-    0.08,
-  );
-  const palmTrunkMesh = new THREE.Mesh(buildSculptedPalmTrunkGeo(trunkCurve, 0.168, 0.105, 8, 14, 0.14), palmBarkMat);
-  group.add(palmTrunkMesh);
+  const palmTrunkGeo = buildSculptedPalmTrunkGeo(trunkCurve, 0.175, 0.105, 8, 12, 0.14);
 
   const crownPt = trunkCurve.getPointAt(1.0);
   const crownX = crownPt.x + dir * 0.02;
   const crownY = crownPt.y + 0.06;
   const crownZ = crownPt.z;
 
-  // 3 Plump Coconuts with cute dark cap dots tucked snugly under the palm crown
-  const cocoGeo = new THREE.SphereGeometry(0.125, 12, 10);
-  const capGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.025, 8);
+  // Independently swaying palm canopy crown batched into just 4 draw calls (coconuts + low blades + high blades + spines)!
+  const palmCrown = new THREE.Group();
+  palmCrown.position.set(crownX, crownY, crownZ);
+  group.add(palmCrown);
+
+  const cocoParts: BakePart[] = [];
+  const cocoGeo = new THREE.SphereGeometry(0.132, 11, 9);
+  const capGeo = new THREE.CylinderGeometry(0.046, 0.058, 0.028, 8);
   for (const [ox, oy, oz] of [
     [-0.12, -0.07, 0.12],
     [0.12, -0.06, 0.11],
     [0.0, -0.12, -0.07],
   ] as [number, number, number][]) {
-    solidParts.push({
+    cocoParts.push({
       geo: cocoGeo,
-      color: 0x9f6b40,
-      ao: [-0.12, 0.12, 0.78, 1.0],
-      pos: [crownX + ox, crownY + oy, crownZ + oz],
-      scale: [0.95, 1.08, 0.95],
+      color: 0x9c663b,
+      ao: [-0.13, 0.13, 0.76, 1.0],
+      pos: [ox, oy, oz],
+      scale: [0.95, 1.10, 0.95],
     });
-    solidParts.push({ geo: capGeo, color: 0x6e472a, pos: [crownX + ox, crownY + oy + 0.11, crownZ + oz] });
+    cocoParts.push({ geo: capGeo, color: 0x6b4528, pos: [ox, oy + 0.12, oz] });
   }
+  const sproutLeaf = buildSculptedLeafletGeo(0.32, 0.095, 0.06, 5);
+  cocoParts.push({ geo: sproutLeaf, color: 0x90d658, pos: [0, 0.16, 0], rot: [0.1, 0.4, 1.18] });
+  cocoParts.push({ geo: sproutLeaf, color: 0x7ac64c, pos: [0, 0.14, 0], rot: [-0.12, -1.8, 1.12] });
+  palmCrown.add(new THREE.Mesh(bakeAndMerge(cocoParts), shared.matteMat));
   cocoGeo.dispose();
   capGeo.dispose();
+  sproutLeaf.dispose();
 
-  // 9 Layered Sculpted V-Folded Arched Botanical Palm Fronds (lower lush emerald tier + upper backlit lime tier!)
-  const palmLeafLowMat = makeAcnhMat(
-    {
-      map: leafTex.map,
-      normalMap: leafTex.normalMap,
-      normalScale: new THREE.Vector2(0.70, 0.70),
-      color: 0xdff2d8,
-      vertexColors: true,
-      emissive: new THREE.Color(0x285a0c),
-      emissiveIntensity: 0.12,
-      roughness: 0.50,
-      side: THREE.DoubleSide,
-    },
-    0.08,
-    0.06,
-  );
-  const palmLeafHighMat = makeAcnhMat(
-    {
-      map: leafTex.map,
-      normalMap: leafTex.normalMap,
-      normalScale: new THREE.Vector2(0.70, 0.70),
-      color: 0xf4ffd8,
-      vertexColors: true,
-      emissive: new THREE.Color(0x467e14),
-      emissiveIntensity: 0.18,
-      roughness: 0.46,
-      side: THREE.DoubleSide,
-    },
-    0.10,
-    0.05,
-  );
-  const spineMat = makeAcnhMat({ color: 0x9ed85e, roughness: 0.54 }, 0.05, 0.05);
+  const lowBase = buildSculptedPalmFrondGeos(1.52, 12, 1.08);
+  const highBase = buildSculptedPalmFrondGeos(1.30, 11, 1.02);
+  const lowBladeGeos: THREE.BufferGeometry[] = [];
+  const highBladeGeos: THREE.BufferGeometry[] = [];
+  const spineGeos: THREE.BufferGeometry[] = [];
 
-  const lowerAngles = [-0.35, 0.85, 2.05, 3.25, 4.55];
+  const lowerAngles = [-0.42, 0.62, 1.68, 2.74, 3.80, 4.86];
   for (let i = 0; i < lowerAngles.length; i++) {
-    const f = buildSculptedPalmFrond(1.48, palmLeafLowMat, spineMat, 8, 1.06);
-    f.position.set(crownX, crownY + 0.04, crownZ);
-    f.rotation.set(0.06, lowerAngles[i], -0.10);
-    group.add(f);
+    lowBladeGeos.push(placeSculptedGeo(lowBase.bladeGeo, [0, 0.04, 0], [0.06, lowerAngles[i], -0.10]));
+    spineGeos.push(placeSculptedGeo(lowBase.spineGeo, [0, 0.04, 0], [0.06, lowerAngles[i], -0.10]));
   }
-  const upperAngles = [0.22, 1.65, 3.05, 4.65];
+  const upperAngles = [0.08, 1.34, 2.60, 3.86, 5.12];
   for (let i = 0; i < upperAngles.length; i++) {
-    const f = buildSculptedPalmFrond(1.26, palmLeafHighMat, spineMat, 7, 0.98);
-    f.position.set(crownX, crownY + 0.13, crownZ);
-    f.rotation.set(0.05, upperAngles[i], 0.18);
-    group.add(f);
+    highBladeGeos.push(placeSculptedGeo(highBase.bladeGeo, [0, 0.14, 0], [0.05, upperAngles[i], 0.19]));
+    spineGeos.push(placeSculptedGeo(highBase.spineGeo, [0, 0.14, 0], [0.05, upperAngles[i], 0.19]));
   }
-  // Cute tiny upright center sprout curl at apex of palm crown
-  const sproutGeo = new THREE.ConeGeometry(0.055, 0.28, 7);
-  solidParts.push({ geo: sproutGeo, color: 0x84c25a, pos: [crownX, crownY + 0.24, crownZ], rot: [0.1, 0, -dir * 0.14] });
-  sproutGeo.dispose();
+  lowBase.bladeGeo.dispose();
+  lowBase.spineGeo.dispose();
+  highBase.bladeGeo.dispose();
+  highBase.spineGeo.dispose();
 
-  // ── 3. High-Craft Animal Crossing Botanical Peach Fruit Tree ──
-  const pTreeX = -dir * 1.12;
-  const pTreeZ = -0.45;
-  // Tapered organic flared trunk + two cute short Y-branches
-  const trunkPts = [
-    new THREE.Vector2(0.28, -0.62),
-    new THREE.Vector2(0.21, -0.42),
-    new THREE.Vector2(0.16, 0.08),
-    new THREE.Vector2(0.18, 0.56),
-    new THREE.Vector2(0.13, 0.66),
-  ];
-  const pTrunkGeo = new THREE.LatheGeometry(trunkPts, 14);
-  solidParts.push({
-    geo: pTrunkGeo,
-    color: 0xb67d4f,
-    ao: [-0.62, 0.66, 0.78, 1.0],
-    pos: [pTreeX, -0.74, pTreeZ],
-  });
-  const branchGeo = new THREE.CylinderGeometry(0.075, 0.105, 0.42, 10);
-  solidParts.push({ geo: branchGeo, color: 0xaa7246, pos: [pTreeX - 0.16, -0.10, pTreeZ], rot: [0, 0, 0.55] });
-  solidParts.push({ geo: branchGeo, color: 0xaa7246, pos: [pTreeX + 0.16, -0.08, pTreeZ], rot: [0, 0, -0.52] });
-  pTrunkGeo.dispose();
-  branchGeo.dispose();
+  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(lowBladeGeos), shared.palmLeafLowMat));
+  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(highBladeGeos), shared.palmLeafHighMat));
+  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(spineGeos), shared.spineMat));
+  for (const g of lowBladeGeos) g.dispose();
+  for (const g of highBladeGeos) g.dispose();
+  for (const g of spineGeos) g.dispose();
 
-  // 5 Adorable Heart-Cleft Blush Peaches hanging visibly on the front of the leafy crown!
+  // ── 3. Organic Curved Root-Flared Y-Forked ACNH Peach Tree + Continuous Heart-Cleft Peaches! ──
+  // Positioned cleanly inside the portrait coastal frame beside the palm trunk so the lush canopy & blush peaches shine!
+  const pTreeX = -dir * 0.64;
+  const pTreeZ = -0.68;
+  const rawHardwood = buildSculptedHardwoodTrunkGeo(0.96, 0.22, 0.12, dir > 0 ? 1 : 2);
+  const placedHardwood = placeSculptedGeo(rawHardwood, [pTreeX, -1.36, pTreeZ]);
+  rawHardwood.dispose();
+  // Merge palm trunk + peach hardwood trunk into ONE single bark draw call!
+  group.add(new THREE.Mesh(mergeSculptedGeos([palmTrunkGeo, placedHardwood]), shared.palmBarkMat));
+  palmTrunkGeo.dispose();
+  placedHardwood.dispose();
+
+  const rawCrown = buildSculptedAcnhTreeCrownGeo(1.42, dir > 0 ? 3 : 9);
+  foliageGeos.push(placeSculptedGeo(rawCrown, [pTreeX, -0.82, pTreeZ]));
+  rawCrown.dispose();
+  group.add(new THREE.Mesh(mergeSculptedGeos(foliageGeos), shared.canopyMat));
+  for (const g of foliageGeos) g.dispose();
+
+  // 5 Continuous Sculpted Heart-Cleft Blush Peaches seated flush on the front-inner foliage lobes (0 extra DC!)
+  const sharedPeachGeo = buildSculptedHeartPeachGeo(0.148);
+  const peachLeafGeo = buildSculptedLeafletGeo(0.14, 0.066, 0.025, 4);
   const peachSpots: Array<[number, number, number]> = [
-    [-0.44, 0.06, 0.50],
-    [0.36, 0.12, 0.52],
-    [-0.04, 0.46, 0.54],
-    [-0.36, 0.44, 0.42],
-    [0.42, 0.42, 0.38],
+    [dir * 0.18, -0.26, 0.44],
+    [dir * 0.42, -0.02, 0.40],
+    [-dir * 0.16, -0.18, 0.46],
+    [dir * 0.06, 0.14, 0.44],
+    [-dir * 0.34, 0.08, 0.38],
   ];
   for (const [fx, fy, fz] of peachSpots) {
-    buildSculptedPeachParts(pTreeX + fx, fy, pTreeZ + fz, solidParts);
+    vertexSolidGeos.push(
+      placeSculptedGeo(sharedPeachGeo, [pTreeX + fx, fy, pTreeZ + fz], [0.08, fx * 0.6, -fx * 0.25]),
+    );
+    solidParts.push({
+      geo: peachLeafGeo,
+      color: 0x5cc84c,
+      pos: [pTreeX + fx + 0.02, fy + 0.135, pTreeZ + fz + 0.02],
+      rot: [0.18, 0.4, 0.35],
+    });
   }
+  sharedPeachGeo.dispose();
+  peachLeafGeo.dispose();
 
-  // Build Textured 15-Lobe Botanical Leaf Canopy (uses upgraded ACNH scalloped leaf texture + normalMap!)
-  const puffGeo = new THREE.SphereGeometry(0.42, 16, 12);
-  const canopyNodes: Array<[number, number, number, number, number, number]> = [
-    // Lush lower scalloped leafy skirt ring
-    [-0.56, 0.02, 0.04, 1.02, 0.86, 0.92],
-    [0.56, 0.04, 0.04, 1.02, 0.86, 0.92],
-    [-0.22, -0.04, 0.24, 0.96, 0.82, 0.88],
-    [0.24, -0.02, 0.22, 0.96, 0.82, 0.88],
-    [0.0, 0.02, -0.22, 1.12, 0.90, 0.95],
-    // Rich mid cloud lobes (classic ACNH triple-cloud botanical fullness!)
-    [-0.44, 0.30, 0.14, 0.96, 0.90, 0.92],
-    [0.44, 0.32, 0.14, 0.96, 0.90, 0.92],
-    [0.0, 0.26, 0.28, 0.94, 0.86, 0.88],
-    [-0.64, 0.22, -0.06, 0.84, 0.82, 0.84],
-    [0.64, 0.24, -0.06, 0.84, 0.82, 0.84],
-    // Sunlit plump crown top tufts
-    [-0.22, 0.56, 0.08, 0.88, 0.86, 0.88],
-    [0.22, 0.58, 0.08, 0.88, 0.86, 0.88],
-    [0.0, 0.68, 0.04, 0.94, 0.84, 0.90],
-    [-0.36, 0.48, -0.14, 0.82, 0.80, 0.84],
-    [0.36, 0.50, -0.14, 0.82, 0.80, 0.84],
-  ];
+  const bakedSolid = bakeAndMerge(solidParts);
+  const mergedSolid = mergeSculptedGeos([bakedSolid, ...vertexSolidGeos]);
+  bakedSolid.dispose();
+  for (const g of vertexSolidGeos) g.dispose();
+  group.add(new THREE.Mesh(mergedSolid, shared.matteMat));
 
-  // Merge canopy while preserving UVs and applying gentle top-to-bottom leafy sunlight vertex colors!
-  const uvGeos: THREE.BufferGeometry[] = [];
-  const tmpCol = new THREE.Color();
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  for (const [cx, cy, cz, sx, sy, sz] of canopyNodes) {
-    const g = puffGeo.index ? puffGeo.toNonIndexed() : puffGeo.clone();
-    m4.compose(new THREE.Vector3(pTreeX + cx, cy, pTreeZ + cz), q, new THREE.Vector3(sx, sy, sz));
-    g.applyMatrix4(m4);
-    const posAttr = g.attributes.position;
-    const cols = new Float32Array(posAttr.count * 3);
-    for (let i = 0; i < posAttr.count; i++) {
-      const yNorm = THREE.MathUtils.clamp((posAttr.getY(i) + 0.35) / 1.38, 0, 1);
-      // Joyful ACNH spring apple-lime crown top -> vivid fresh emerald underside!
-      tmpCol.setRGB(
-        THREE.MathUtils.lerp(0.10, 0.36, yNorm),
-        THREE.MathUtils.lerp(0.30, 0.68, yNorm),
-        THREE.MathUtils.lerp(0.08, 0.16, yNorm),
-      );
-      cols[i * 3] = tmpCol.r;
-      cols[i * 3 + 1] = tmpCol.g;
-      cols[i * 3 + 2] = tmpCol.b;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    uvGeos.push(g);
-  }
-  puffGeo.dispose();
-
-  // Concatenate canopy geometries cleanly preserving position, normal, uv, color (1 draw call!)
-  const totalVerts = uvGeos.reduce((s, g) => s + g.attributes.position.count, 0);
-  const posArr = new Float32Array(totalVerts * 3);
-  const normArr = new Float32Array(totalVerts * 3);
-  const uvArr = new Float32Array(totalVerts * 2);
-  const colArr = new Float32Array(totalVerts * 3);
-  let off = 0;
-  for (const g of uvGeos) {
-    const cnt = g.attributes.position.count;
-    posArr.set(g.attributes.position.array as Float32Array, off * 3);
-    normArr.set(g.attributes.normal.array as Float32Array, off * 3);
-    uvArr.set(g.attributes.uv.array as Float32Array, off * 2);
-    colArr.set(g.attributes.color.array as Float32Array, off * 3);
-    off += cnt;
-    g.dispose();
-  }
-  const mergedCanopy = new THREE.BufferGeometry();
-  mergedCanopy.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-  mergedCanopy.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-  mergedCanopy.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-  mergedCanopy.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-
-  const solidMesh = new THREE.Mesh(bakeAndMerge(solidParts), matteMat);
-  const canopyMesh = new THREE.Mesh(mergedCanopy, canopyMat);
-  group.add(solidMesh, canopyMesh);
-
-  return group;
+  return { root: group, palmCrown };
 }
 
 export class MiamiSeasideVista {
@@ -376,6 +281,9 @@ export class MiamiSeasideVista {
   private readonly skyFill: THREE.DirectionalLight;
   private readonly islandLeft: THREE.Group;
   private readonly islandRight: THREE.Group;
+  private readonly palmCrownLeft: THREE.Group;
+  private readonly palmCrownRight: THREE.Group;
+  private readonly farIsletMat: THREE.MeshBasicMaterial;
   private readonly awningGroup = new THREE.Group();
   private readonly fairyGroup = new THREE.Group();
   private readonly fairyBulbMats: THREE.MeshBasicMaterial[] = [];
@@ -682,47 +590,138 @@ export class MiamiSeasideVista {
     // 2. Mint-and-Cream Striped Scalloped Beach Cafe Awning Valance across the top!
     this.scene.add(this.awningGroup);
 
-    // 3. Rich High-Craft Botanical ACNH Palm & Peach Fruit Tree Islands flanking left & right!
+    // 3. Rich High-Craft Botanical ACNH Palm & Peach Fruit Tree Islands flanking left & right (shared materials + batched!)
     const leafTex = getAcnhFoliageTextures();
-    const canopyMat = makeAcnhMat(
-      {
-        map: leafTex.map,
-        normalMap: leafTex.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        color: 0xffffff,
-        roughness: 0.66,
-        vertexColors: true,
-      },
-      0.10,
-      0.08,
-    );
+    const cliffTex = getAcnhCliffTextures();
+    const turfTex = getAcnhTurfTextures();
+    const barkTex = getPalmBarkTextures();
+    const palmLeafTex = getPalmLeafletTextures();
+    const sharedIslandMats: IslandSharedMats = {
+      matteMat: mats.matteDessert,
+      canopyMat: makeAcnhMat(
+        {
+          map: leafTex.map,
+          normalMap: leafTex.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          color: 0xffffff,
+          roughness: 0.66,
+          vertexColors: true,
+        },
+        0.10,
+        0.08,
+      ),
+      cliffMat: makeAcnhMat(
+        {
+          map: cliffTex.map,
+          normalMap: cliffTex.normalMap,
+          normalScale: new THREE.Vector2(0.44, 0.44),
+          vertexColors: true,
+          roughness: 0.78,
+        },
+        0.06,
+        0.08,
+      ),
+      turfMat: makeAcnhMat(
+        {
+          map: turfTex.map,
+          normalMap: turfTex.normalMap,
+          normalScale: new THREE.Vector2(0.38, 0.38),
+          vertexColors: true,
+          roughness: 0.70,
+        },
+        0.10,
+        0.07,
+      ),
+      palmBarkMat: makeAcnhMat(
+        {
+          map: barkTex.map,
+          normalMap: barkTex.normalMap,
+          normalScale: new THREE.Vector2(0.95, 0.95),
+          vertexColors: true,
+          roughness: 0.80,
+        },
+        0.06,
+        0.08,
+      ),
+      palmLeafLowMat: makeAcnhMat(
+        {
+          map: palmLeafTex.map,
+          normalMap: palmLeafTex.normalMap,
+          normalScale: new THREE.Vector2(0.72, 0.72),
+          color: 0xdff4d6,
+          vertexColors: true,
+          emissive: new THREE.Color(0x2a620d),
+          emissiveIntensity: 0.14,
+          roughness: 0.48,
+          side: THREE.DoubleSide,
+        },
+        0.09,
+        0.06,
+      ),
+      palmLeafHighMat: makeAcnhMat(
+        {
+          map: palmLeafTex.map,
+          normalMap: palmLeafTex.normalMap,
+          normalScale: new THREE.Vector2(0.72, 0.72),
+          color: 0xf6ffda,
+          vertexColors: true,
+          emissive: new THREE.Color(0x4a8616),
+          emissiveIntensity: 0.20,
+          roughness: 0.44,
+          side: THREE.DoubleSide,
+        },
+        0.10,
+        0.05,
+      ),
+      spineMat: makeAcnhMat({ color: 0xa2dc5e, roughness: 0.52 }, 0.05, 0.05),
+    };
 
-    this.islandLeft = buildRichAcnhIslandCluster(1, mats.matteDessert, canopyMat);
+    const leftCluster = buildRichAcnhIslandCluster(1, sharedIslandMats);
+    this.islandLeft = leftCluster.root;
+    this.palmCrownLeft = leftCluster.palmCrown;
     this.islandLeft.position.set(-2.38, 0.16, -8.5);
     this.islandLeft.scale.setScalar(0.86);
 
-    this.islandRight = buildRichAcnhIslandCluster(-1, mats.matteDessert, canopyMat);
+    const rightCluster = buildRichAcnhIslandCluster(-1, sharedIslandMats);
+    this.islandRight = rightCluster.root;
+    this.palmCrownRight = rightCluster.palmCrown;
     this.islandRight.position.set(2.38, 0.16, -8.5);
     this.islandRight.scale.setScalar(0.86);
 
     this.scene.add(this.islandLeft, this.islandRight);
 
-    // 3.5. Living Seaside Charm: Pastel Wooden Sailboat, Gliding White Seagulls & Cozy Awning Fairy Lights!
+    // 3.2. Soft Atmospheric Hazy Distant Tropical Atoll Silhouette on the far horizon (genuine 3-plane depth!)
+    const farIsletGrp = new THREE.Group();
+    this.farIsletMat = new THREE.MeshBasicMaterial({ color: 0x70c4d4, transparent: true, opacity: 0.42 });
+    const farDomeA = new THREE.SphereGeometry(1.15, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    farDomeA.scale(1.6, 0.24, 0.45);
+    const farDomeB = new THREE.SphereGeometry(0.75, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    farDomeB.scale(1.5, 0.22, 0.42);
+    const fma = new THREE.Mesh(farDomeA, this.farIsletMat);
+    const fmb = new THREE.Mesh(farDomeB, this.farIsletMat);
+    fmb.position.set(1.25, -0.02, 0);
+    farIsletGrp.add(fma, fmb);
+    farIsletGrp.position.set(0.35, -0.02, -13.5);
+    this.scene.add(farIsletGrp);
+
+    // 3.5. Living Seaside Charm: Pastel Wooden Sailboat, Tapered Arched Seagulls & Cozy Awning Fairy Lights!
     this.sailboat = this.buildPastelSailboat(mats.matteDessert);
     this.sailboat.position.set(-1.1, -0.34, -9.2);
     this.scene.add(this.sailboat);
 
     const gullMat = new THREE.MeshBasicMaterial({ color: 0xfffef8 });
-    const wingGeo = new THREE.BoxGeometry(0.11, 0.016, 0.036);
-    wingGeo.translate(0.055, 0, 0);
+    const gullWingGeo = buildSculptedLeafletGeo(0.145, 0.044, 0.032);
+    const gullBodyGeo = new THREE.SphereGeometry(0.020, 8, 6);
+    gullBodyGeo.scale(0.8, 0.7, 2.2);
     for (let i = 0; i < 3; i++) {
       const grp = new THREE.Group();
-      const leftW = new THREE.Mesh(wingGeo, gullMat);
+      grp.add(new THREE.Mesh(gullBodyGeo, gullMat));
+      const leftW = new THREE.Mesh(gullWingGeo, gullMat);
       leftW.scale.x = -1;
-      const rightW = new THREE.Mesh(wingGeo, gullMat);
+      const rightW = new THREE.Mesh(gullWingGeo, gullMat);
       grp.add(leftW, rightW);
       grp.position.set(-2.4 + i * 1.4, 0.62 + (i % 2) * 0.18, -8.8);
-      grp.scale.setScalar(0.82 - i * 0.12);
+      grp.scale.setScalar(0.84 - i * 0.12);
       this.scene.add(grp);
       this.gulls.push({ grp, leftW, rightW, phase: i * 1.9, baseY: 0.56 + i * 0.14, speed: 0.24 + i * 0.05 });
     }
@@ -822,6 +821,7 @@ export class MiamiSeasideVista {
     this.curRain = w.rainStrength;
     this.curPetal = w.petalStrength;
     this.curFirefly = w.fireflyStrength;
+    this.farIsletMat.color.copy(w.seaFar).lerp(w.skyLow, 0.42);
   }
 
   /** Builds a sculpted Animal Crossing double-ended pastel wooden sailboat with wind-billowed 3D cloth sails! */
@@ -982,10 +982,12 @@ export class MiamiSeasideVista {
     this.clock += dt;
     this.oceanUniforms.uTime.value = this.clock;
 
-    // Gentle island breeze sway (slightly livelier during rainy breeze!)
-    const sway = 0.018 + this.curRain * 0.014;
-    this.islandLeft.rotation.z = Math.sin(this.clock * 1.15) * sway;
-    this.islandRight.rotation.z = Math.cos(this.clock * 1.05 + 0.6) * sway;
+    // Gentle living tropical sea breeze swaying ONLY the palm frond crowns (keeps solid terraced cliffs firmly rooted!)
+    const sway = 0.042 + this.curRain * 0.030;
+    this.palmCrownLeft.rotation.z = Math.sin(this.clock * 1.25) * sway;
+    this.palmCrownLeft.rotation.x = Math.cos(this.clock * 0.95) * sway * 0.45;
+    this.palmCrownRight.rotation.z = Math.cos(this.clock * 1.15 + 0.6) * sway;
+    this.palmCrownRight.rotation.x = Math.sin(this.clock * 0.90 + 0.4) * sway * 0.45;
 
     // Charming pastel sailboat gently sailing & bobbing across the distant cove!
     const sailCycle = Math.sin(this.clock * 0.075 - 0.6);

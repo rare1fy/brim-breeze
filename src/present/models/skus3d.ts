@@ -1,9 +1,15 @@
-// High-craft Animal Crossing Chibi 3D Cocktail & Patisserie SKU builders!
-// Every single drink & dessert is sculpted plump, soft-beveled, rounded & huggable (zero sharp cones or blocky cubes!).
-// Shared geometry caches keep memory tiny & performance rock-solid (≤ 95 draw calls even on full boards).
+// 《满杯海风》 (Brim & Breeze) Boutique Japanese Patisserie × ACNH Sculpted 3D Cocktails & Desserts
+// Every single one of the 8 SKUs is sculpted from continuous high-craft geometry + hand-painted Canvas2D textures:
+// - Cocktails: fluted crystal glassware, dual-zone Beer-Lambert & meniscus sloshing liquid, rising fizz bubbles,
+//   half-submerged beveled crystal ice cubes, radial-segment painted citrus wheels, candy-striped bendy straws,
+//   10-rib scalloped paper cocktail umbrellas, curved-stem cherries, cupped island blossoms & V-folded mint leaves!
+// - Desserts: star-nozzle fluted piped cream swirls, continuous wavy dripping caramel glaze (ZERO sphere dots!),
+//   embedded cut strawberry hearts on shortcake sides, dimpled Amaou strawberry with 5 pointed sepals,
+//   glossy Kyoto matcha mirror dome with white-choco curl & azuki beans, 16-pleat tulip cupcake & ganache drips!
 
 import * as THREE from 'three';
 import type { SkuId } from '../../core/skus';
+import { makeCanvas } from '../../platform/index';
 import {
   applyVerticalAo,
   bakeAndMerge,
@@ -13,6 +19,7 @@ import {
   mergePlainParts,
   type SalonMaterialBank,
 } from '../look/materials';
+import { buildSculptedLeafletGeo, makeAcnhMat } from './acnhSculpt';
 
 export interface SkuMeshInstance {
   root: THREE.Group;
@@ -23,73 +30,434 @@ export interface SkuMeshInstance {
   isDessert: boolean;
 }
 
-/** Builds a plump, pillowy whipped-cream piping cloud swirl (soft rounded tip!). */
-function buildPipedSwirlGeo(
+// ══════════════════════════════════════════════════════════════════════════════
+// 1. HAND-PAINTED PROCEDURAL MICRO-TEXTURES (Citrus Segments, Candy Straw, Strawberry)
+// ══════════════════════════════════════════════════════════════════════════════
+
+function makeCitrusWheelTexture(rindHex: string, pithHex: string, pulpHex: string, pulpHiHex: string): THREE.CanvasTexture {
+  const s = 128;
+  const c = makeCanvas(s, s);
+  const ctx = c.getContext('2d')!;
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+
+  // Outer citrus rind
+  ctx.fillStyle = rindHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft cream-white pith ring
+  ctx.fillStyle = pithHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 55, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 8 juicy radial citrus pulp wedges with glossy highlight gradients!
+  const segs = 8;
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2 + 0.06;
+    const a1 = ((i + 1) / segs) * Math.PI * 2 - 0.06;
+    const g = ctx.createRadialGradient(cx, cy, 6, cx, cy, 51);
+    g.addColorStop(0.0, pulpHiHex);
+    g.addColorStop(0.75, pulpHex);
+    g.addColorStop(1.0, pulpHiHex);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos((a0 + a1) * 0.5) * 6, cy + Math.sin((a0 + a1) * 0.5) * 6);
+    ctx.arc(cx, cy, 50, a0, a1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle juicy vesicle glint arc
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 34, a0 + 0.08, a1 - 0.08);
+    ctx.stroke();
+  }
+
+  // Tiny center pith dot
+  ctx.fillStyle = pithHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCandyStripeTexture(stripeHex: string, baseHex = '#fffaf0', repeatY = 5): THREE.CanvasTexture {
+  const s = 64;
+  const c = makeCanvas(s, s);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = stripeHex;
+  for (let i = -s; i < s * 2; i += 24) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 10, 0);
+    ctx.lineTo(i + 10 + s, s);
+    ctx.lineTo(i + s, s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, repeatY);
+  return tex;
+}
+
+function makeStrawberryTexture(): THREE.CanvasTexture {
+  const s = 128;
+  const c = makeCanvas(s, s);
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, s);
+  grad.addColorStop(0.0, '#ff4d6d'); // sunny pale-rose collar near calyx
+  grad.addColorStop(0.32, '#f21b42');
+  grad.addColorStop(0.82, '#d81034');
+  grad.addColorStop(1.0, '#c20a2c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle staggered golden strawberry achenes (seeds) nestled in dark dimples!
+  for (let row = 0; row < 7; row++) {
+    const y = 16 + row * 15;
+    const cols = 8;
+    for (let col = 0; col < cols; col++) {
+      const x = ((col + (row % 2) * 0.5) / cols) * s;
+      ctx.fillStyle = 'rgba(120, 8, 22, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 1, 2.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe182';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 1.5, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 2. HIGH-CRAFT SCULPTED 3D GEOMETRY GENERATORS (Zero Primitive Clumps!)
+// ══════════════════════════════════════════════════════════════════════════════
+
+/** Builds a smooth LatheGeometry with optional vintage vertical Art-Deco flutes or scalloped flan grooves! */
+function buildFlutedLatheGeo(
+  pts: THREE.Vector2[],
+  segs: number,
+  flutes = 0,
+  fluteAmp = 0.0,
+  fluteYMin = 0,
+  fluteYMax = 1,
+): THREE.BufferGeometry {
+  const geo = new THREE.LatheGeometry(pts, segs);
+  if (flutes > 0 && fluteAmp > 0) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r < 0.025 || y < fluteYMin || y > fluteYMax) continue;
+      const tY = (y - fluteYMin) / Math.max(0.001, fluteYMax - fluteYMin);
+      const env = Math.sin(Math.min(1, Math.max(0, tY)) * Math.PI);
+      const ang = Math.atan2(z, x);
+      const mod = 1 + Math.cos(ang * flutes) * fluteAmp * env;
+      pos.setX(i, x * mod);
+      pos.setZ(i, z * mod);
+    }
+    geo.computeVertexNormals();
+  }
+  return geo;
+}
+
+/**
+ * Builds a TRUE 6-point star-nozzle fluted piped whipped-cream / buttercream swirl!
+ * Sweeps a 6-lobe star cross-section along a rising spiral so real cream ridges catch soft highlights!
+ */
+function buildStarPipedSwirlGeo(
   turns: number,
   baseRadius: number,
   height: number,
   tubeBase: number,
-  segments = 48,
+  segments = 32,
+  starLobes = 6,
 ): THREE.BufferGeometry {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const ang = t * Math.PI * 2 * turns;
-    const r = baseRadius * Math.pow(1 - t, 0.78);
+    const r = baseRadius * Math.pow(1 - t, 0.84);
     const y = t * height;
     pts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  const radialSegs = 10;
-  const geo = new THREE.TubeGeometry(curve, segments, tubeBase, radialSegs, false);
+  const frames = curve.computeFrenetFrames(segments, false);
+  const radialSegs = starLobes * 2;
+  const cols = radialSegs + 1;
+  const pos: number[] = [];
+  const idx: number[] = [];
 
-  const pos = geo.attributes.position;
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
-    const center = curve.getPointAt(t);
-    const taper = Math.max(0.32, 1 - t * 0.62); // chubby soft rounded tip instead of sharp spike!
+    const ctr = curve.getPointAt(t);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    const taper = Math.max(0.24, 1 - Math.pow(t, 1.15) * 0.72);
+    const baseTipCap = i === 0 ? 0.55 : i === segments ? 0.14 : 1.0;
+
     for (let j = 0; j <= radialSegs; j++) {
-      const idx = i * (radialSegs + 1) + j;
-      if (idx >= pos.count) continue;
-      const vx = pos.getX(idx) - center.x;
-      const vy = pos.getY(idx) - center.y;
-      const vz = pos.getZ(idx) - center.z;
-      pos.setXYZ(idx, center.x + vx * taper, center.y + vy * taper, center.z + vz * taper);
+      const phi = (j / radialSegs) * Math.PI * 2;
+      // 6-point pastry star nozzle flutes twisting softly along the cream ribbon!
+      const flute = 1.0 + 0.17 * Math.cos(phi * starLobes + t * Math.PI * 2.5);
+      const rr = tubeBase * taper * flute * baseTipCap;
+      const c = Math.cos(phi) * rr;
+      const s = Math.sin(phi) * rr;
+      pos.push(
+        ctr.x + N.x * c + B.x * s,
+        ctr.y + N.y * c + B.y * s,
+        ctr.z + N.z * c + B.z * s,
+      );
     }
   }
+
+  for (let i = 0; i < segments; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * cols + j;
+      const b = (i + 1) * cols + j;
+      const c = (i + 1) * cols + (j + 1);
+      const d = i * cols + (j + 1);
+      idx.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
   geo.computeVertexNormals();
   return applyVerticalAo(geo, 0, height, 0.88, 1.0);
 }
 
-/** Builds a plump, soft-tipped, pillowy chibi cake slice wedge (rounded nose & curved back!). */
-function buildChibiCakeWedgeGeo(width: number, length: number, height: number, bevel = 0.015): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  const hw = width * 0.5;
-  const tipZ = length * 0.50;
-  const backZ = -length * 0.44;
-  const tipR = 0.036; // soft rounded front nose instead of sharp triangle point!
-  shape.moveTo(-tipR, tipZ - 0.012);
-  shape.quadraticCurveTo(0, tipZ + 0.022, tipR, tipZ - 0.012);
-  shape.quadraticCurveTo(hw * 1.02, backZ * 0.15, hw, backZ + 0.03);
-  shape.quadraticCurveTo(hw * 0.96, backZ - 0.025, hw * 0.72, backZ - 0.035);
-  shape.quadraticCurveTo(0, backZ - 0.062, -hw * 0.72, backZ - 0.035);
-  shape.quadraticCurveTo(-hw * 0.96, backZ - 0.025, -hw, backZ + 0.03);
-  shape.quadraticCurveTo(-hw * 1.02, backZ * 0.15, -tipR, tipZ - 0.012);
+/**
+ * Builds ONE continuous sculpted glossy dripping glaze cap (Caramel Flan or Matcha Mirror Dome!)
+ * with smooth wavy teardrop drips clinging organically down the dessert's curved flanks (ZERO floating dots!).
+ */
+function buildContinuousDripGlazeGeo(
+  topY: number,
+  crownR: number,
+  skirtTopY: number,
+  dripBaseY: number,
+  dripAmp: number,
+  drips: number,
+  radiusAtY: (y: number) => number,
+  aSegs = 64,
+  rSegs = 14,
+): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const stride = aSegs + 1;
 
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: height,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 3,
-    curveSegments: 14,
-  });
-  geo.rotateX(-Math.PI / 2);
+  for (let ir = 0; ir <= rSegs; ir++) {
+    const v = ir / rSegs; // 0 = top center -> 0.45 = rounded shoulder -> 1.0 = wavy teardrop drip hem!
+    for (let ia = 0; ia <= aSegs; ia++) {
+      const theta = (ia / aSegs) * Math.PI * 2;
+      // Smooth multi-harmonic natural syrup drip lengths (some long tongues, some short!)
+      const wave =
+        0.5 +
+        0.36 * Math.sin(theta * drips + 0.4) +
+        0.14 * Math.cos(theta * (drips - 2) - 0.9);
+      const hemY = dripBaseY - wave * dripAmp;
+
+      let y: number;
+      let r: number;
+      if (v <= 0.44) {
+        const u = v / 0.44;
+        const ang = u * Math.PI * 0.5;
+        y = skirtTopY + Math.cos(ang) * (topY - skirtTopY);
+        r = Math.sin(ang) * crownR;
+      } else {
+        const u = (v - 0.44) / 0.56;
+        y = THREE.MathUtils.lerp(skirtTopY, hemY, u);
+        // Thick plump glossy bead right at the tip of each caramel drip!
+        const dripBead = Math.sin(Math.pow(u, 1.8) * Math.PI) * 0.0085 * (0.55 + 0.45 * wave);
+        r = radiusAtY(y) + 0.0055 + dripBead;
+      }
+      pos.push(Math.cos(theta) * r, y, Math.sin(theta) * r);
+    }
+  }
+
+  // Tuck very bottom hem inward 4mm so glaze reads as thick glossy liquid rather than a thin sheet
+  const lastRow = rSegs + 1;
+  for (let ia = 0; ia <= aSegs; ia++) {
+    const srcIdx = rSegs * stride + ia;
+    const x = pos[srcIdx * 3];
+    const y = pos[srcIdx * 3 + 1];
+    const z = pos[srcIdx * 3 + 2];
+    pos.push(x * 0.955, y + 0.003, z * 0.955);
+  }
+
+  for (let ir = 0; ir < lastRow; ir++) {
+    for (let ia = 0; ia < aSegs; ia++) {
+      const a = ir * stride + ia;
+      const b = (ir + 1) * stride + ia;
+      const c = (ir + 1) * stride + (ia + 1);
+      const d = ir * stride + (ia + 1);
+      idx.push(a, d, b, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
   geo.computeVertexNormals();
-  return applyVerticalAo(geo, -bevel, height + bevel, 0.88, 1.0);
+  return geo;
 }
 
-/** Builds a plump rounded pillow cushion (used for smooth rounded ice cubes!). */
+/** Paints a crisp alternating coral-pink & warm-cream tropical beach parasol canopy texture! */
+function makeParasolTexture(panels = 10): THREE.CanvasTexture {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+  const r = s * 0.52;
+
+  for (let i = 0; i < panels; i++) {
+    const a0 = (i / panels) * Math.PI * 2;
+    const a1 = ((i + 1) / panels) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? '#ff7c74' : '#fff8ea';
+    ctx.fill();
+    // Subtle sunlit bamboo rib seam line
+    ctx.strokeStyle = 'rgba(218, 152, 118, 0.32)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r);
+    ctx.stroke();
+  }
+  // Delicate pastel gold trim along the scalloped parasol hem
+  ctx.strokeStyle = 'rgba(255, 224, 152, 0.75)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.46, 0, Math.PI * 2);
+  ctx.stroke();
+  // Cute wooden center cap ring
+  ctx.fillStyle = '#ffd068';
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.08, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Builds a clean smooth 10-panel scalloped tropical beach cocktail parasol canopy (single upward winding -> smooth normals!). */
+function buildPleatedUmbrellaCanopyGeo(radius = 0.098, height = 0.040, ribs = 10): THREE.BufferGeometry {
+  const aSegs = ribs * 2;
+  const rSegs = 4;
+  const stride = aSegs + 1;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+
+  for (let ir = 0; ir <= rSegs; ir++) {
+    const u = ir / rSegs;
+    for (let ia = 0; ia <= aSegs; ia++) {
+      const theta = (ia / aSegs) * Math.PI * 2;
+      const ribPhase = Math.abs(Math.sin(theta * ribs * 0.5));
+      // Gentle scalloped rim arch (soft & clean — zero spiky shadow ridges!)
+      const scallopR = radius * (1 - 0.036 * ribPhase * Math.pow(u, 1.5));
+      const r = u * scallopR;
+      const dome = height * (1 - Math.pow(u, 1.38));
+      const x = Math.cos(theta) * r;
+      const z = Math.sin(theta) * r;
+      pos.push(x, dome, z);
+      uv.push(0.5 + (x / (radius * 2.06)), 0.5 + (z / (radius * 2.06)));
+    }
+  }
+  for (let ir = 0; ir < rSegs; ir++) {
+    for (let ia = 0; ia < aSegs; ia++) {
+      const a = ir * stride + ia;
+      const b = (ir + 1) * stride + ia;
+      const c = (ir + 1) * stride + (ia + 1);
+      const d = ir * stride + (ia + 1);
+      // Single upward-outward winding (material uses DoubleSide so normals stay 100% clean!)
+      idx.push(a, d, b, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds a sculpted 3D citrus wheel disc (with clean circular top/bottom UVs for painted pulp segments!). */
+function buildCitrusWheelGeo(radius = 0.072, thickness = 0.020, segs = 24): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(radius, radius, thickness, segs, 1, false);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(nrm.getY(i)) > 0.5) {
+      uv.setXY(i, pos.getX(i) / (radius * 2) + 0.5, pos.getZ(i) / (radius * 2) + 0.5);
+    } else {
+      // Edge rim samples strictly outer rind ring of citrus texture!
+      uv.setXY(i, 0.02, 0.5);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/** Builds a sculpted plump crescent peach wedge (rounded curved back, soft slice faces!). */
+function buildPeachWedgeGeo(radius = 0.076, thick = 0.032): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.absarc(0, 0, radius, -0.35, Math.PI + 0.35, false);
+  s.quadraticCurveTo(0, radius * 0.22, Math.cos(-0.35) * radius, Math.sin(-0.35) * radius);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: thick,
+    bevelEnabled: true,
+    bevelThickness: 0.010,
+    bevelSize: 0.010,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -thick * 0.5);
+  geo.computeVertexNormals();
+  return applyVerticalAo(geo, -radius, radius, 0.88, 1.0);
+}
+
+/** Builds a real bendy cocktail straw curve with crisp diagonal candy-stripe UVs! */
+function buildBendyStrawGeo(height = 0.34, bendAmt = 0.075): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.0, 0),
+    new THREE.Vector3(0, height * 0.55, 0),
+    new THREE.Vector3(0.005, height * 0.78, 0),
+    new THREE.Vector3(bendAmt, height * 0.96, 0.01),
+  ]);
+  return new THREE.TubeGeometry(curve, 14, 0.0125, 7, false);
+}
+
+/** Builds a plump rounded bevel ice cube pillow. */
 function buildRoundedCubeGeo(w: number, d: number, h: number, r = 0.024, bevel = 0.011): THREE.BufferGeometry {
   const hw = w / 2;
   const hd = d / 2;
@@ -109,15 +477,43 @@ function buildRoundedCubeGeo(w: number, d: number, h: number, r = 0.024, bevel =
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 3,
-    curveSegments: 8,
+    bevelSegments: 2,
+    curveSegments: 5,
   });
   geo.rotateX(-Math.PI / 2);
   geo.computeVertexNormals();
   return applyVerticalAo(geo, -bevel, h + bevel, 0.88, 1.0);
 }
 
-/** Builds a plump, soft-beveled cylindrical layer drum (for chibi round matcha mousse cake!). */
+/** Builds a plump, soft-tipped, pillowy chibi cake slice wedge (rounded nose & curved back!). */
+function buildChibiCakeWedgeGeo(width: number, length: number, height: number, bevel = 0.014): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const hw = width * 0.5;
+  const tipZ = length * 0.50;
+  const backZ = -length * 0.44;
+  const tipR = 0.034;
+  shape.moveTo(-tipR, tipZ - 0.012);
+  shape.quadraticCurveTo(0, tipZ + 0.022, tipR, tipZ - 0.012);
+  shape.quadraticCurveTo(hw * 1.02, backZ * 0.15, hw, backZ + 0.03);
+  shape.quadraticCurveTo(hw * 0.96, backZ - 0.025, hw * 0.72, backZ - 0.035);
+  shape.quadraticCurveTo(0, backZ - 0.062, -hw * 0.72, backZ - 0.035);
+  shape.quadraticCurveTo(-hw * 0.96, backZ - 0.025, -hw, backZ + 0.03);
+  shape.quadraticCurveTo(-hw * 1.02, backZ * 0.15, -tipR, tipZ - 0.012);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: height,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 9,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return applyVerticalAo(geo, -bevel, height + bevel, 0.88, 1.0);
+}
+
+/** Builds a plump rounded cylindrical entremet drum layer. */
 function buildRoundCakeLayerGeo(radius: number, height: number, bevel = 0.012): THREE.BufferGeometry {
   const rIn = Math.max(0.01, radius - bevel);
   const pts = [
@@ -129,15 +525,85 @@ function buildRoundCakeLayerGeo(radius: number, height: number, bevel = 0.012): 
     new THREE.Vector2(rIn, height),
     new THREE.Vector2(0.001, height),
   ];
-  return applyVerticalAo(new THREE.LatheGeometry(pts, 26), 0, height, 0.88, 1.0);
+  return applyVerticalAo(new THREE.LatheGeometry(pts, 22), 0, height, 0.88, 1.0);
 }
+
+/** Builds a delicate scalloped patisserie dessert plate / gold paper doily. */
+function buildScallopedDoilyGeo(radius = 0.165, scallops = 16, height = 0.012): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const steps = scallops * 2;
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const r = radius * (1 + 0.048 * Math.cos(a * scallops));
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) s.moveTo(x, y);
+    else s.lineTo(x, y);
+  }
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: height,
+    bevelEnabled: true,
+    bevelThickness: 0.003,
+    bevelSize: 0.003,
+    bevelSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds a sculpted cupped 5-petal tropical plumeria / island daisy blossom (zero sphere petals!). */
+function buildCuppedPetalGeo(length = 0.048, width = 0.028): THREE.BufferGeometry {
+  return buildSculptedLeafletGeo(length, width, -0.008);
+}
+
+/** Builds a graceful curved maraschino cherry stem. */
+function buildCherryStemGeo(): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.032, 0),
+    new THREE.Vector3(0.012, 0.072, 0.006),
+    new THREE.Vector3(0.038, 0.106, -0.004),
+  ]);
+  return new THREE.TubeGeometry(curve, 10, 0.0048, 6, false);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 3. SKU MODEL FACTORY (All 4 Cocktails & 4 Desserts — Shared Geometry & Texture Cache)
+// ══════════════════════════════════════════════════════════════════════════════
 
 export class SkuModelFactory {
   private readonly mats: SalonMaterialBank;
   private readonly geos = new Map<string, THREE.BufferGeometry>();
+  private readonly limeWheelMat: THREE.MeshStandardMaterial;
+  private readonly parasolMat: THREE.MeshStandardMaterial;
+  private readonly roseStrawMat: THREE.MeshStandardMaterial;
+  private readonly coralStrawMat: THREE.MeshStandardMaterial;
+  private readonly violetStrawMat: THREE.MeshStandardMaterial;
+  private readonly waferRollMat: THREE.MeshStandardMaterial;
+  private readonly strawberryMat: THREE.MeshPhysicalMaterial;
 
   constructor(mats: SalonMaterialBank) {
     this.mats = mats;
+
+    // Shared hand-painted procedural micro-materials (128px canvases -> 0 KB extra bundle size!)
+    const limeTex = makeCitrusWheelTexture('#29a838', '#f8fae8', '#7be840', '#d8ff7a');
+    this.limeWheelMat = makeAcnhMat({ map: limeTex, roughness: 0.42 }, 0.08, 0.06);
+    this.parasolMat = makeAcnhMat({ map: makeParasolTexture(10), roughness: 0.48, side: THREE.DoubleSide }, 0.08, 0.05);
+
+    this.roseStrawMat = makeAcnhMat({ map: makeCandyStripeTexture('#ff6c9a', '#fffaf0', 5), roughness: 0.44 }, 0.06, 0.05);
+    this.coralStrawMat = makeAcnhMat({ map: makeCandyStripeTexture('#ff7c6e', '#fffaf0', 5), roughness: 0.44 }, 0.06, 0.05);
+    this.violetStrawMat = makeAcnhMat({ map: makeCandyStripeTexture('#9474e8', '#fffaf0', 5), roughness: 0.44 }, 0.06, 0.05);
+    this.waferRollMat = makeAcnhMat({ map: makeCandyStripeTexture('#8e532b', '#e6b882', 4), roughness: 0.62 }, 0.05, 0.06);
+
+    this.strawberryMat = new THREE.MeshPhysicalMaterial({
+      map: makeStrawberryTexture(),
+      roughness: 0.18,
+      metalness: 0.0,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 0.90,
+    });
+
     this.buildSharedGeometries();
   }
 
@@ -151,392 +617,463 @@ export class SkuModelFactory {
   }
 
   private buildSharedGeometries(): void {
-    // ── 1. Rose Martini -> Plump Chibi Rounded Champagne Coupe Bowl! (zero sharp V-cone!) ──
+    const mintLeafGeo = buildSculptedLeafletGeo(0.082, 0.044, 0.018, 4);
+    const petalBladeGeo = buildCuppedPetalGeo(0.046, 0.028);
+    const cherryStemGeo = buildCherryStemGeo();
+    const cherryBallGeo = new THREE.SphereGeometry(0.040, 12, 10);
+    const berryBallGeo = new THREE.SphereGeometry(0.029, 10, 8);
+    const beadGeo = new THREE.SphereGeometry(0.014, 8, 6);
+
+    // Shared bendy straw & painted lime wheel
+    this.g('straw_bendy', () => buildBendyStrawGeo(0.37, 0.068));
+    this.g('lime_wheel_tex', () => buildCitrusWheelGeo(0.070, 0.020, 18));
+    this.g('wafer_roll_tex', () => new THREE.CylinderGeometry(0.017, 0.017, 0.155, 10));
+    this.g('ice_cube', () => buildRoundedCubeGeo(0.064, 0.064, 0.056, 0.020, 0.010));
+    this.g('strawberry_amaou', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.052, 0.012),
+        new THREE.Vector2(0.068, 0.042),
+        new THREE.Vector2(0.058, 0.080),
+        new THREE.Vector2(0.030, 0.108),
+        new THREE.Vector2(0.001, 0.116),
+      ];
+      return new THREE.LatheGeometry(pts, 16);
+    });
+
+    // ── 1. ROSE MARTINI — Vintage Fluted Crystal Champagne Coupe + Sugar Rim + Stemmed Cherry + Rose Petal ──
     this.g('martini_glass', () => {
       const pts = [
         new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.095, 0.0),
-        new THREE.Vector2(0.100, 0.014),
-        new THREE.Vector2(0.032, 0.034),
-        new THREE.Vector2(0.026, 0.118),
-        new THREE.Vector2(0.044, 0.145),
-        new THREE.Vector2(0.122, 0.182),
-        new THREE.Vector2(0.154, 0.246),
-        new THREE.Vector2(0.156, 0.312),
-        new THREE.Vector2(0.145, 0.334),
-        new THREE.Vector2(0.134, 0.332),
-        new THREE.Vector2(0.141, 0.252),
-        new THREE.Vector2(0.108, 0.194),
-        new THREE.Vector2(0.036, 0.162),
+        new THREE.Vector2(0.098, 0.0),
+        new THREE.Vector2(0.104, 0.015),
+        new THREE.Vector2(0.034, 0.036),
+        new THREE.Vector2(0.024, 0.112),
+        new THREE.Vector2(0.046, 0.146),
+        new THREE.Vector2(0.128, 0.184),
+        new THREE.Vector2(0.158, 0.248),
+        new THREE.Vector2(0.160, 0.318),
+        new THREE.Vector2(0.150, 0.338),
+        new THREE.Vector2(0.138, 0.335),
+        new THREE.Vector2(0.144, 0.252),
+        new THREE.Vector2(0.112, 0.194),
+        new THREE.Vector2(0.038, 0.162),
         new THREE.Vector2(0.001, 0.158),
       ];
-      return new THREE.LatheGeometry(pts, 28);
+      return buildFlutedLatheGeo(pts, 26, 14, 0.022, 0.185, 0.320);
     });
     this.g('martini_liquid', () => {
       const pts = [
         new THREE.Vector2(0.001, 0.162),
-        new THREE.Vector2(0.104, 0.196),
-        new THREE.Vector2(0.136, 0.252),
-        new THREE.Vector2(0.138, 0.304),
+        new THREE.Vector2(0.106, 0.196),
+        new THREE.Vector2(0.138, 0.252),
+        new THREE.Vector2(0.140, 0.304),
+        new THREE.Vector2(0.095, 0.305),
         new THREE.Vector2(0.001, 0.304),
       ];
-      return new THREE.LatheGeometry(pts, 28);
+      return new THREE.LatheGeometry(pts, 22);
     });
-    this.g('martini_rim', () => new THREE.TorusGeometry(0.142, 0.012, 10, 28));
-    this.g('cherry', () => new THREE.SphereGeometry(0.044, 16, 14));
-    this.g('straw_chibi', () => new THREE.CylinderGeometry(0.014, 0.014, 0.39, 10));
-    this.g('umb_stick', () => new THREE.CylinderGeometry(0.006, 0.006, 0.22, 6));
-    this.g('umb_cone', () => new THREE.ConeGeometry(0.088, 0.045, 10));
-
-    // ── 2. Blue Mojito -> Chubby Rounded Barrel-Bellied Lagoon Soda Tumbler! ──
-    this.g('highball_glass', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.094, 0.0),
-        new THREE.Vector2(0.122, 0.048),
-        new THREE.Vector2(0.136, 0.155),
-        new THREE.Vector2(0.132, 0.275),
-        new THREE.Vector2(0.118, 0.342),
-        new THREE.Vector2(0.106, 0.344),
-        new THREE.Vector2(0.120, 0.270),
-        new THREE.Vector2(0.122, 0.152),
-        new THREE.Vector2(0.104, 0.056),
-        new THREE.Vector2(0.001, 0.046),
-      ];
-      return new THREE.LatheGeometry(pts, 28);
-    });
-    this.g('highball_liquid', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.050),
-        new THREE.Vector2(0.100, 0.058),
-        new THREE.Vector2(0.118, 0.152),
-        new THREE.Vector2(0.116, 0.268),
-        new THREE.Vector2(0.108, 0.305),
-        new THREE.Vector2(0.001, 0.305),
-      ];
-      return new THREE.LatheGeometry(pts, 28);
-    });
-    this.g('ice_cube', () => buildRoundedCubeGeo(0.064, 0.064, 0.056, 0.020, 0.010));
-    this.g('lime_wheel', () => new THREE.CylinderGeometry(0.066, 0.066, 0.022, 18));
-    this.g('lime_pulp', () => new THREE.CylinderGeometry(0.054, 0.054, 0.024, 18));
-
-    // ── 3. Peach Bellini -> Plump Spherical Bubble Smoothie Goblet (matches NB3 ACNH pink-peach glass!) ──
-    this.g('tulip_glass', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.088, 0.0),
-        new THREE.Vector2(0.094, 0.016),
-        new THREE.Vector2(0.036, 0.038),
-        new THREE.Vector2(0.036, 0.078),
-        new THREE.Vector2(0.118, 0.128),
-        new THREE.Vector2(0.146, 0.205),
-        new THREE.Vector2(0.136, 0.285),
-        new THREE.Vector2(0.110, 0.335),
-        new THREE.Vector2(0.100, 0.336),
-        new THREE.Vector2(0.124, 0.282),
-        new THREE.Vector2(0.134, 0.205),
-        new THREE.Vector2(0.106, 0.134),
-        new THREE.Vector2(0.034, 0.092),
-        new THREE.Vector2(0.001, 0.088),
-      ];
-      return new THREE.LatheGeometry(pts, 28);
-    });
-    this.g('tulip_liquid', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.092),
-        new THREE.Vector2(0.102, 0.136),
-        new THREE.Vector2(0.130, 0.205),
-        new THREE.Vector2(0.118, 0.284),
-        new THREE.Vector2(0.104, 0.304),
-        new THREE.Vector2(0.001, 0.304),
-      ];
-      return new THREE.LatheGeometry(pts, 28);
-    });
-    this.g('cream_puff', () => new THREE.SphereGeometry(0.052, 14, 12));
-
-    // ── 4. Violet Fizz -> Smooth 26-Segment Plump Blueberry Milk-Jar Bubble Cup! (zero sharp 10-gon!) ──
-    this.g('coupe_glass', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.098, 0.0),
-        new THREE.Vector2(0.132, 0.048),
-        new THREE.Vector2(0.144, 0.142),
-        new THREE.Vector2(0.134, 0.242),
-        new THREE.Vector2(0.112, 0.296),
-        new THREE.Vector2(0.118, 0.312),
-        new THREE.Vector2(0.104, 0.314),
-        new THREE.Vector2(0.120, 0.240),
-        new THREE.Vector2(0.130, 0.142),
-        new THREE.Vector2(0.112, 0.054),
-        new THREE.Vector2(0.001, 0.044),
-      ];
-      return new THREE.LatheGeometry(pts, 26);
-    });
-    this.g('coupe_liquid', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.048),
-        new THREE.Vector2(0.108, 0.056),
-        new THREE.Vector2(0.126, 0.142),
-        new THREE.Vector2(0.118, 0.236),
-        new THREE.Vector2(0.106, 0.272),
-        new THREE.Vector2(0.001, 0.272),
-      ];
-      return new THREE.LatheGeometry(pts, 26);
-    });
-    this.g('coupe_rim', () => new THREE.TorusGeometry(0.111, 0.011, 10, 26));
-    this.g('blossom_petal', () => new THREE.SphereGeometry(0.028, 10, 10));
-    this.g('berry_ball', () => new THREE.SphereGeometry(0.032, 12, 10));
-
-    // ── 5. Berry Cake -> Plump Soft-Rounded Chibi Japanese Shortcake! ──
-    this.g('cake_sponge_lo', () => buildChibiCakeWedgeGeo(0.245, 0.265, 0.056, 0.014));
-    this.g('cake_filling', () => buildChibiCakeWedgeGeo(0.248, 0.268, 0.038, 0.012));
-    this.g('cake_sponge_hi', () => buildChibiCakeWedgeGeo(0.242, 0.262, 0.054, 0.014));
-    this.g('cake_frosting', () => buildChibiCakeWedgeGeo(0.256, 0.276, 0.046, 0.018));
-    this.g('cake_rosette', () => buildPipedSwirlGeo(2.0, 0.052, 0.068, 0.024, 30));
-    this.g('strawberry', () => {
-      // Extra-plump chubby heart-shaped Japanese strawberry!
-      const pts = [
-        new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.048, 0.010),
-        new THREE.Vector2(0.064, 0.038),
-        new THREE.Vector2(0.054, 0.074),
-        new THREE.Vector2(0.028, 0.100),
-        new THREE.Vector2(0.001, 0.108),
-      ];
-      return new THREE.LatheGeometry(pts, 18);
-    });
-    this.g('calyx', () => new THREE.SphereGeometry(0.034, 8, 6));
-
-    // ── 6. Caramel Pudding -> Extra-Chubby Rounded Wobbly Custard Pudding on Cute Saucer! ──
-    this.g('pudding_saucer', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.0),
-        new THREE.Vector2(0.118, 0.0),
-        new THREE.Vector2(0.154, 0.028),
-        new THREE.Vector2(0.148, 0.038),
-        new THREE.Vector2(0.112, 0.018),
-        new THREE.Vector2(0.001, 0.018),
-      ];
-      return applyVerticalAo(new THREE.LatheGeometry(pts, 26), 0, 0.038, 0.86, 1.0);
-    });
-    this.g('pudding_custard', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.018),
-        new THREE.Vector2(0.130, 0.022),
-        new THREE.Vector2(0.132, 0.072),
-        new THREE.Vector2(0.114, 0.148),
-        new THREE.Vector2(0.092, 0.194),
-        new THREE.Vector2(0.058, 0.214),
-        new THREE.Vector2(0.001, 0.218),
-      ];
-      return applyVerticalAo(new THREE.LatheGeometry(pts, 26), 0.018, 0.218, 0.86, 1.0);
-    });
-    this.g('pudding_caramel', () => {
-      const pts = [
-        new THREE.Vector2(0.001, 0.224),
-        new THREE.Vector2(0.068, 0.220),
-        new THREE.Vector2(0.102, 0.194),
-        new THREE.Vector2(0.118, 0.144),
-        new THREE.Vector2(0.112, 0.132),
-        new THREE.Vector2(0.102, 0.172),
-        new THREE.Vector2(0.080, 0.208),
-        new THREE.Vector2(0.001, 0.210),
-      ];
-      return new THREE.LatheGeometry(pts, 26);
-    });
-    this.g('caramel_drip', () => new THREE.SphereGeometry(0.020, 10, 10));
-
-    // ── 7. Matcha Mousse -> PLUMP ROUND CHIBI LAYERED MATCHA ENTREMET DRUM! (replaces boxy green cube!) ──
-    this.g('matcha_layer', () => buildRoundCakeLayerGeo(0.128, 0.048, 0.012));
-    this.g('matcha_cream', () => buildRoundCakeLayerGeo(0.125, 0.034, 0.010));
-    this.g('matcha_top', () => buildRoundCakeLayerGeo(0.132, 0.044, 0.018));
-    this.g('choco_curl', () => new THREE.TorusGeometry(0.034, 0.009, 8, 16, Math.PI * 1.45));
-
-    // ── 8. Choco-Swirl Cupcake -> Extra-Chubby Scalloped Cup + Fat Squishy Berry Swirl! ──
-    this.g('cupcake_liner', () => {
-      const geo = new THREE.CylinderGeometry(0.130, 0.098, 0.138, 22, 1, false);
-      geo.translate(0, 0.069, 0);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const z = pos.getZ(i);
-        const r = Math.hypot(x, z);
-        if (r > 0.04) {
-          const ang = Math.atan2(z, x);
-          const pleat = 1 + Math.sin(ang * 11) * 0.048;
-          pos.setX(i, x * pleat);
-          pos.setZ(i, z * pleat);
-        }
-      }
-      geo.computeVertexNormals();
-      return applyVerticalAo(geo, 0, 0.138, 0.84, 1.0);
-    });
-    this.g('cupcake_dome', () => {
-      const geo = new THREE.SphereGeometry(0.130, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
-      geo.scale(1, 0.68, 1);
-      geo.translate(0, 0.124, 0);
-      return applyVerticalAo(geo, 0.12, 0.21, 0.86, 1.0);
-    });
-    this.g('cupcake_swirl', () => buildPipedSwirlGeo(2.5, 0.094, 0.155, 0.044, 46));
-    this.g('wafer_roll', () => new THREE.CylinderGeometry(0.017, 0.017, 0.145, 10));
-    this.g('sprinkle', () => new THREE.SphereGeometry(0.015, 8, 8));
-
-    // ── Pre-baked merged SKU sub-meshes (ultra-low draw calls, super plump cute details!) ──
-    // 1. Rose Martini (plump cream-pink frosted rim, pastel coral straw, plump cherry!)
+    const sugarRimGeo = new THREE.TorusGeometry(0.148, 0.011, 8, 22);
+    const pickGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.16, 6);
     this.g('martini_garnish', () =>
       bakeAndMerge([
-        { geo: this.geos.get('martini_rim')!, color: 0xffc4da, pos: [0, 0.332, 0], rot: [Math.PI / 2, 0, 0] },
-        { geo: this.geos.get('straw_chibi')!, color: 0xfff6e0, pos: [-0.048, 0.27, -0.02], rot: [0.06, 0, 0.24] },
-        { geo: this.geos.get('cherry')!, color: 0xff1e4a, pos: [0.072, 0.328, 0.024] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x48cc44, pos: [0.106, 0.354, 0.024], rot: [0.2, 0.2, -0.45], scale: [1.3, 0.42, 0.72] },
+        { geo: sugarRimGeo, color: 0xffd2e4, pos: [0, 0.336, 0], rot: [Math.PI / 2, 0, 0] },
+        { geo: pickGeo, color: 0xebd0a2, pos: [0.068, 0.320, 0.018], rot: [0.08, 0, -0.58] },
+        { geo: cherryStemGeo, color: 0x3ea840, pos: [0.072, 0.330, 0.024], rot: [0.1, 0.3, -0.25] },
+        { geo: cherryBallGeo, color: 0xe8123c, pos: [0.072, 0.330, 0.024] },
+        { geo: mintLeafGeo, color: 0x45c84a, pos: [0.082, 0.328, -0.010], rot: [0.22, -0.35, 0.36], scale: [1.05, 1.0, 1.05] },
+        { geo: mintLeafGeo, color: 0x62de56, pos: [0.044, 0.324, -0.024], rot: [0.18, 1.85, 0.30], scale: [0.85, 0.9, 0.85] },
+        // Floating velvet rose petal curling softly on top of the liquid
+        { geo: petalBladeGeo, color: 0xff3d72, pos: [-0.036, 0.308, 0.042], rot: [0.15, 0.75, 0.20], scale: [1.28, 1.0, 1.38] },
       ]),
     );
 
-    // 2. Blue Mojito (pillowy rounded ice + pastel pink straw + plump lime wheel + twin mint leaves!)
+    // ── 2. BLUE MOJITO — Heavy-Base Fluted Lagoon Hurricane Tumbler + Floating Ice + Painted Lime Wheel + Mint! ──
+    this.g('highball_glass', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.098, 0.0),
+        new THREE.Vector2(0.104, 0.020),
+        new THREE.Vector2(0.126, 0.056),
+        new THREE.Vector2(0.140, 0.162),
+        new THREE.Vector2(0.134, 0.278),
+        new THREE.Vector2(0.124, 0.348),
+        new THREE.Vector2(0.112, 0.350),
+        new THREE.Vector2(0.122, 0.274),
+        new THREE.Vector2(0.125, 0.158),
+        new THREE.Vector2(0.106, 0.062),
+        new THREE.Vector2(0.001, 0.052),
+      ];
+      return buildFlutedLatheGeo(pts, 26, 12, 0.024, 0.065, 0.315);
+    });
+    this.g('highball_liquid', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.056),
+        new THREE.Vector2(0.102, 0.064),
+        new THREE.Vector2(0.120, 0.158),
+        new THREE.Vector2(0.118, 0.272),
+        new THREE.Vector2(0.110, 0.308),
+        new THREE.Vector2(0.068, 0.309),
+        new THREE.Vector2(0.001, 0.308),
+      ];
+      return new THREE.LatheGeometry(pts, 22);
+    });
+    // 3 glistening crystal ice cubes floating visibly RIGHT through the top turquoise meniscus!
     this.g('mojito_ice', () =>
       mergePlainParts([
-        { geo: this.geos.get('ice_cube')!, pos: [-0.028, 0.22, 0.018], rot: [0.24, 0.5, 0.20] },
-        { geo: this.geos.get('ice_cube')!, pos: [0.030, 0.255, -0.022], rot: [-0.20, -0.4, -0.26] },
+        { geo: this.geos.get('ice_cube')!, pos: [-0.036, 0.282, 0.024], rot: [0.26, 0.55, 0.20] },
+        { geo: this.geos.get('ice_cube')!, pos: [0.036, 0.292, -0.022], rot: [-0.24, -0.45, -0.22] },
+        { geo: this.geos.get('ice_cube')!, pos: [-0.005, 0.260, -0.038], rot: [0.18, 1.1, -0.15] },
       ]),
     );
     this.g('mojito_garnish', () =>
       bakeAndMerge([
-        { geo: this.geos.get('straw_chibi')!, color: 0xff6e98, pos: [-0.038, 0.25, -0.012], rot: [0, 0, 0.18] },
-        { geo: this.geos.get('lime_wheel')!, color: 0x30b83e, pos: [0.108, 0.340, 0.022], rot: [Math.PI / 2, 0.18, -0.52] },
-        { geo: this.geos.get('lime_pulp')!, color: 0x86f042, pos: [0.108, 0.340, 0.022], rot: [Math.PI / 2, 0.18, -0.52] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x4ad048, pos: [0.018, 0.322, 0.035], rot: [0.35, 0.25, 0.35], scale: [1.45, 0.42, 0.85] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x6ce454, pos: [-0.025, 0.324, 0.042], rot: [0.3, -0.35, -0.35], scale: [1.35, 0.42, 0.80] },
+        { geo: mintLeafGeo, color: 0x3ec442, pos: [0.015, 0.324, 0.024], rot: [0.28, 0.45, 0.35], scale: [1.15, 1.0, 1.15] },
+        { geo: mintLeafGeo, color: 0x62de50, pos: [-0.022, 0.326, 0.036], rot: [0.24, 2.35, 0.30], scale: [1.05, 1.0, 1.05] },
+        { geo: mintLeafGeo, color: 0x4cd048, pos: [0.006, 0.332, -0.014], rot: [-0.20, -1.25, 0.42], scale: [0.95, 1.0, 0.95] },
       ]),
     );
 
-    // 3. Peach Bellini (fluffy cream puffs + adorable mini butter-yellow paper cocktail umbrella + peach slice!)
+    // ── 3. PEACH BELLINI — Stemmed Tulip Goblet + Star-Piped Cream + Peach Wedge + 10-Rib Scalloped Umbrella! ──
+    this.g('tulip_glass', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.092, 0.0),
+        new THREE.Vector2(0.098, 0.016),
+        new THREE.Vector2(0.034, 0.038),
+        new THREE.Vector2(0.030, 0.082),
+        new THREE.Vector2(0.122, 0.132),
+        new THREE.Vector2(0.150, 0.210),
+        new THREE.Vector2(0.140, 0.290),
+        new THREE.Vector2(0.118, 0.340),
+        new THREE.Vector2(0.106, 0.342),
+        new THREE.Vector2(0.128, 0.286),
+        new THREE.Vector2(0.138, 0.210),
+        new THREE.Vector2(0.108, 0.138),
+        new THREE.Vector2(0.034, 0.094),
+        new THREE.Vector2(0.001, 0.090),
+      ];
+      return buildFlutedLatheGeo(pts, 26, 12, 0.018, 0.135, 0.295);
+    });
+    this.g('tulip_liquid', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.094),
+        new THREE.Vector2(0.104, 0.140),
+        new THREE.Vector2(0.132, 0.210),
+        new THREE.Vector2(0.122, 0.286),
+        new THREE.Vector2(0.108, 0.308),
+        new THREE.Vector2(0.062, 0.309),
+        new THREE.Vector2(0.001, 0.308),
+      ];
+      return new THREE.LatheGeometry(pts, 22);
+    });
+    const belliniCreamGeo = buildStarPipedSwirlGeo(2.0, 0.072, 0.068, 0.028, 24, 6);
+    const umbStickGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.21, 8);
+    this.g('bellini_parasol', () => buildPleatedUmbrellaCanopyGeo(0.092, 0.038, 10));
+    const umbFinialGeo = new THREE.SphereGeometry(0.013, 8, 8);
+    const peachWedgeGeo = buildPeachWedgeGeo(0.068, 0.024);
     this.g('bellini_garnish', () =>
       bakeAndMerge([
-        { geo: this.geos.get('cream_puff')!, color: 0xfff8ec, pos: [-0.022, 0.315, 0.018], scale: [1.15, 0.85, 1.15] },
-        { geo: this.geos.get('cream_puff')!, color: 0xfff8ec, pos: [0.032, 0.312, -0.012], scale: [0.95, 0.78, 0.95] },
-        { geo: this.geos.get('umb_stick')!, color: 0xdfb27c, pos: [-0.026, 0.335, -0.01], rot: [0.12, 0, 0.26] },
-        { geo: this.geos.get('umb_cone')!, color: 0xffe03c, pos: [-0.056, 0.432, -0.022], rot: [0.12, 0, 0.26] },
-        { geo: this.geos.get('lime_pulp')!, color: 0xff823a, pos: [0.102, 0.338, 0.014], rot: [Math.PI / 2, -0.15, -0.48] },
+        { geo: belliniCreamGeo, color: 0xfff8ec, ao: [0, 0.068, 0.90, 1.0], pos: [-0.006, 0.296, 0.006] },
+        { geo: umbStickGeo, color: 0xdfb27c, pos: [-0.032, 0.352, -0.014], rot: [0.14, 0, 0.28] },
+        { geo: umbFinialGeo, color: 0xff6e62, pos: [-0.070, 0.466, -0.030] },
+        // Sculpted plump sunset-blush peach slice notched onto the right glass rim!
+        { geo: peachWedgeGeo, color: 0xff854a, ao: [-0.07, 0.07, 0.88, 1.0], pos: [0.105, 0.332, 0.018], rot: [0.12, 0.22, -0.58] },
+        { geo: mintLeafGeo, color: 0x52cc4e, pos: [0.055, 0.336, 0.034], rot: [0.22, -0.5, 0.25], scale: [0.85, 0.9, 0.85] },
       ]),
     );
+    belliniCreamGeo.dispose();
+    umbStickGeo.dispose();
+    umbFinialGeo.dispose();
+    peachWedgeGeo.dispose();
 
-    // 4. Violet Fizz (smooth jar rim + pastel straw + cute white island daisy + 2 plump blueberries!)
+    // ── 4. VIOLET FIZZ — Ribbed Vintage Bubble Milk-Jar + Blueberries + Cupped 5-Petal Island Blossom! ──
+    this.g('coupe_glass', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.100, 0.0),
+        new THREE.Vector2(0.136, 0.052),
+        new THREE.Vector2(0.148, 0.146),
+        new THREE.Vector2(0.138, 0.246),
+        new THREE.Vector2(0.114, 0.298),
+        new THREE.Vector2(0.122, 0.316),
+        new THREE.Vector2(0.106, 0.318),
+        new THREE.Vector2(0.122, 0.244),
+        new THREE.Vector2(0.132, 0.146),
+        new THREE.Vector2(0.114, 0.058),
+        new THREE.Vector2(0.001, 0.048),
+      ];
+      return buildFlutedLatheGeo(pts, 26, 14, 0.020, 0.060, 0.265);
+    });
+    this.g('coupe_liquid', () => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.052),
+        new THREE.Vector2(0.110, 0.060),
+        new THREE.Vector2(0.128, 0.146),
+        new THREE.Vector2(0.120, 0.240),
+        new THREE.Vector2(0.108, 0.278),
+        new THREE.Vector2(0.062, 0.279),
+        new THREE.Vector2(0.001, 0.278),
+      ];
+      return new THREE.LatheGeometry(pts, 22);
+    });
     this.g('coupe_ice', () =>
-      mergePlainParts([{ geo: this.geos.get('ice_cube')!, pos: [0.015, 0.19, 0.012], rot: [0.18, 0.6, -0.16] }]),
+      mergePlainParts([
+        { geo: this.geos.get('ice_cube')!, pos: [0.022, 0.258, 0.016], rot: [0.22, 0.65, -0.18] },
+        { geo: this.geos.get('ice_cube')!, pos: [-0.032, 0.248, -0.022], rot: [-0.18, -0.35, 0.24] },
+      ]),
     );
+    const jarRimGeo = new THREE.TorusGeometry(0.114, 0.011, 8, 22);
     this.g('violet_garnish', () => {
       const parts: BakePart[] = [
-        { geo: this.geos.get('coupe_rim')!, color: 0xeadcf8, pos: [0, 0.312, 0], rot: [Math.PI / 2, 0, 0] },
-        { geo: this.geos.get('straw_chibi')!, color: 0xb9a8f8, pos: [0.042, 0.24, -0.018], rot: [0, 0, -0.18], scale: [0.95, 0.88, 0.95] },
-        { geo: this.geos.get('berry_ball')!, color: 0x5c4cb8, pos: [0.042, 0.285, 0.032] },
-        { geo: this.geos.get('berry_ball')!, color: 0x705ec8, pos: [0.008, 0.282, 0.052], scale: [0.88, 0.88, 0.88] },
-        { geo: this.geos.get('sprinkle')!, color: 0xffd24c, pos: [-0.032, 0.286, 0.018], scale: [1.35, 1.15, 1.35] },
+        { geo: jarRimGeo, color: 0xeedff9, pos: [0, 0.316, 0], rot: [Math.PI / 2, 0, 0] },
+        { geo: beadGeo, color: 0xffd242, pos: [-0.036, 0.296, 0.020], scale: [1.4, 1.0, 1.4] },
+        { geo: mintLeafGeo, color: 0x4cc852, pos: [-0.052, 0.288, -0.014], rot: [0.18, 2.2, 0.25], scale: [0.85, 0.9, 0.85] },
+        { geo: berryBallGeo, color: 0x4a3ca8, pos: [0.044, 0.292, 0.026] },
+        { geo: berryBallGeo, color: 0x5f4ec2, pos: [0.010, 0.290, 0.050], scale: [0.90, 0.90, 0.90] },
+        { geo: berryBallGeo, color: 0x5242b6, pos: [0.054, 0.298, -0.014], scale: [0.84, 0.84, 0.84] },
       ];
+      // Real sculpted 5-petal cupped island plumeria blossom!
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
         parts.push({
-          geo: this.geos.get('blossom_petal')!,
+          geo: petalBladeGeo,
           color: 0xfffaf2,
-          pos: [-0.032 + Math.cos(a) * 0.032, 0.282, 0.018 + Math.sin(a) * 0.032],
-          rot: [0, -a, 0],
-          scale: [1.1, 0.45, 0.78],
+          pos: [-0.036, 0.292, 0.020],
+          rot: [0.14, a, 0.22],
+          scale: [1.05, 1.0, 1.05],
         });
       }
       return bakeAndMerge(parts);
     });
+    sugarRimGeo.dispose();
+    pickGeo.dispose();
+    jarRimGeo.dispose();
 
-    // 5. Berry Cake Slice (golden butter sponge + juicy berry pink cream + crisp snow-white frosting + ruby glossy strawberry!)
+    // ── 5. BERRY CAKE — Gold Scalloped Doily + Multi-Layer Shortcake + Embedded Cut Strawberry Hearts + Amaou Berry! ──
+    const doilyGeo = buildScallopedDoilyGeo(0.172, 18, 0.008);
+    const spongeLo = buildChibiCakeWedgeGeo(0.244, 0.264, 0.054, 0.013);
+    const creamMid = buildChibiCakeWedgeGeo(0.248, 0.268, 0.040, 0.012);
+    const spongeHi = buildChibiCakeWedgeGeo(0.240, 0.260, 0.052, 0.013);
+    const frostTop = buildChibiCakeWedgeGeo(0.256, 0.276, 0.044, 0.018);
+    const cakeRosette = buildStarPipedSwirlGeo(2.1, 0.056, 0.068, 0.025, 24, 6);
+    const cutBerryGeo = new THREE.SphereGeometry(0.024, 8, 6);
+    const sepalGeo = buildSculptedLeafletGeo(0.042, 0.018, 0.010, 3);
+
     this.g('berry_cake_matte', () => {
       const parts: BakePart[] = [
-        { geo: this.geos.get('cake_sponge_lo')!, color: 0xf7be52, ao: [-0.01, 0.07, 0.88, 1.0], pos: [0, 0.012, 0] },
-        { geo: this.geos.get('cake_filling')!, color: 0xff709c, pos: [0, 0.072, 0] },
-        { geo: this.geos.get('cake_sponge_hi')!, color: 0xf7be52, ao: [-0.01, 0.07, 0.88, 1.0], pos: [0, 0.114, 0] },
-        { geo: this.geos.get('cake_frosting')!, color: 0xffffff, ao: [-0.01, 0.06, 0.92, 1.0], pos: [0, 0.170, 0] },
-        { geo: this.geos.get('cake_rosette')!, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.214, -0.045] },
+        { geo: doilyGeo, color: 0xfff6e2, pos: [0, 0.004, 0.01] },
+        { geo: spongeLo, color: 0xf6be56, ao: [-0.01, 0.06, 0.86, 1.0], pos: [0, 0.016, 0] },
+        { geo: creamMid, color: 0xfff6f8, pos: [0, 0.072, 0] },
+        { geo: spongeHi, color: 0xf6be56, ao: [-0.01, 0.06, 0.86, 1.0], pos: [0, 0.114, 0] },
+        { geo: frostTop, color: 0xffffff, ao: [-0.01, 0.06, 0.92, 1.0], pos: [0, 0.168, 0] },
+        { geo: cakeRosette, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.210, -0.044] },
+        // Decorative tiny piped cream pearls along the back rim of the cake!
+        { geo: beadGeo, color: 0xfff8fa, pos: [-0.078, 0.214, -0.088], scale: [1.5, 1.2, 1.5] },
+        { geo: beadGeo, color: 0xfff8fa, pos: [0.078, 0.214, -0.088], scale: [1.5, 1.2, 1.5] },
       ];
+      // Embedded juicy red strawberry slices peeking cleanly along BOTH cream cut sides of the cake!
+      for (const side of [-1, 1]) {
+        parts.push({ geo: cutBerryGeo, color: 0xf4224a, pos: [side * 0.084, 0.092, 0.046], scale: [0.68, 0.95, 1.25] });
+        parts.push({ geo: cutBerryGeo, color: 0xf4224a, pos: [side * 0.118, 0.092, -0.038], scale: [0.68, 0.95, 1.25] });
+      }
+      // 5 pointed green calyx sepals fanning under the Amaou strawberry!
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
         parts.push({
-          geo: this.geos.get('calyx')!,
-          color: 0x42c444,
-          pos: [Math.cos(a) * 0.026, 0.264, -0.038 + Math.sin(a) * 0.026],
-          scale: [0.85, 0.35, 0.65],
+          geo: sepalGeo,
+          color: 0x3ec042,
+          pos: [0, 0.262, -0.040],
+          rot: [0.18, a, 0.18],
         });
       }
       return bakeAndMerge(parts);
     });
-    this.g('berry_cake_gloss', () =>
-      bakeAndMerge([{ geo: this.geos.get('strawberry')!, color: 0xff1e46, pos: [0, 0.256, -0.038], rot: [0.14, 0, 0] }]),
-    );
+    doilyGeo.dispose();
+    spongeLo.dispose();
+    creamMid.dispose();
+    spongeHi.dispose();
+    frostTop.dispose();
+    cutBerryGeo.dispose();
+    sepalGeo.dispose();
 
-    // 6. Caramel Pudding (luminous sunny egg-yolk custard + glossy rich mahogany caramel + bright ruby cherry!)
+    // ── 6. CARAMEL PUDDING — Scalloped Vintage Saucer + 10-Flute Custard Flan + CONTINUOUS WAVY CARAMEL DRIP BLANKET! ──
+    const puddingSaucerGeo = (() => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.118, 0.0),
+        new THREE.Vector2(0.158, 0.028),
+        new THREE.Vector2(0.152, 0.040),
+        new THREE.Vector2(0.114, 0.019),
+        new THREE.Vector2(0.001, 0.019),
+      ];
+      return applyVerticalAo(buildFlutedLatheGeo(pts, 26, 12, 0.024, 0.020, 0.042), 0, 0.040, 0.86, 1.0);
+    })();
+    const saucerMintRing = new THREE.TorusGeometry(0.146, 0.006, 7, 22);
+    const flanRadiusAtY = (y: number) => {
+      const u = THREE.MathUtils.clamp((y - 0.020) / 0.200, 0, 1);
+      return THREE.MathUtils.lerp(0.132, 0.088, Math.pow(u, 0.92));
+    };
+    const puddingCustardGeo = (() => {
+      const pts = [
+        new THREE.Vector2(0.001, 0.018),
+        new THREE.Vector2(0.132, 0.022),
+        new THREE.Vector2(0.130, 0.072),
+        new THREE.Vector2(0.115, 0.146),
+        new THREE.Vector2(0.095, 0.194),
+        new THREE.Vector2(0.062, 0.214),
+        new THREE.Vector2(0.001, 0.218),
+      ];
+      return applyVerticalAo(buildFlutedLatheGeo(pts, 28, 10, 0.022, 0.032, 0.188), 0.018, 0.218, 0.86, 1.0);
+    })();
+    // ONE continuous mirror-glossy caramel glaze flowing organically down into 7 wavy teardrop tongues!
+    const caramelDripBlanket = buildContinuousDripGlazeGeo(
+      0.224,
+      0.098,
+      0.194,
+      0.142,
+      0.048,
+      7,
+      flanRadiusAtY,
+      40,
+      9,
+    );
     this.g('pudding_matte', () =>
       bakeAndMerge([
-        { geo: this.geos.get('pudding_saucer')!, color: 0xfffdf6, ao: [0, 0.038, 0.88, 1.0] },
-        { geo: this.geos.get('pudding_custard')!, color: 0xf7c35e, ao: [0.018, 0.218, 0.86, 1.0] },
-        { geo: this.geos.get('cake_rosette')!, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.220, 0], scale: [0.78, 0.72, 0.78] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x46c648, pos: [-0.042, 0.255, 0.016], rot: [0.2, 0.4, 0.35], scale: [1.4, 0.42, 0.85] },
+        { geo: puddingSaucerGeo, color: 0xfffdf6, ao: [0, 0.040, 0.88, 1.0] },
+        { geo: saucerMintRing, color: 0x74d4c2, pos: [0, 0.036, 0], rot: [Math.PI / 2, 0, 0] },
+        { geo: puddingCustardGeo, color: 0xf8c65e, ao: [0.018, 0.218, 0.86, 1.0] },
+        { geo: cakeRosette, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.218, 0], scale: [0.80, 0.72, 0.80] },
+        { geo: mintLeafGeo, color: 0x42c448, pos: [-0.032, 0.252, 0.016], rot: [0.22, 2.25, 0.34], scale: [0.88, 0.95, 0.88] },
+        { geo: cherryStemGeo, color: 0x4db846, pos: [0.014, 0.272, 0.010], rot: [0.08, -0.2, 0.15], scale: [0.85, 0.85, 0.85] },
       ]),
     );
-    this.g('pudding_gloss', () => {
-      const parts: BakePart[] = [
-        { geo: this.geos.get('pudding_caramel')!, color: 0x943c0a },
-        { geo: this.geos.get('cherry')!, color: 0xff1e46, pos: [0.014, 0.272, 0.010], scale: [0.82, 0.82, 0.82] },
-      ];
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        parts.push({
-          geo: this.geos.get('caramel_drip')!,
-          color: 0x943c0a,
-          pos: [Math.cos(a) * 0.106, 0.134 - (i % 2) * 0.016, Math.sin(a) * 0.106],
-          scale: [1.0, 1.38 + (i % 2) * 0.35, 1.0],
-        });
-      }
-      return bakeAndMerge(parts);
-    });
+    this.g('pudding_gloss', () =>
+      bakeAndMerge([
+        { geo: caramelDripBlanket, color: 0x9c3e0a },
+        { geo: cherryBallGeo, color: 0xf2163e, pos: [0.014, 0.272, 0.010], scale: [0.84, 0.84, 0.84] },
+      ]),
+    );
+    puddingSaucerGeo.dispose();
+    saucerMintRing.dispose();
+    puddingCustardGeo.dispose();
+    caramelDripBlanket.dispose();
 
-    // 7. Matcha Mousse (vibrant fresh Uji matcha drum + snow-white cream layers + glossy matcha glaze!)
+    // ── 7. MATCHA MOUSSE — Kyoto Patisserie Entremet on Gold-Birch Coaster + Mirror Glaze Dome + White-Choco Curl + Azuki! ──
+    const cakeCoaster = new THREE.CylinderGeometry(0.146, 0.152, 0.014, 22);
+    const mLayer = buildRoundCakeLayerGeo(0.128, 0.048, 0.012);
+    const mCream = buildRoundCakeLayerGeo(0.125, 0.034, 0.010);
+    const matchaDome = buildContinuousDripGlazeGeo(
+      0.212,
+      0.130,
+      0.172,
+      0.146,
+      0.026,
+      6,
+      () => 0.127,
+      36,
+      8,
+    );
+    const chocoRibbon = new THREE.TorusGeometry(0.036, 0.0085, 7, 14, Math.PI * 1.45);
+    const azukiGeo = new THREE.SphereGeometry(0.018, 8, 6);
     this.g('matcha_matte', () =>
       bakeAndMerge([
-        { geo: this.geos.get('matcha_layer')!, color: 0x56cc4a, ao: [0, 0.048, 0.88, 1.0], pos: [0, 0.0, 0] },
-        { geo: this.geos.get('matcha_cream')!, color: 0xfffef6, ao: [0, 0.034, 0.92, 1.0], pos: [0, 0.046, 0] },
-        { geo: this.geos.get('matcha_layer')!, color: 0x4ec444, ao: [0, 0.048, 0.88, 1.0], pos: [0, 0.078, 0] },
-        { geo: this.geos.get('matcha_cream')!, color: 0xfffef6, ao: [0, 0.034, 0.92, 1.0], pos: [0, 0.124, 0] },
-        { geo: this.geos.get('cake_rosette')!, color: 0xffffff, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.194, 0], scale: [0.82, 0.72, 0.82] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x3ab842, pos: [-0.036, 0.244, 0.018], rot: [0.22, 0.35, 0.42], scale: [1.45, 0.42, 0.82] },
-        { geo: this.geos.get('blossom_petal')!, color: 0x62de4e, pos: [0.032, 0.246, -0.012], rot: [0.18, -0.45, -0.38], scale: [1.35, 0.42, 0.78] },
+        { geo: cakeCoaster, color: 0xf4dca8, pos: [0, 0.007, 0] },
+        { geo: mLayer, color: 0x86b258, ao: [0, 0.048, 0.88, 1.0], pos: [0, 0.012, 0] },
+        { geo: mCream, color: 0xfffaf0, ao: [0, 0.034, 0.92, 1.0], pos: [0, 0.058, 0] },
+        { geo: mLayer, color: 0x7aa64e, ao: [0, 0.048, 0.88, 1.0], pos: [0, 0.090, 0] },
+        { geo: mCream, color: 0xfffaf0, ao: [0, 0.034, 0.92, 1.0], pos: [0, 0.136, 0] },
+        { geo: cakeRosette, color: 0xfffdf6, ao: [0, 0.068, 0.90, 1.0], pos: [0, 0.204, 0], scale: [0.92, 0.84, 0.92] },
+        { geo: mintLeafGeo, color: 0x4da844, pos: [-0.026, 0.248, 0.014], rot: [0.22, 2.55, 0.36], scale: [0.96, 0.95, 0.96] },
+        { geo: mintLeafGeo, color: 0x6ec254, pos: [0.024, 0.250, -0.012], rot: [0.18, -0.45, 0.32], scale: [0.88, 0.90, 0.88] },
+        // Curled cream white-chocolate ribbon wave
+        { geo: chocoRibbon, color: 0xfff4d8, pos: [-0.044, 0.240, -0.024], rot: [0.65, 0.5, 0.4], scale: [1.15, 1.15, 1.15] },
       ]),
     );
     this.g('matcha_gloss', () =>
       bakeAndMerge([
-        { geo: this.geos.get('matcha_top')!, color: 0x3eb844, ao: [0, 0.044, 0.90, 1.0], pos: [0, 0.154, 0] },
-        { geo: this.geos.get('sprinkle')!, color: 0xffe048, pos: [0.004, 0.256, 0.008], scale: [1.3, 1.1, 1.3] },
+        { geo: matchaDome, color: 0x6e9c44 },
+        // Sweet glossy Kyoto red azuki beans + warm gold-leaf pearl!
+        { geo: azukiGeo, color: 0x6c1d2c, pos: [0.042, 0.228, 0.036], scale: [1.45, 1.0, 1.10] },
+        { geo: azukiGeo, color: 0x7c2638, pos: [0.016, 0.226, 0.052], scale: [1.35, 0.95, 1.05] },
+        { geo: azukiGeo, color: 0x661a28, pos: [0.052, 0.224, 0.008], scale: [1.25, 0.90, 1.00] },
+        { geo: beadGeo, color: 0xffe054, pos: [0.002, 0.270, 0.004], scale: [1.3, 1.1, 1.3] },
       ]),
     );
+    cakeCoaster.dispose();
+    mLayer.dispose();
+    mCream.dispose();
+    matchaDome.dispose();
+    chocoRibbon.dispose();
+    azukiGeo.dispose();
 
-    // 8. Choco-Swirl Cupcake (cheerful strawberry-pink pleated cup + rich cocoa dome + vibrant berry-rose swirl!)
+    // ── 8. CHOCO CUPCAKE — 16-Pleat Tulip Baking Cup + Cocoa Dome + 6-Point Star-Piped Berry Swirl + Ganache & Wafer! ──
+    const cupcakeLiner = (() => {
+      const geo = new THREE.CylinderGeometry(0.132, 0.096, 0.138, 32, 2, false);
+      geo.translate(0, 0.069, 0);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const r = Math.hypot(x, z);
+        if (r > 0.04) {
+          const ang = Math.atan2(z, x);
+          const pleat = 1 + Math.sin(ang * 16) * 0.056;
+          pos.setX(i, x * pleat);
+          pos.setZ(i, z * pleat);
+          // Delicate scalloped wavy upper tulip cup rim!
+          if (y > 0.125) {
+            pos.setY(i, y + Math.cos(ang * 16) * 0.008);
+          }
+        }
+      }
+      geo.computeVertexNormals();
+      return applyVerticalAo(geo, 0, 0.142, 0.82, 1.0);
+    })();
+    const cupcakeDome = (() => {
+      const geo = new THREE.SphereGeometry(0.130, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      geo.scale(1, 0.68, 1);
+      geo.translate(0, 0.124, 0);
+      return applyVerticalAo(geo, 0.12, 0.21, 0.84, 1.0);
+    })();
+    const cupcakeStarSwirl = buildStarPipedSwirlGeo(2.5, 0.096, 0.158, 0.042, 32, 6);
     this.g('cupcake_matte', () =>
       bakeAndMerge([
-        { geo: this.geos.get('cupcake_liner')!, color: 0xff98ba, ao: [0, 0.138, 0.86, 1.0] },
-        { geo: this.geos.get('cupcake_dome')!, color: 0x6e3a20, ao: [0.12, 0.21, 0.86, 1.0] },
-        { geo: this.geos.get('cupcake_swirl')!, color: 0xff689e, ao: [0, 0.155, 0.88, 1.0], pos: [0, 0.162, 0] },
-        { geo: this.geos.get('wafer_roll')!, color: 0xd49b62, pos: [0.056, 0.285, -0.018], rot: [0.15, 0.2, -0.38] },
+        { geo: cupcakeLiner, color: 0xff9ec0, ao: [0, 0.142, 0.85, 1.0] },
+        { geo: cupcakeDome, color: 0x66341c, ao: [0.12, 0.21, 0.84, 1.0] },
+        { geo: cupcakeStarSwirl, color: 0xff6e9f, ao: [0, 0.158, 0.88, 1.0], pos: [0, 0.160, 0] },
       ]),
     );
     this.g('cupcake_gloss', () => {
       const sprinkleCols = [0xfff6dc, 0x82e4ff, 0xffe05a, 0xff78a4, 0x8ae888, 0xcab6ff];
-      const parts: BakePart[] = [];
+      const parts: BakePart[] = [
+        // Glossy berry perched near the peak of the star-piped swirl
+        { geo: berryBallGeo, color: 0xe81a4a, pos: [-0.022, 0.304, 0.022], scale: [0.95, 0.95, 0.95] },
+      ];
       for (let i = 0; i < 6; i++) {
-        const a = i * 1.08 + 0.3;
-        const rad = 0.078 - i * 0.008;
+        const a = i * 1.08 + 0.35;
+        const rad = 0.082 - i * 0.008;
         parts.push({
-          geo: this.geos.get('sprinkle')!,
+          geo: beadGeo,
           color: sprinkleCols[i],
-          pos: [Math.cos(a) * rad, 0.195 + i * 0.022, Math.sin(a) * rad],
+          pos: [Math.cos(a) * rad, 0.196 + i * 0.021, Math.sin(a) * rad],
+          scale: [1.05, 1.05, 1.05],
         });
       }
       return bakeAndMerge(parts);
     });
+
+    cupcakeLiner.dispose();
+    cupcakeDome.dispose();
+    cupcakeStarSwirl.dispose();
+    cakeRosette.dispose();
+    mintLeafGeo.dispose();
+    petalBladeGeo.dispose();
+    cherryStemGeo.dispose();
+    cherryBallGeo.dispose();
+    berryBallGeo.dispose();
+    beadGeo.dispose();
   }
 
   create(sku: SkuId): SkuMeshInstance {
@@ -548,77 +1085,133 @@ export class SkuModelFactory {
 
     switch (sku) {
       case 'rose_martini': {
-        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#df2464', '#ff669e', '#ffd8ec', 0.162, 0.304);
+        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#b4104c', '#ff649e', '#ffe4f2', 0.162, 0.304, {
+          midHex: '#e62c72',
+          bubbleStrength: 0.88,
+          cloudiness: 0.10,
+          maxRadius: 0.140,
+        });
         const liq = new THREE.Mesh(this.geos.get('martini_liquid')!, liqMat);
         liq.renderOrder = 1;
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('martini_glass')!, this.mats.glass);
         glass.castShadow = true;
-        glass.renderOrder = 2;
+        glass.renderOrder = 3;
         inner.add(glass);
 
+        const straw = new THREE.Mesh(this.geos.get('straw_bendy')!, this.roseStrawMat);
+        straw.position.set(-0.048, 0.155, -0.02);
+        straw.rotation.set(0.05, 0.2, 0.24);
+        straw.renderOrder = 4;
+        inner.add(straw);
+
         const garnish = new THREE.Mesh(this.geos.get('martini_garnish')!, this.mats.garnishMat);
-        garnish.castShadow = true;
+        garnish.renderOrder = 4;
         inner.add(garnish);
 
         return { root, sku, liquidUniforms: uniforms, isDessert: false };
       }
 
       case 'blue_mojito': {
-        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#0696c4', '#3ae4f5', '#c8fcff', 0.050, 0.305);
+        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#047fb6', '#46ecfa', '#d8feff', 0.056, 0.308, {
+          midHex: '#12c0e2',
+          bubbleStrength: 1.0,
+          cloudiness: 0.08,
+          maxRadius: 0.120,
+        });
         const liq = new THREE.Mesh(this.geos.get('highball_liquid')!, liqMat);
         liq.renderOrder = 1;
         inner.add(liq);
 
+        // Ice cubes float cleanly RIGHT through the top turquoise meniscus (rendered after liquid, before crystal glass!)
         const ice = new THREE.Mesh(this.geos.get('mojito_ice')!, this.mats.ice);
-        ice.renderOrder = 1;
+        ice.renderOrder = 2;
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('highball_glass')!, this.mats.glass);
         glass.castShadow = true;
-        glass.renderOrder = 2;
+        glass.renderOrder = 3;
         inner.add(glass);
 
+        const straw = new THREE.Mesh(this.geos.get('straw_bendy')!, this.coralStrawMat);
+        straw.position.set(-0.040, 0.085, -0.012);
+        straw.rotation.set(0.04, -0.15, 0.16);
+        straw.renderOrder = 4;
+        inner.add(straw);
+
+        const lime = new THREE.Mesh(this.geos.get('lime_wheel_tex')!, this.limeWheelMat);
+        lime.position.set(0.112, 0.344, 0.022);
+        lime.rotation.set(Math.PI / 2, 0.18, -0.52);
+        lime.renderOrder = 4;
+        inner.add(lime);
+
         const garnish = new THREE.Mesh(this.geos.get('mojito_garnish')!, this.mats.garnishMat);
+        garnish.renderOrder = 4;
         inner.add(garnish);
 
         return { root, sku, liquidUniforms: uniforms, isDessert: false };
       }
 
       case 'peach_bellini': {
-        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#f05a2c', '#ffa666', '#ffe4be', 0.092, 0.304);
+        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#e4441c', '#ffa65c', '#ffe4b8', 0.094, 0.308, {
+          midHex: '#fa7638',
+          bubbleStrength: 0.48,
+          cloudiness: 0.42, // sunlit juicy peach nectar bellini!
+          maxRadius: 0.132,
+        });
         const liq = new THREE.Mesh(this.geos.get('tulip_liquid')!, liqMat);
         liq.renderOrder = 1;
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('tulip_glass')!, this.mats.glass);
         glass.castShadow = true;
-        glass.renderOrder = 2;
+        glass.renderOrder = 3;
         inner.add(glass);
 
         const garnish = new THREE.Mesh(this.geos.get('bellini_garnish')!, this.mats.garnishMat);
+        garnish.renderOrder = 4;
         inner.add(garnish);
+
+        // Crisp coral-pink & cream striped tropical cocktail parasol (clean smooth normals!)
+        const parasol = new THREE.Mesh(this.geos.get('bellini_parasol')!, this.parasolMat);
+        parasol.position.set(-0.060, 0.428, -0.026);
+        parasol.rotation.set(0.14, 0.35, 0.28);
+        parasol.renderOrder = 4;
+        inner.add(parasol);
 
         return { root, sku, liquidUniforms: uniforms, isDessert: false };
       }
 
       case 'violet_fizz': {
-        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#6234d4', '#a874ff', '#e4d4ff', 0.048, 0.272);
+        const { mat: liqMat, uniforms } = createSloshLiquidMaterial('#4d24b8', '#b07eff', '#efe2ff', 0.052, 0.278, {
+          midHex: '#7e4ce8',
+          bubbleStrength: 0.92,
+          cloudiness: 0.14,
+          maxRadius: 0.128,
+        });
         const liq = new THREE.Mesh(this.geos.get('coupe_liquid')!, liqMat);
         liq.renderOrder = 1;
         inner.add(liq);
 
         const ice = new THREE.Mesh(this.geos.get('coupe_ice')!, this.mats.ice);
-        ice.renderOrder = 1;
+        ice.renderOrder = 2;
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('coupe_glass')!, this.mats.glass);
         glass.castShadow = true;
-        glass.renderOrder = 2;
+        glass.renderOrder = 3;
         inner.add(glass);
 
+        const straw = new THREE.Mesh(this.geos.get('straw_bendy')!, this.violetStrawMat);
+        straw.position.set(0.044, 0.080, -0.018);
+        straw.rotation.set(0.02, Math.PI - 0.15, -0.18);
+        straw.scale.setScalar(0.92);
+        straw.renderOrder = 4;
+        inner.add(straw);
+
         const garnish = new THREE.Mesh(this.geos.get('violet_garnish')!, this.mats.garnishMat);
+        garnish.renderOrder = 4;
         inner.add(garnish);
 
         return { root, sku, liquidUniforms: uniforms, isDessert: false };
@@ -631,9 +1224,10 @@ export class SkuModelFactory {
         matte.receiveShadow = true;
         inner.add(matte);
 
-        const gloss = new THREE.Mesh(this.geos.get('berry_cake_gloss')!, this.mats.glossyDessert);
-        gloss.castShadow = true;
-        inner.add(gloss);
+        const berry = new THREE.Mesh(this.geos.get('strawberry_amaou')!, this.strawberryMat);
+        berry.position.set(0, 0.258, -0.040);
+        berry.rotation.set(0.14, 0, 0);
+        inner.add(berry);
 
         return { root, sku, isDessert: true };
       }
@@ -645,21 +1239,18 @@ export class SkuModelFactory {
         inner.add(matte);
 
         const gloss = new THREE.Mesh(this.geos.get('pudding_gloss')!, this.mats.glossyDessert);
-        gloss.castShadow = true;
         inner.add(gloss);
 
         return { root, sku, isDessert: true };
       }
 
       case 'matcha_mousse': {
-        inner.rotation.y = 0.22;
         const matte = new THREE.Mesh(this.geos.get('matcha_matte')!, this.mats.matteDessert);
         matte.castShadow = true;
         matte.receiveShadow = true;
         inner.add(matte);
 
         const gloss = new THREE.Mesh(this.geos.get('matcha_gloss')!, this.mats.glossyDessert);
-        gloss.castShadow = true;
         inner.add(gloss);
 
         return { root, sku, isDessert: true };
@@ -670,6 +1261,11 @@ export class SkuModelFactory {
         matte.castShadow = true;
         matte.receiveShadow = true;
         inner.add(matte);
+
+        const wafer = new THREE.Mesh(this.geos.get('wafer_roll_tex')!, this.waferRollMat);
+        wafer.position.set(0.058, 0.285, -0.018);
+        wafer.rotation.set(0.15, 0.2, -0.38);
+        inner.add(wafer);
 
         const gloss = new THREE.Mesh(this.geos.get('cupcake_gloss')!, this.mats.glossyDessert);
         inner.add(gloss);

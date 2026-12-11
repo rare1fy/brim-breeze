@@ -182,7 +182,7 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_star_gold',
         scale,
         t: 0,
-        dur: 0.52,
+        dur: 1.15,
         arrived: false,
       });
       this.spawnParticles(x, y, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_water_splash'], 6, scale * 0.85);
@@ -201,7 +201,7 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_ice_cube',
         scale,
         t: 0,
-        dur: 0.54,
+        dur: 1.22,
         arrived: false,
       });
       this.spawnParticles(x, y, ['vfx_pt_hemp_rope', 'vfx_pt_ice_cube', 'vfx_pt_star_gold'], 8, scale * 0.88);
@@ -221,7 +221,7 @@ export class BrimVfxOverlay {
         iconId: 'vfx_pt_star_gold',
         scale,
         t: 0,
-        dur: 0.50,
+        dur: 1.12,
         arrived: false,
       });
       this.spawnParticles(gx, gy, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 6, scale * 0.84);
@@ -232,8 +232,8 @@ export class BrimVfxOverlay {
         y,
         baseW: 156 * scale,
         t: 0,
-        dur: 0.92,
-        driftY: -22 * scale,
+        dur: 1.72,
+        driftY: -26 * scale,
         rot: -0.025,
         subLabel: scoreText ?? '+250',
       });
@@ -251,8 +251,8 @@ export class BrimVfxOverlay {
         y,
         baseW: 178 * scale,
         t: 0,
-        dur: 1.02,
-        driftY: -24 * scale,
+        dur: 1.88,
+        driftY: -28 * scale,
         rot: 0.02,
         subLabel: scoreText ?? '+500',
       });
@@ -270,8 +270,8 @@ export class BrimVfxOverlay {
         y,
         baseW: 192 * scale,
         t: 0,
-        dur: 1.15,
-        driftY: -22 * scale,
+        dur: 2.02,
+        driftY: -24 * scale,
         rot: 0,
       });
       this.spawnParticles(
@@ -288,8 +288,8 @@ export class BrimVfxOverlay {
         y,
         baseW: 196 * scale,
         t: 0,
-        dur: 1.12,
-        driftY: -18 * scale,
+        dur: 1.98,
+        driftY: -20 * scale,
         rot: 0,
         subLabel: scoreText ?? '满杯通关 · 悠闲打烊!',
         alwaysShowSubLabel: true,
@@ -308,8 +308,8 @@ export class BrimVfxOverlay {
         y: y - 14 * scale,
         baseW: 96 * scale,
         t: 0,
-        dur: 0.68,
-        driftY: -36 * scale,
+        dur: 1.28,
+        driftY: -38 * scale,
         rot: 0.04,
       });
       this.spawnParticles(x, y, ['vfx_pt_ice_cube', 'vfx_pt_water_splash', 'vfx_pt_star_gold'], 10, scale * 0.88);
@@ -320,8 +320,8 @@ export class BrimVfxOverlay {
         y,
         baseW: 112 * scale,
         t: 0,
-        dur: 0.74,
-        driftY: -34 * scale,
+        dur: 1.34,
+        driftY: -36 * scale,
         rot: -0.03,
       });
       this.spawnParticles(x, y, ['vfx_pt_wind_ring', 'vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 11, scale * 0.90);
@@ -363,7 +363,7 @@ export class BrimVfxOverlay {
       textColor: '#fffef8',
       iconId: 'vfx_pt_star_gold',
       scale,
-      t: 0.26,
+      t: 3.1,
       dur: 6.0,
       arrived: false,
     });
@@ -380,19 +380,19 @@ export class BrimVfxOverlay {
   ): void {
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-      const spd = (68 + Math.random() * 118) * scale;
+      const spd = (56 + Math.random() * 98) * scale;
       this.particles.push({
         spriteId: pool[i % pool.length],
         x: x + Math.cos(ang) * 10 * scale,
         y: y + Math.sin(ang) * 8 * scale,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (84 + Math.random() * 64) * scale,
-        gravity: 320 * scale,
+        vy: Math.sin(ang) * spd - (76 + Math.random() * 54) * scale,
+        gravity: 225 * scale,
         size: (15 + Math.random() * 12) * scale,
         rot: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 7.0,
+        vRot: (Math.random() - 0.5) * 5.2,
         t: 0,
-        dur: 0.48 + Math.random() * 0.26,
+        dur: 0.72 + Math.random() * 0.34,
       });
     }
   }
@@ -419,7 +419,7 @@ export class BrimVfxOverlay {
     for (let i = this.arcs.length - 1; i >= 0; i--) {
       const a = this.arcs[i];
       a.t += cdt;
-      if (!a.arrived && a.t >= a.dur * 0.86) {
+      if (!a.arrived && a.t >= a.dur * 0.88) {
         a.arrived = true;
         this.spawnParticles(a.toX, a.toY, ['vfx_pt_star_gold', 'vfx_pt_soap_bubble'], 5, a.scale * 0.76);
         this.onArcArrive?.(a.arcKind, a.sku, a.toX, a.toY);
@@ -452,84 +452,100 @@ export class BrimVfxOverlay {
       kit.drawContain(ctx, p.spriteId, p.x, p.y, sz, sz, p.rot, alpha);
     }
 
-    // 2. Non-Blocking Fly-To-Goal Score Pills (silky tapered comet ribbon + elastic arc -> top Goal HUD!)
-    for (const a of this.arcs) {
-      const u = Math.min(1, a.t / a.dur);
-      // Smooth cubic ease-in-out along parabolic Bezier arc
-      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) * 0.5;
+    // 2. Non-Blocking Fly-To-Goal Score Pills (2-phase cozy readable pop-hover -> silky comet arc -> top Goal HUD!)
+    const evalArcPos = (a: FlyingScoreArc, uVal: number): [number, number, number] => {
+      // Phase 1 (0..0.32): elastic launch pop & unhurried readable hover upward above the packed tray (~0.37s!)
+      // Phase 2 (0.32..0.92): graceful cubic ease-in-out glide along Bezier arc into Top Goal Island (~0.69s!)
+      const hoverLift = -22 * a.scale * Math.min(1, uVal / 0.32) * (1 - Math.max(0, (uVal - 0.32) / 0.38));
+      let e: number;
+      if (uVal <= 0.32) {
+        e = (uVal / 0.32) * 0.03;
+      } else {
+        const f = Math.min(1, (uVal - 0.32) / 0.60);
+        const fEase = f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) * 0.5;
+        e = 0.03 + 0.97 * fEase;
+      }
       const inv = 1 - e;
       const px = inv * inv * a.fromX + 2 * inv * e * a.ctrlX + e * e * a.toX;
-      const py = inv * inv * a.fromY + 2 * inv * e * a.ctrlY + e * e * a.toY;
+      const py = inv * inv * a.fromY + 2 * inv * e * a.ctrlY + e * e * a.toY + hoverLift;
+      return [px, py, e];
+    };
 
-      const fadeEnd = u > 0.80 ? Math.max(0, 1 - (u - 0.80) / 0.20) : 1;
+    for (const a of this.arcs) {
+      const u = Math.min(1, a.t / a.dur);
+      const [px, py, e] = evalArcPos(a, u);
+
+      const fadeEnd = u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.15) : 1;
       const ribbonOuter =
         a.arcKind === 'cooler' ? '#f6c93b' : a.arcKind === 'stamp' ? '#ee6a59' : '#34bfb0';
       const ribbonCore = '#fff8cf';
 
-      // Continuous 10-segment tapered luminous ribbon trail (ZERO choppy sparse dots!)
+      // Continuous 10-segment tapered luminous ribbon trail (emerges smoothly once flight begins!)
       const segs = 10;
-      const trailSpan = 0.22;
+      const trailSpan = 0.18;
+      const trailVis = Math.min(1, Math.max(0, (u - 0.24) / 0.14)) * fadeEnd;
       let prevX = px;
       let prevY = py;
-      for (let tr = 1; tr <= segs; tr++) {
-        const tu = Math.max(0, u - (tr / segs) * trailSpan);
-        const te = tu < 0.5 ? 4 * tu * tu * tu : 1 - Math.pow(-2 * tu + 2, 3) * 0.5;
-        const tinv = 1 - te;
-        const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
-        const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
-        const frac = 1 - tr / segs;
+      if (trailVis > 0.01) {
+        for (let tr = 1; tr <= segs; tr++) {
+          const tu = Math.max(0, u - (tr / segs) * trailSpan);
+          const [tx, ty] = evalArcPos(a, tu);
+          const frac = 1 - tr / segs;
 
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = ribbonOuter;
-        ctx.globalAlpha = frac * frac * 0.44 * fadeEnd;
-        ctx.lineWidth = (2 + frac * 11) * a.scale;
-        ctx.beginPath();
-        ctx.moveTo(prevX, prevY);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = ribbonOuter;
+          ctx.globalAlpha = frac * frac * 0.44 * trailVis;
+          ctx.lineWidth = (2 + frac * 11) * a.scale;
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
 
-        ctx.strokeStyle = ribbonCore;
-        ctx.globalAlpha = frac * frac * 0.72 * fadeEnd;
-        ctx.lineWidth = (1 + frac * 5.2) * a.scale;
-        ctx.beginPath();
-        ctx.moveTo(prevX, prevY);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
-        ctx.restore();
+          ctx.strokeStyle = ribbonCore;
+          ctx.globalAlpha = frac * frac * 0.72 * trailVis;
+          ctx.lineWidth = (1 + frac * 5.2) * a.scale;
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.restore();
 
-        prevX = tx;
-        prevY = ty;
+          prevX = tx;
+          prevY = ty;
+        }
       }
 
       // 2 sparkling golden stars riding smoothly in the wake
-      for (let tr = 1; tr <= 2; tr++) {
-        const te = Math.max(0, e - tr * 0.08);
-        const tinv = 1 - te;
-        const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
-        const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
-        const sz = (11.5 - tr * 2.5) * a.scale;
-        const ta = (0.78 - tr * 0.22) * fadeEnd;
-        kit.drawContain(ctx, 'vfx_pt_star_gold', tx, ty, sz, sz, tr * 0.7 + u * 5.0, ta);
+      if (trailVis > 0.05) {
+        for (let tr = 1; tr <= 2; tr++) {
+          const te = Math.max(0, e - tr * 0.07);
+          const tinv = 1 - te;
+          const tx = tinv * tinv * a.fromX + 2 * tinv * te * a.ctrlX + te * te * a.toX;
+          const ty = tinv * tinv * a.fromY + 2 * tinv * te * a.ctrlY + te * te * a.toY;
+          const sz = (11.5 - tr * 2.5) * a.scale;
+          const ta = (0.78 - tr * 0.22) * trailVis;
+          kit.drawContain(ctx, 'vfx_pt_star_gold', tx, ty, sz, sz, tr * 0.7 + u * 4.2, ta);
+        }
       }
 
-      // Cute elastic launch pop + squash on arrival!
+      // Cute elastic launch pop -> steady readable hover -> silky glide -> squash on arrival!
       let sx = 1;
       let sy = 1;
-      if (u < 0.20) {
-        const k = easeOutBack(u / 0.20, 2.1);
+      if (u < 0.16) {
+        const k = easeOutBack(u / 0.16, 2.0);
         sx = 0.42 + 0.64 * k;
         sy = 0.42 + 0.60 * k;
-      } else if (u < 0.80) {
-        const sc = 1.02 - (u - 0.20) * 0.14;
-        sx = sc * 1.03;
-        sy = sc * 0.97;
+      } else if (u < 0.84) {
+        const sc = 1.04 - Math.max(0, (u - 0.28) / 0.56) * 0.12;
+        sx = sc * 1.02;
+        sy = sc * 0.98;
       } else {
-        const k = (u - 0.80) / 0.20;
+        const k = (u - 0.84) / 0.16;
         sx = Math.max(0.35, 0.94 - k * 0.55);
         sy = Math.max(0.35, 0.90 - k * 0.52);
       }
-      const alpha = u > 0.80 ? Math.max(0, 1 - (u - 0.80) / 0.20) : 0.98;
+      const alpha = u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.15) : 0.98;
 
       const textChars = a.label.length;
       const pillW = Math.max(76, 36 + textChars * 11.5) * a.scale;
@@ -555,23 +571,23 @@ export class BrimVfxOverlay {
       ctx.restore();
     }
 
-    // 3. Space-Layered Celebration Stickers (Q-bouncy jelly overshoot in the open Seaside Vista window!)
+    // 3. Space-Layered Celebration Stickers (Q-bouncy jelly pop-in + comfortable readable hold in the Seaside Vista!)
     for (const s of this.stickers) {
       const u = Math.min(1, s.t / s.dur);
       let sx = 1.0;
       let sy = 1.0;
-      if (u < 0.26) {
-        const pop = easeOutBack(u / 0.26, 2.0);
-        const w = jellyWave(u / 0.26, 2.0, 4.2);
-        sx = (0.36 + 0.64 * pop) * (1 + w * 0.08);
-        sy = (0.36 + 0.64 * pop) * (1 - w * 0.09);
-      } else if (u > 0.74) {
-        const k = (u - 0.74) / 0.26;
-        sx = 1.0 + k * 0.06;
-        sy = 1.0 + k * 0.06;
+      if (u < 0.18) {
+        const pop = easeOutBack(u / 0.18, 1.9);
+        const w = jellyWave(u / 0.18, 2.0, 4.2);
+        sx = (0.40 + 0.60 * pop) * (1 + w * 0.07);
+        sy = (0.40 + 0.60 * pop) * (1 - w * 0.08);
+      } else if (u > 0.78) {
+        const k = (u - 0.78) / 0.22;
+        sx = 1.0 + k * 0.05;
+        sy = 1.0 + k * 0.05;
       }
-      const alpha = u > 0.74 ? Math.max(0, 1 - (u - 0.74) / 0.26) : 0.98;
-      const easeDrift = 1 - Math.pow(1 - u, 2.2);
+      const alpha = u > 0.78 ? Math.max(0, 1 - (u - 0.78) / 0.22) : 0.98;
+      const easeDrift = 1 - Math.pow(1 - u, 1.85);
       const cy = s.y + s.driftY * easeDrift;
       const dw = s.baseW;
       const dh = dw / kit.aspect(s.spriteId);
