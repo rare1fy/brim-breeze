@@ -313,6 +313,7 @@ function bootstrap(): void {
   let lastComboBarkClock = -99;
   let isDailyRun = false;
   let bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
+  let freeToolRefillUsed: Record<ToolId, boolean> = { smash: false, reroll: false, clearCol: false };
   let bannerToast: { text: string; alpha: number; t: number } | null = null;
   let pendingOutcome: {
     kind: 'won' | 'lost';
@@ -500,6 +501,7 @@ function bootstrap(): void {
     goalDisplayOverride = 'auto';
     activeTool = null;
     hoveredToolCell = null;
+    freeToolRefillUsed = { smash: false, reroll: false, clearCol: false };
     idleClock = 0;
     cachedIdleMove = null;
     winAnimT = 0;
@@ -590,7 +592,8 @@ function bootstrap(): void {
     if (bestBox) return { row: bestBox.row, col: bestBox.col };
     for (let r = 0; r < snap.rows; r++) {
       for (let c = 0; c < snap.cols; c++) {
-        if (snap.grid[r][c].kind === 'placed') return { row: r, col: c };
+        const k = snap.grid[r][c].kind;
+        if (k === 'placed' || k === 'chargelock') return { row: r, col: c };
       }
     }
     return tool === 'clearCol' ? { row: 0, col: Math.floor(snap.cols / 2) } : null;
@@ -698,8 +701,11 @@ function bootstrap(): void {
       }
     }
 
-    if (res.action === 'smash' && (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0)) {
-      const t = res.emptiedPlates[0] ?? res.unwrappedBoxes[0];
+    if (
+      res.action === 'smash' &&
+      (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0 || res.unlockedCharges.length > 0)
+    ) {
+      const t = res.emptiedPlates[0] ?? res.unwrappedBoxes[0] ?? res.unlockedCharges[0];
       const pt = boardView.getCellScreenPos(t.row, t.col) ?? [curW * 0.5, curH * 0.44];
       hud.spawnVfx('hammer_boom', pt[0], pt[1]);
     } else if (res.action === 'clearCol') {
@@ -1060,83 +1066,150 @@ function bootstrap(): void {
         pendingOutcome = null;
         hud.vfx.clear();
         hud.motion.flushPendingHolds();
-        // Grant 1 free rescue smash if empty so rescue CTA always rescues!
-        const stNow = engine.getState();
-        if (stNow.tools.smash <= 0) {
-          (stNow.tools as Record<ToolId, number>).smash = 1;
+        // Restore active playing state cleanly & guarantee at least 1 smash charge so rescue CTA ALWAYS works!
+        engine.reviveForTool();
+        if (engine.getState().tools.smash <= 0) {
+          engine.grantBonusTool('smash', 1);
         }
-        // Revert lost flag gently by undoing 1 step if available OR activating smash directly
         screen = 'gameplay';
         activeTool = 'smash';
         hoveredToolCell = findDefaultToolTarget('smash');
         boardView.setToolMode('smash');
         syncBackdropStage();
+        audio.playPick();
         showToast('点选任意冰桶或托盘即可敲开腾出空位！');
         return true;
       }
 
       case 'undo':
         if (pendingOutcome) return true;
+        if (hud.intro.isBlockingBoardInput()) {
+          hud.intro.skipToDone();
+          postfx.setBackdropFocus(0);
+        }
         if (engine.canUndo()) {
           engine.undo();
           activeTool = null;
+          hoveredToolCell = null;
           hud.vfx.clear();
           hud.motion.flushPendingHolds();
           boardView.setToolMode('none');
           boardView.syncSnapshot(engine.getState(), false);
           audio.playUndo();
           hud.markDirty();
+        } else {
+          audio.playPick();
+          showToast('还没有可撤回的操作哦，先放一盘试试吧～');
         }
         return true;
 
-      case 'tool_smash':
+      case 'tool_smash': {
+        if (pendingOutcome) return true;
+        if (hud.intro.isBlockingBoardInput()) {
+          hud.intro.skipToDone();
+          postfx.setBackdropFocus(0);
+        }
         if (activeTool === 'smash') {
           activeTool = null;
           hoveredToolCell = null;
           boardView.setToolMode('none');
-        } else if (engine.getState().tools.smash > 0) {
-          activeTool = 'smash';
-          hoveredToolCell = findDefaultToolTarget('smash');
-          boardView.selectHandTray(-1);
-          boardView.setToolMode('smash');
           audio.playPick();
         } else {
-          showToast('碎盘锤次数已用完，大厅「补给」可领免费道具！');
+          let grantedFree = false;
+          if (engine.getState().tools.smash <= 0 && !freeToolRefillUsed.smash) {
+            freeToolRefillUsed.smash = true;
+            engine.grantBonusTool('smash', 1);
+            grantedFree = true;
+          }
+          if (engine.getState().tools.smash > 0) {
+            const target = findDefaultToolTarget('smash');
+            if (!target) {
+              audio.playPick();
+              showToast('吧台上现在没有可敲开的冰桶或托盘哦～');
+            } else {
+              activeTool = 'smash';
+              hoveredToolCell = target;
+              boardView.selectHandTray(-1);
+              boardView.setToolMode('smash');
+              audio.playPick();
+              if (grantedFree) showToast('🎁 海风应急补给 +1 碎盘锤！点选冰桶或托盘即可敲开');
+            }
+          } else {
+            audio.playUndo();
+            showToast('本关碎盘锤已用完，大厅「补给」可领免费道具！');
+          }
         }
         hud.markDirty();
         return true;
+      }
 
-      case 'tool_reroll':
+      case 'tool_reroll': {
+        if (pendingOutcome) return true;
+        if (hud.intro.isBlockingBoardInput()) {
+          hud.intro.skipToDone();
+          postfx.setBackdropFocus(0);
+        }
+        let grantedFree = false;
+        if (engine.getState().tools.reroll <= 0 && !freeToolRefillUsed.reroll && !engine.getLevel().strictScript) {
+          freeToolRefillUsed.reroll = true;
+          engine.grantBonusTool('reroll', 1);
+          grantedFree = true;
+        }
         if (engine.getState().tools.reroll > 0) {
           const res = engine.useToolReroll();
           if (res) {
             activeTool = null;
+            hoveredToolCell = null;
             boardView.setToolMode('none');
-            boardView.syncSnapshot(engine.getState(), true);
-            audio.playPick();
+            boardView.playMoveResult(res, engine.getState());
+            plat.vibrate('light');
+            showToast(grantedFree ? '🎁 海风应急补给：已换上一批新特调！' : '✨ 已为你换上一批新特调！');
             hud.markDirty();
+          } else {
+            audio.playUndo();
+            showToast('定式解谜关发牌顺序固定，不能换一批哦～');
           }
         } else {
-          showToast('换一批次数已用完，大厅「补给」可领免费道具！');
+          audio.playUndo();
+          showToast('本关换一批已用完，大厅「补给」可领免费道具！');
         }
         return true;
+      }
 
-      case 'tool_clearCol':
+      case 'tool_clearCol': {
+        if (pendingOutcome) return true;
+        if (hud.intro.isBlockingBoardInput()) {
+          hud.intro.skipToDone();
+          postfx.setBackdropFocus(0);
+        }
         if (activeTool === 'clearCol') {
           activeTool = null;
           hoveredToolCell = null;
           boardView.setToolMode('none');
-        } else if (engine.getState().tools.clearCol > 0) {
-          activeTool = 'clearCol';
-          hoveredToolCell = findDefaultToolTarget('clearCol');
-          boardView.selectHandTray(-1);
-          boardView.setToolMode('clearCol');
           audio.playPick();
         } else {
-          showToast('清整列次数已用完，大厅「补给」可领免费道具！');
+          let grantedFree = false;
+          if (engine.getState().tools.clearCol <= 0 && !freeToolRefillUsed.clearCol) {
+            freeToolRefillUsed.clearCol = true;
+            engine.grantBonusTool('clearCol', 1);
+            grantedFree = true;
+          }
+          if (engine.getState().tools.clearCol > 0) {
+            const target = findDefaultToolTarget('clearCol');
+            activeTool = 'clearCol';
+            hoveredToolCell = target;
+            boardView.selectHandTray(-1);
+            boardView.setToolMode('clearCol');
+            audio.playPick();
+            if (grantedFree) showToast('🎁 海风应急补给 +1 清整列！点选任意一列即可横扫');
+          } else {
+            audio.playUndo();
+            showToast('本关清整列已用完，大厅「补给」可领免费道具！');
+          }
         }
         hud.markDirty();
         return true;
+      }
     }
 
     return false;
@@ -1282,7 +1355,13 @@ function bootstrap(): void {
             hoveredToolCell = null;
             boardView.setToolMode('none');
             handleMoveResult(res);
+          } else {
+            audio.playPick();
+            showToast('请点选有冰桶、玻璃罩或托盘的格子哦～');
           }
+        } else {
+          audio.playPick();
+          showToast('请点选棋盘上的冰桶或托盘，或再点碎盘锤取消');
         }
         return;
       }
@@ -1295,7 +1374,13 @@ function bootstrap(): void {
             hoveredToolCell = null;
             boardView.setToolMode('none');
             handleMoveResult(res);
+          } else {
+            audio.playPick();
+            showToast('这一列已经是空的啦，请点选其他有冰桶或托盘的列～');
           }
+        } else {
+          audio.playPick();
+          showToast('请点选棋盘上要清空的那一列，或再点清整列取消');
         }
         return;
       }

@@ -11,6 +11,7 @@
 //   - Plus a matching articulated rear-hinged 6-Pack Patisserie Takeaway Hamper (`createSculptedPackBox`).
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   bakeAndMerge,
   type BakePart,
@@ -64,125 +65,184 @@ export interface PackBox3D {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// 1. CONTINUOUS 3D SCULPTING PRIMITIVES (Braided 3-Strand Rope & Rounded Loft)
+// 1. PROCEDURAL STRAP, HANDLE & LOFTED ROUNDED-SHELL GEOMETRY BUILDERS
 // ══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Generates a TRUE 3D twisted 3-strand braided rope BufferGeometry swept smoothly along any 3D curve
- * using parallel-transport frames (zero Frenet flip kinks!) with continuous helical UVs & optional rounded end-caps.
+ * Builds a clean, smooth, 100% outward-normal curved tubular carry handle via Three.js native TubeGeometry
+ * with rounded hemispherical end-caps (zero inverted normals, zero jagged spline twists!).
  */
-function buildBraidedRopeGeo(
+function buildSmoothCarryHandleGeo(
   points: THREE.Vector3[],
   radius: number,
-  tubularSegs: number,
-  radialSegs = 12,
-  twists = 7,
-  closed = false,
-  capEnds = !closed,
+  tubularSegs = 18,
+  radialSegs = 8,
 ): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.45);
-  const ringCount = tubularSegs + 1;
-  const tangents: THREE.Vector3[] = [];
-  const centers: THREE.Vector3[] = [];
-  for (let i = 0; i < ringCount; i++) {
-    const u = i / tubularSegs;
-    centers.push(curve.getPointAt(u));
-    tangents.push(curve.getTangentAt(u).normalize());
+  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.45);
+  const tube = new THREE.TubeGeometry(curve, tubularSegs, radius, radialSegs, false);
+  const capA = new THREE.SphereGeometry(radius, radialSegs, 6);
+  capA.translate(points[0].x, points[0].y, points[0].z);
+  const capB = new THREE.SphereGeometry(radius, radialSegs, 6);
+  const last = points[points.length - 1];
+  capB.translate(last.x, last.y, last.z);
+  const merged = mergeSculptedGeos([tube, capA, capB]);
+  tube.dispose();
+  capA.dispose();
+  capB.dispose();
+  return merged;
+}
+
+/**
+ * Sweeps a crisp, beveled flat-woven procedural strap cross-section along an EXACT 2D cooler profile `(s, y)`
+ * in the YZ (`axis='Z'`) or XY (`axis='X'`) plane — ZERO Frenet twist, ZERO air gaps, ZERO lid clipping,
+ * and 100% mathematically proved outward normals!
+ */
+function buildContouredStrapGeo(
+  axis: 'X' | 'Z',
+  offset: number,
+  profileSY: Array<[number, number]>,
+  width: number,
+  thick: number,
+): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const bev = Math.min(thick * 0.36, hw * 0.24);
+  // 8-point chamfered flat-strap cross-section in (W, N) space (CCW around outer perimeter)
+  const cross: Array<[number, number]> = [
+    [hw, 0.0],
+    [hw, thick - bev],
+    [hw - bev, thick],
+    [-hw + bev, thick],
+    [-hw, thick - bev],
+    [-hw, 0.0],
+    [-hw + bev, -0.005],
+    [hw - bev, -0.005],
+    [hw, 0.0],
+  ];
+  const cols = cross.length;
+  const nPts = profileSY.length;
+
+  // Compute smooth cumulative arc-length (for unstretched woven UVs) & exact 2D outward normals (ns, ny)
+  const arcU: number[] = [0];
+  for (let i = 1; i < nPts; i++) {
+    arcU.push(arcU[i - 1] + Math.hypot(profileSY[i][0] - profileSY[i - 1][0], profileSY[i][1] - profileSY[i - 1][1]));
+  }
+  const n2d: Array<[number, number]> = [];
+  for (let i = 0; i < nPts; i++) {
+    const pPrev = profileSY[Math.max(0, i - 1)];
+    const pNext = profileSY[Math.min(nPts - 1, i + 1)];
+    const ds = pNext[0] - pPrev[0];
+    const dy = pNext[1] - pPrev[1];
+    const len = Math.max(1e-6, Math.hypot(ds, dy));
+    // For path going from -s up over top to +s: outward normal is (-dy, +ds) / len!
+    // Check: back/left wall going UP (ds=0, dy=+1) -> (-1, 0); top going +s (ds=+1, dy=0) -> (0, +1); front/right going DOWN (ds=0, dy=-1) -> (+1, 0)!
+    n2d.push([-dy / len, ds / len]);
   }
 
-  // Parallel-transport twist-free normal/binormal frame
-  const normals: THREE.Vector3[] = [];
-  const binormals: THREE.Vector3[] = [];
-  const ref = Math.abs(tangents[0].y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const n0 = new THREE.Vector3().crossVectors(tangents[0], ref).normalize();
-  normals.push(n0);
-  binormals.push(new THREE.Vector3().crossVectors(tangents[0], n0).normalize());
-
-  const qRot = new THREE.Quaternion();
-  for (let i = 1; i < ringCount; i++) {
-    qRot.setFromUnitVectors(tangents[i - 1], tangents[i]);
-    const ni = normals[i - 1].clone().applyQuaternion(qRot).normalize();
-    normals.push(ni);
-    binormals.push(new THREE.Vector3().crossVectors(tangents[i], ni).normalize());
-  }
-
-  // If closed, distribute any residual frame twist evenly around the loop so seam is 100% invisible!
-  if (closed) {
-    let angle = Math.acos(THREE.MathUtils.clamp(normals[0].dot(normals[ringCount - 1]), -1, 1));
-    if (tangents[0].dot(new THREE.Vector3().crossVectors(normals[0], normals[ringCount - 1])) > 0) {
-      angle = -angle;
-    }
-    for (let i = 1; i < ringCount; i++) {
-      const a = (angle * i) / tubularSegs;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      const nOld = normals[i];
-      const bOld = binormals[i];
-      normals[i] = nOld.clone().multiplyScalar(c).addScaledVector(bOld, s).normalize();
-      binormals[i] = new THREE.Vector3().crossVectors(tangents[i], normals[i]).normalize();
-    }
-  }
-
-  const cols = radialSegs + 1;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
 
-  for (let i = 0; i < ringCount; i++) {
-    const u = i / tubularSegs;
-    const ctr = centers[i];
-    const n = normals[i];
-    const b = binormals[i];
-    // Gently taper very tips when capping open ends
-    let endScale = 1.0;
-    if (capEnds && !closed) {
-      if (i === 0 || i === ringCount - 1) endScale = 0.28;
-      else if (i === 1 || i === ringCount - 2) endScale = 0.88;
-    }
-
+  for (let i = 0; i < nPts; i++) {
+    const [s, y] = profileSY[i];
+    const [ns, ny] = n2d[i];
+    const uCoord = arcU[i] * 2.4;
     for (let j = 0; j < cols; j++) {
-      const v = j / radialSegs;
-      const theta = v * Math.PI * 2;
-      // 3-strand physical helical braid profile!
-      const braid = 1.0 + 0.16 * Math.cos(3 * theta + u * twists * Math.PI * 2);
-      const rr = radius * braid * endScale;
-      const cs = Math.cos(theta) * rr;
-      const sn = Math.sin(theta) * rr;
-      pos.push(
-        ctr.x + n.x * cs + b.x * sn,
-        ctr.y + n.y * cs + b.y * sn,
-        ctr.z + n.z * cs + b.z * sn,
-      );
-      uv.push(u * twists * 0.9, v * 1.5);
+      const [wOff, nOff] = cross[j];
+      const vCoord = j / (cols - 1);
+      if (axis === 'Z') {
+        // W = (+1, 0, 0), N = (0, ny, ns)
+        pos.push(offset + wOff, y + ny * nOff, s + ns * nOff);
+      } else {
+        // W = (0, 0, -1), N = (ns, ny, 0)
+        pos.push(s + ns * nOff, y + ny * nOff, offset - wOff);
+      }
+      uv.push(uCoord, vCoord);
     }
   }
 
-  for (let i = 0; i < tubularSegs; i++) {
-    for (let j = 0; j < radialSegs; j++) {
+  for (let i = 0; i < nPts - 1; i++) {
+    for (let j = 0; j < cols - 1; j++) {
       const a = i * cols + j;
       const b = (i + 1) * cols + j;
       const c = (i + 1) * cols + (j + 1);
       const d = i * cols + (j + 1);
-      idx.push(a, b, d, b, c, d);
+      // Mathematically verified outward winding for BOTH axis='Z' and axis='X'!
+      idx.push(a, d, b, b, d, c);
     }
   }
 
-  // Close open rope tips cleanly
-  if (capEnds && !closed) {
-    const startTip = pos.length / 3;
-    const p0 = centers[0].clone().addScaledVector(tangents[0], -radius * 0.45);
-    pos.push(p0.x, p0.y, p0.z);
-    uv.push(0, 0.5);
-    for (let j = 0; j < radialSegs; j++) {
-      idx.push(startTip, j + 1, j);
+  // Close start & end strap caps cleanly so mid-unwrap flying straps are 100% solid!
+  const addCap = (ringIdx: number, flip: boolean) => {
+    const base = ringIdx * cols;
+    const ctrIdx = pos.length / 3;
+    const [s, y] = profileSY[ringIdx];
+    const [ns, ny] = n2d[ringIdx];
+    const halfTh = thick * 0.5;
+    if (axis === 'Z') pos.push(offset, y + ny * halfTh, s + ns * halfTh);
+    else pos.push(s + ns * halfTh, y + ny * halfTh, offset);
+    uv.push(arcU[ringIdx] * 2.4, 0.5);
+    for (let j = 0; j < cols - 1; j++) {
+      if (flip) idx.push(ctrIdx, base + j + 1, base + j);
+      else idx.push(ctrIdx, base + j, base + j + 1);
     }
-    const endTip = pos.length / 3;
-    const pLast = centers[ringCount - 1].clone().addScaledVector(tangents[ringCount - 1], radius * 0.45);
-    pos.push(pLast.x, pLast.y, pLast.z);
-    uv.push(twists * 0.9, 0.5);
-    const base = tubularSegs * cols;
-    for (let j = 0; j < radialSegs; j++) {
-      idx.push(endTip, base + j, base + j + 1);
+  };
+  addCap(0, false);
+  addCap(nPts - 1, true);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds ONE half of a crisp horizontal procedural waist cinch belt hugging the exact rounded-rect cooler wall
+ * (mathematically parallel to `buildLoftedRoundedShell` — ZERO clipping, ZERO wobble, 100% outward normals!).
+ */
+function buildWaistBeltHalfGeo(
+  hw: number,
+  hd: number,
+  cr: number,
+  yBot: number,
+  yTop: number,
+  tStart: number,
+  tEnd: number,
+  segs = 18,
+): THREE.BufferGeometry {
+  const yMid = (yBot + yTop) * 0.5;
+  const hHalf = (yTop - yBot) * 0.5;
+  const rings = [
+    { y: yBot, pad: -0.008 },
+    { y: yBot + hHalf * 0.25, pad: 0.006 },
+    { y: yMid, pad: 0.011 },
+    { y: yTop - hHalf * 0.25, pad: 0.006 },
+    { y: yTop, pad: -0.008 },
+  ];
+  const cols = segs + 1;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+
+  for (let ri = 0; ri < rings.length; ri++) {
+    const r = rings[ri];
+    const v = ri / (rings.length - 1);
+    for (let si = 0; si <= segs; si++) {
+      const u = si / segs;
+      const t = tStart + (tEnd - tStart) * u;
+      const [x, z] = roundedRectPoint(hw + r.pad, hd + r.pad, cr + r.pad * 0.8, t);
+      pos.push(x, r.y, z);
+      uv.push(u * 2.2, v);
+    }
+  }
+  for (let ri = 0; ri < rings.length - 1; ri++) {
+    for (let si = 0; si < segs; si++) {
+      const a = ri * cols + si;
+      const b = (ri + 1) * cols + si;
+      const c = (ri + 1) * cols + (si + 1);
+      const d = ri * cols + (si + 1);
+      idx.push(a, b, d, b, c, d);
     }
   }
 
@@ -386,33 +446,33 @@ export class CoolerModelBank {
       {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        color: 0xfbf0d8,
-        roughness: 0.82,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        color: 0xfbe7c2,
+        roughness: 0.72,
       },
+      0.08,
       0.07,
-      0.06,
     );
     this.ropeTanMat = makeAcnhMat(
       {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        color: 0xeac998,
-        roughness: 0.84,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        color: 0xf5cc8c,
+        roughness: 0.74,
       },
+      0.08,
       0.07,
-      0.06,
     );
     this.ropeHoneyMat = makeAcnhMat(
       {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
-        normalScale: new THREE.Vector2(0.92, 0.92),
-        color: 0xdab078,
-        roughness: 0.86,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        color: 0xebb976,
+        roughness: 0.76,
       },
-      0.06,
+      0.07,
       0.06,
     );
     this.packMintLeafMat = makeAcnhMat({ color: 0x56c678, roughness: 0.56 }, 0.08, 0.06);
@@ -613,7 +673,7 @@ export class CoolerModelBank {
     latchPin.dispose();
     latchLip.dispose();
 
-    // ── D. ARTICULATED U-DRAPED 3D BRAIDED HEMP FRONT CARRY HANDLE (matches U06 concept art!) ──
+    // ── D. ARTICULATED U-DRAPED SMOOTH PROCEDURAL FRONT CARRY HANDLE ──
     // Pivoted cleanly along the two front eyelet centers (y = 0, z = 0 in handle-local space!)
     const handlePts = [
       new THREE.Vector3(-0.21, 0.0, 0.012),
@@ -624,7 +684,7 @@ export class CoolerModelBank {
       new THREE.Vector3(0.18, -0.078, 0.044),
       new THREE.Vector3(0.21, 0.0, 0.012),
     ];
-    this.handleRopeGeo = buildBraidedRopeGeo(handlePts, 0.024, 18, 7, 6.5, false, true);
+    this.handleRopeGeo = buildSmoothCarryHandleGeo(handlePts, 0.022, 18, 8);
     const whipCollar = new THREE.CylinderGeometry(0.029, 0.029, 0.036, 10);
     this.handleClipsGeo = bakeAndMerge([
       { geo: whipCollar, color: 0xd99c58, pos: [-0.195, -0.032, 0.026], rot: [0.35, 0, 0.38] },
@@ -655,209 +715,119 @@ export class CoolerModelBank {
     this.iceCubeGeo = buildSculptedIceCubeGeo(0.145);
     this.iceLeafGeo = buildSculptedLeafletGeo(0.16, 0.072, 0.035);
 
-    // ── F. LAYER 0: SIGNATURE CREAM-HEMP TOP ROPE + PLUMP 3D SAILOR REEF KNOT (matches U04!) ──
-    const ropeY = bh + lh * 0.62;
-    const ropeTopY = bh + lh + 0.028;
-    const rx = hw * 1.058;
-    const rz = hd * 1.058;
+    // ── F. LAYER 0: EXACT CONTOURED PROCEDURAL CREAM-WHEAT CROSS-STRAP + PLUMP 3D BOW (0mm gap, 0mm clip!) ──
+    const lidTopY = bh + lh + 0.002;
+    const strapW = 0.066;
+    const strapTh = 0.022;
+    // Builds the exact half-profile from bottom edge (-span) hugging tub -> lid rim -> curved lid shoulder -> top center (0)!
+    const makeHalfProfile = (span: number, pad: number, flipSign: 1 | -1): Array<[number, number]> => {
+      const pts: Array<[number, number]> = [
+        [-(span * 0.968 + pad), 0.036],
+        [-(span * 0.996 + pad), 0.145],
+        [-(span * 1.008 + pad), bh - 0.012],
+        [-(span * 1.048 + pad), bh + 0.020],
+        [-(span * 1.038 + pad), bh + 0.070],
+        [-(span * 0.990 + pad), bh + lh - 0.020],
+        [-(span * 0.908 + pad), lidTopY + pad + 0.002],
+        [-(span * 0.45), lidTopY + pad + 0.004],
+        [0, lidTopY + pad + 0.004],
+      ];
+      if (flipSign === 1) return pts;
+      // Mirror to run from center (0) -> +span bottom!
+      return pts.slice().reverse().map(([s, y]) => [-s, y]);
+    };
 
-    // Left rope half: starts from center knot, arches cleanly over the domed lid shoulder & hugs the rounded wall!
-    const l0LeftPts = [
-      new THREE.Vector3(-0.04, ropeTopY, 0.01),
-      new THREE.Vector3(-hw * 0.56, ropeTopY + 0.002, 0.015),
-      new THREE.Vector3(-hw * 0.94, ropeTopY - 0.014, 0.015),
-      new THREE.Vector3(-rx, ropeY, 0.012),
-      new THREE.Vector3(-rx + 0.004, bh * 0.52, 0.0),
-      new THREE.Vector3(-hw * 0.88, 0.035, 0.0),
-      new THREE.Vector3(-0.04, 0.028, 0.0),
-    ];
-    const l0RightPts = l0LeftPts.map((p) => new THREE.Vector3(-p.x, p.y, -p.z * 0.5));
-    // Also add front-to-back top cinch strand split left/right for classic sailor parcel cross!
-    const l0FrontArc = [
-      new THREE.Vector3(0.0, ropeTopY, 0.03),
-      new THREE.Vector3(0.0, ropeTopY + 0.002, hd * 0.60),
-      new THREE.Vector3(0.0, ropeTopY - 0.014, hd * 0.96),
-      new THREE.Vector3(0.0, ropeY, rz),
-      new THREE.Vector3(0.0, bh * 0.58, rz - 0.004),
-    ];
-    const l0BackArc = [
-      new THREE.Vector3(0.0, ropeTopY, -0.03),
-      new THREE.Vector3(0.0, ropeTopY + 0.002, -hd * 0.60),
-      new THREE.Vector3(0.0, ropeTopY - 0.014, -hd * 0.96),
-      new THREE.Vector3(0.0, ropeY, -rz),
-      new THREE.Vector3(0.0, bh * 0.58, -rz + 0.004),
-    ];
+    const l0LeftX = buildContouredStrapGeo('X', 0, makeHalfProfile(hw, 0.002, 1), strapW, strapTh);
+    const l0FrontZ = buildContouredStrapGeo('Z', 0, makeHalfProfile(hd, 0.002, -1), strapW, strapTh);
+    this.layer0LeftGeo = mergeSculptedGeos([l0LeftX, l0FrontZ]);
+    l0LeftX.dispose();
+    l0FrontZ.dispose();
 
-    const l0LeftMain = buildBraidedRopeGeo(l0LeftPts, 0.031, 22, 7, 9, false, true);
-    const l0LeftFront = buildBraidedRopeGeo(l0FrontArc, 0.027, 14, 7, 5, false, true);
-    this.layer0LeftGeo = mergeSculptedGeos([l0LeftMain, l0LeftFront]);
-    l0LeftMain.dispose();
-    l0LeftFront.dispose();
+    const l0RightX = buildContouredStrapGeo('X', 0, makeHalfProfile(hw, 0.002, -1), strapW, strapTh);
+    const l0BackZ = buildContouredStrapGeo('Z', 0, makeHalfProfile(hd, 0.002, 1), strapW, strapTh);
+    this.layer0RightGeo = mergeSculptedGeos([l0RightX, l0BackZ]);
+    l0RightX.dispose();
+    l0BackZ.dispose();
 
-    const l0RightMain = buildBraidedRopeGeo(l0RightPts, 0.031, 22, 7, 9, false, true);
-    const l0RightBack = buildBraidedRopeGeo(l0BackArc, 0.027, 14, 7, 5, false, true);
-    this.layer0RightGeo = mergeSculptedGeos([l0RightMain, l0RightBack]);
-    l0RightMain.dispose();
-    l0RightBack.dispose();
-
-    // Sculpted plump 3D Sailor Reef Knot (interlocked bights + center cinch + 2 cheeky curled tassel tails!)
-    const knotLoopL = buildBraidedRopeGeo(
-      [
-        new THREE.Vector3(-0.01, ropeTopY + 0.016, 0.028),
-        new THREE.Vector3(-0.088, ropeTopY + 0.046, 0.056),
-        new THREE.Vector3(-0.132, ropeTopY + 0.022, 0.0),
-        new THREE.Vector3(-0.088, ropeTopY + 0.044, -0.054),
-        new THREE.Vector3(-0.01, ropeTopY + 0.018, -0.024),
-      ],
-      0.027,
-      16,
-      7,
-      5.5,
-      true,
-      false,
-    );
-    const knotLoopR = buildBraidedRopeGeo(
-      [
-        new THREE.Vector3(0.01, ropeTopY + 0.018, -0.024),
-        new THREE.Vector3(0.088, ropeTopY + 0.046, -0.054),
-        new THREE.Vector3(0.132, ropeTopY + 0.022, 0.0),
-        new THREE.Vector3(0.088, ropeTopY + 0.044, 0.056),
-        new THREE.Vector3(0.01, ropeTopY + 0.016, 0.028),
-      ],
-      0.027,
-      16,
-      7,
-      5.5,
-      true,
-      false,
-    );
-    const knotCinch = buildBraidedRopeGeo(
-      [
-        new THREE.Vector3(0.0, ropeTopY + 0.048, -0.048),
-        new THREE.Vector3(0.032, ropeTopY + 0.056, 0.0),
-        new THREE.Vector3(0.0, ropeTopY + 0.048, 0.048),
-        new THREE.Vector3(-0.032, ropeTopY + 0.056, 0.0),
-      ],
-      0.026,
-      12,
-      7,
-      3.5,
-      true,
-      false,
-    );
-    const knotTailL = buildBraidedRopeGeo(
-      [
-        new THREE.Vector3(-0.03, ropeTopY + 0.026, 0.03),
-        new THREE.Vector3(-0.085, ropeTopY + 0.016, 0.105),
-        new THREE.Vector3(-0.135, ropeTopY + 0.008, 0.155),
-      ],
-      0.021,
-      8,
-      6,
-      3.0,
-      false,
-      true,
-    );
-    const knotTailR = buildBraidedRopeGeo(
-      [
-        new THREE.Vector3(0.03, ropeTopY + 0.026, 0.03),
-        new THREE.Vector3(0.092, ropeTopY + 0.016, 0.102),
-        new THREE.Vector3(0.142, ropeTopY + 0.008, 0.145),
-      ],
-      0.021,
-      8,
-      6,
-      3.0,
-      false,
-      true,
-    );
-    this.layer0KnotGeo = mergeSculptedGeos([knotLoopL, knotLoopR, knotCinch, knotTailL, knotTailR]);
+    // Crisp symmetric 100%-outward-normal procedural 3D bow sitting cleanly atop the center strap cross!
+    const topY0 = lidTopY + strapTh + 0.004;
+    const bowY = topY0 + 0.020;
+    const knotCore = new THREE.SphereGeometry(0.046, 12, 10);
+    knotCore.scale(1.24, 0.72, 1.04);
+    knotCore.translate(0, bowY, 0);
+    const knotLoopL = new THREE.TorusGeometry(0.066, 0.022, 10, 18);
+    knotLoopL.scale(1.12, 0.84, 0.88);
+    knotLoopL.rotateX(Math.PI / 2);
+    knotLoopL.rotateY(0.18);
+    knotLoopL.rotateZ(0.22);
+    knotLoopL.translate(-0.070, bowY + 0.004, -0.004);
+    const knotLoopR = new THREE.TorusGeometry(0.066, 0.022, 10, 18);
+    knotLoopR.scale(1.12, 0.84, 0.88);
+    knotLoopR.rotateX(Math.PI / 2);
+    knotLoopR.rotateY(-0.18);
+    knotLoopR.rotateZ(-0.22);
+    knotLoopR.translate(0.070, bowY + 0.004, -0.004);
+    const knotTailL = new RoundedBoxGeometry(0.038, 0.014, 0.124, 2, 0.006);
+    knotTailL.rotateY(-0.52);
+    knotTailL.translate(-0.054, topY0 + 0.004, 0.074);
+    const knotTailR = new RoundedBoxGeometry(0.038, 0.014, 0.124, 2, 0.006);
+    knotTailR.rotateY(0.52);
+    knotTailR.translate(0.054, topY0 + 0.004, 0.074);
+    this.layer0KnotGeo = mergeSculptedGeos([knotCore, knotLoopL, knotLoopR, knotTailL, knotTailR]);
     this.layer0ClosedGeo = mergeSculptedGeos([this.layer0LeftGeo, this.layer0RightGeo, this.layer0KnotGeo]);
+    knotCore.dispose();
     knotLoopL.dispose();
     knotLoopR.dispose();
-    knotCinch.dispose();
     knotTailL.dispose();
     knotTailR.dispose();
 
-    // ── G. LAYER 1: TWIN GOLDEN-TAN CROSS BRAIDED STRAPS + CARVED BIRCH TOGGLE CLEATS ──
-    const makeCrossStrap = (xOff: number) =>
-      buildBraidedRopeGeo(
-        [
-          new THREE.Vector3(xOff, ropeTopY + 0.008, 0.0),
-          new THREE.Vector3(xOff, ropeTopY + 0.005, hd * 0.62),
-          new THREE.Vector3(xOff, ropeTopY - 0.010, hd * 0.97),
-          new THREE.Vector3(xOff, ropeY, rz + 0.012),
-          new THREE.Vector3(xOff, bh * 0.45, rz + 0.004),
-          new THREE.Vector3(xOff, 0.032, hd * 0.78),
-          new THREE.Vector3(xOff, 0.024, 0.0),
-          new THREE.Vector3(xOff, 0.032, -hd * 0.78),
-          new THREE.Vector3(xOff, bh * 0.45, -rz - 0.004),
-          new THREE.Vector3(xOff, ropeY, -rz - 0.012),
-          new THREE.Vector3(xOff, ropeTopY - 0.010, -hd * 0.97),
-          new THREE.Vector3(xOff, ropeTopY + 0.005, -hd * 0.62),
-        ],
-        0.029,
-        34,
-        7,
-        12,
-        true,
-        false,
-      );
-    this.layer1LeftGeo = makeCrossStrap(-0.27);
-    this.layer1RightGeo = makeCrossStrap(0.27);
+    // ── G. LAYER 1: TWIN EXACT CONTOURED GOLDEN-HONEY PROCEDURAL LUGGAGE STRAPS + BIRCH-BRASS BUCKLES ──
+    const l1FullProfile: Array<[number, number]> = [
+      ...makeHalfProfile(hd, 0.007, 1).slice(0, -1),
+      ...makeHalfProfile(hd, 0.007, -1),
+    ];
+    this.layer1LeftGeo = buildContouredStrapGeo('Z', -0.265, l1FullProfile, 0.064, 0.022);
+    this.layer1RightGeo = buildContouredStrapGeo('Z', 0.265, l1FullProfile, 0.064, 0.022);
     this.layer1RopeClosedGeo = mergeSculptedGeos([this.layer1LeftGeo, this.layer1RightGeo]);
 
-    const cleatGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.125, 8);
-    cleatGeo.rotateZ(Math.PI / 2);
-    const cleatCap = new THREE.SphereGeometry(0.024, 7, 6);
+    // Neat rectangular warm birch-gold buckle clasp centered on top of each twin luggage strap!
+    const topY1 = lidTopY + 0.007 + 0.004 + 0.022;
+    const buckleFrame = new RoundedBoxGeometry(0.098, 0.022, 0.072, 2, 0.009);
+    const bucklePin = new THREE.CylinderGeometry(0.010, 0.010, 0.088, 8);
+    bucklePin.rotateZ(Math.PI / 2);
     this.layer1CleatsGeo = bakeAndMerge([
-      { geo: cleatGeo, color: 0xf0cfa0, pos: [0, ropeTopY + 0.028, 0] },
-      { geo: cleatCap, color: 0xe6bc84, pos: [-0.062, ropeTopY + 0.028, 0] },
-      { geo: cleatCap, color: 0xe6bc84, pos: [0.062, ropeTopY + 0.028, 0] },
+      { geo: buckleFrame, color: 0xf8deb0, pos: [0, topY1 + 0.004, 0] },
+      { geo: bucklePin, color: 0xdca44e, pos: [0, topY1 + 0.015, 0] },
     ]);
-    const clL = placeSculptedGeo(this.layer1CleatsGeo, [-0.27, 0, 0]);
-    const clR = placeSculptedGeo(this.layer1CleatsGeo, [0.27, 0, 0]);
+    const clL = placeSculptedGeo(this.layer1CleatsGeo, [-0.265, 0, 0]);
+    const clR = placeSculptedGeo(this.layer1CleatsGeo, [0.265, 0, 0]);
     this.layer1CleatsClosedGeo = mergeSculptedGeos([clL, clR]);
     clL.dispose();
     clR.dispose();
-    cleatGeo.dispose();
-    cleatCap.dispose();
+    buckleFrame.dispose();
+    bucklePin.dispose();
 
-    // ── H. LAYER 2: HEAVY WAIST BRAIDED LASHING + CORAL-TERRACOTTA NAUTICAL SEAL MEDALLION ──
-    const waistY = bh * 0.58;
-    const wPtsLeft: THREE.Vector3[] = [];
-    const wPtsRight: THREE.Vector3[] = [];
-    for (let i = 0; i <= 14; i++) {
-      // Left semicircle: front center (+Z, t=0.25) -> left (-X, t=0.5) -> back center (-Z, t=0.75)
-      const t = 0.24 + (i / 14) * 0.52;
-      const [px, pz] = roundedRectPoint(hw * 1.032, hd * 1.032, cr * 1.03, t);
-      wPtsLeft.push(new THREE.Vector3(px, waistY + Math.sin(i * 0.5) * 0.008, pz));
-    }
-    for (let i = 0; i <= 14; i++) {
-      // Right semicircle: back center (-Z, t=0.75) -> right (+X, t=1.0) -> front center (+Z, t=1.25)
-      const t = 0.74 + (i / 14) * 0.52;
-      const [px, pz] = roundedRectPoint(hw * 1.032, hd * 1.032, cr * 1.03, t);
-      wPtsRight.push(new THREE.Vector3(px, waistY - Math.sin(i * 0.5) * 0.008, pz));
-    }
-    this.layer2WaistLeftGeo = buildBraidedRopeGeo(wPtsLeft, 0.032, 20, 7, 9, false, true);
-    this.layer2WaistRightGeo = buildBraidedRopeGeo(wPtsRight, 0.032, 20, 7, 9, false, true);
+    // ── H. LAYER 2: EXACT SURFACE-HUGGING PROCEDURAL WAIST BELT + CORAL STARFISH SEAL MEDALLION ──
+    this.layer2WaistLeftGeo = buildWaistBeltHalfGeo(hw * 1.030, hd * 1.030, cr * 1.03, 0.132, 0.198, 0.24, 0.76, 18);
+    this.layer2WaistRightGeo = buildWaistBeltHalfGeo(hw * 1.030, hd * 1.030, cr * 1.03, 0.132, 0.198, 0.74, 1.26, 18);
     this.layer2RopeClosedGeo = mergeSculptedGeos([this.layer2WaistLeftGeo, this.layer2WaistRightGeo]);
 
-    const sealBase = new THREE.CylinderGeometry(0.105, 0.116, 0.034, 18);
-    const sealRim = new THREE.TorusGeometry(0.098, 0.015, 8, 20);
+    const sealBase = new THREE.CylinderGeometry(0.102, 0.112, 0.032, 18);
+    const sealRim = new THREE.TorusGeometry(0.096, 0.014, 8, 20);
     sealRim.rotateX(Math.PI / 2);
     const sealStarArm = new THREE.SphereGeometry(0.022, 8, 8);
+    const sealY = bowY + 0.038;
     const sealParts: BakePart[] = [
-      { geo: sealBase, color: 0xeb785c, ao: [-0.017, 0.017, 0.84, 1.0], pos: [0, ropeTopY + 0.072, 0] },
-      { geo: sealRim, color: 0xffe29c, pos: [0, ropeTopY + 0.088, 0] },
-      { geo: sealStarArm, color: 0xfff6dc, pos: [0, ropeTopY + 0.094, 0], scale: [1.1, 0.5, 1.1] },
+      { geo: sealBase, color: 0xf27d60, ao: [-0.016, 0.016, 0.88, 1.0], pos: [0, sealY, 0] },
+      { geo: sealRim, color: 0xffe6a4, pos: [0, sealY + 0.016, 0] },
+      { geo: sealStarArm, color: 0xfffaf0, pos: [0, sealY + 0.022, 0], scale: [1.1, 0.5, 1.1] },
     ];
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2;
       sealParts.push({
         geo: sealStarArm,
-        color: 0xfff6dc,
-        pos: [Math.cos(a) * 0.038, ropeTopY + 0.092, Math.sin(a) * 0.038],
+        color: 0xfffaf0,
+        pos: [Math.cos(a) * 0.038, sealY + 0.020, Math.sin(a) * 0.038],
         rot: [0, -a, 0],
         scale: [1.6, 0.45, 0.72],
       });
@@ -934,7 +904,7 @@ export class CoolerModelBank {
       new THREE.Vector3(0.14, -0.068, 0.038),
       new THREE.Vector3(0.18, 0.0, 0.008),
     ];
-    this.packHandleGeo = buildBraidedRopeGeo(pHandlePts, 0.018, 22, 8, 5, false, true);
+    this.packHandleGeo = buildSmoothCarryHandleGeo(pHandlePts, 0.018, 16, 8);
   }
 
   /** Builds a fully articulated 3D Beach Ice Cooler ready for multi-part unwrap, latch-flip & hinge-open animations! */
@@ -1042,9 +1012,9 @@ export class CoolerModelBank {
     const l1Left = new THREE.Group();
     const l1Right = new THREE.Group();
     const c1L = new THREE.Mesh(this.layer1CleatsGeo, this.mats.matteDessert);
-    c1L.position.x = -0.27;
+    c1L.position.x = -0.265;
     const c1R = new THREE.Mesh(this.layer1CleatsGeo, this.mats.matteDessert);
-    c1R.position.x = 0.27;
+    c1R.position.x = 0.265;
     l1Left.add(new THREE.Mesh(this.layer1LeftGeo, this.ropeTanMat), c1L);
     l1Right.add(new THREE.Mesh(this.layer1RightGeo, this.ropeTanMat), c1R);
     l1Split.add(l1Left, l1Right);

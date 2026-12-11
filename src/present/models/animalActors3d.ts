@@ -223,16 +223,20 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
     img.src = asset.tex;
   }
 
-  // Soft ACNH matte-velvet clay shading matching the game's sunlit beach diorama & café counter!
+  // Soft ACNH matte-velvet clay shading with warm color-preserving self-bounce so chibi faces & chests
+  // stay sunlit, pastel, and lively under every weather mood (ZERO muddy grey/black mid-values!).
   mat = makeAcnhMat(
     {
       map: tex,
-      roughness: id === 'crab' ? 0.56 : 0.72,
+      emissiveMap: tex,
+      emissive: new THREE.Color(0xfff5ec),
+      emissiveIntensity: id === 'crab' ? 0.32 : 0.28,
+      roughness: id === 'crab' ? 0.54 : 0.68,
       metalness: 0.0,
-      envMapIntensity: id === 'crab' ? 0.34 : 0.28,
+      envMapIntensity: id === 'crab' ? 0.44 : 0.38,
     },
+    0.10,
     0.09,
-    0.08,
   );
   matCache.set(id, mat);
   return mat;
@@ -281,7 +285,8 @@ export function createRiggedAnimal(id: AnimalModelId): RiggedAnimalInstance {
 
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  // Disable self-shadowing so oversized chibi heads never cast pitch-dark shadows across their own chin & chest!
+  mesh.receiveShadow = false;
   mesh.frustumCulled = false;
   root.add(mesh);
 

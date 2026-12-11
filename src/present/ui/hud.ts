@@ -707,9 +707,9 @@ export class SalonHud {
     const dockW = Math.min(W - dockPadX * 2, 412);
     const dockX = (W - dockW) * 0.5;
     const btnW = (dockW - dockGap * 3) / 4;
-    // Lock strictly to tool_pebble_wave_blank's native 334x254 aspect ratio (ZERO squash!)
-    const btnH = Math.min(isShort ? 64 : 74, btnW * (254 / 334));
-    const drawBtnW = btnH * (334 / 254);
+    // Lock strictly to tool_pebble_wave_blank's native 316x240 aspect ratio (plump tactile proportions, ZERO squash!)
+    const btnH = Math.min(isShort ? 68 : 78, btnW * (240 / 316));
+    const drawBtnW = btnH * (316 / 240);
     const dockSoften = this.intro.getBackdropState().dockSoften01;
     const dockY = H - this.uiSafe.bottom - btnH - Math.max(8, H * 0.012) + dockSoften * 10;
 
@@ -802,9 +802,13 @@ export class SalonHud {
 
       this.motion.withButtonTransform(ctx, t.id, btnCx, btnCy, () => {
         ctx.save();
-        const baseAlpha = !t.enabled && !t.active ? 0.62 : 1.0;
+        const baseAlpha = !t.enabled && !t.active ? 0.70 : 1.0;
         ctx.globalAlpha = baseAlpha * (1 - dockSoften * 0.52);
+        ctx.shadowColor = 'rgba(66, 42, 20, 0.24)';
+        ctx.shadowBlur = 9;
+        ctx.shadowOffsetY = 3;
         this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
+        ctx.shadowColor = 'transparent';
         if (t.active) {
           const haloPulse = 1 + Math.sin(st.clock * 6.0) * 0.045;
           this.kit.drawContain(
@@ -817,9 +821,14 @@ export class SalonHud {
           );
         }
 
-        const icSize = Math.min(drawBtnW * 0.46, btnH * 0.48);
+        const icSize = Math.min(drawBtnW * 0.54, btnH * 0.54);
+        ctx.save();
+        ctx.shadowColor = 'rgba(84, 52, 24, 0.28)';
+        ctx.shadowBlur = 5;
+        ctx.shadowOffsetY = 2.5;
         this.kit.drawContain(ctx, t.icon, btnCx, by + btnH * 0.34, icSize, icSize);
-        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.725, {
+        ctx.restore();
+        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.74, {
           weight: 900,
           size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
           color: '#5a3d29',
@@ -1290,7 +1299,7 @@ export class SalonHud {
         ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
         ctx.shadowBlur = 6;
         ctx.shadowOffsetY = 2;
-        this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 38 * s, 32 * s);
+        this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 42 * s, 32 * s);
         ctx.restore();
         ctx.restore();
       }

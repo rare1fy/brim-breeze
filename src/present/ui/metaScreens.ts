@@ -544,7 +544,12 @@ function drawU02Lobby(
     const cy = y + wingS * 0.5;
     st.motion.withButtonTransform(ctx, id, cx, cy, () => {
       kit.draw(ctx, 'wing_circle_base', x, y, wingS, wingS);
-      kit.drawContain(ctx, icon, cx, y + wingS * 0.38, wingS * 0.54, wingS * 0.46);
+      ctx.save();
+      ctx.shadowColor = 'rgba(84, 54, 26, 0.22)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+      kit.drawContain(ctx, icon, cx, y + wingS * 0.38, wingS * 0.56, wingS * 0.54);
+      ctx.restore();
       drawRoundedText(ctx, label, cx, y + wingS * 0.75, {
         weight: 800,
         size: Math.max(11.5, wingS * 0.185),
@@ -1097,7 +1102,12 @@ function drawU08CollectionBook(
       const it = items[i];
       const ry = gridTop + i * (rowH + gap);
       drawHorizontalWaveCard(ctx, gridX, ry, gridW, rowH, it.theme, false);
-      kit.drawContain(ctx, it.sprite, gridX + 42, ry + rowH * 0.5, 56, 48);
+      ctx.save();
+      ctx.shadowColor = 'rgba(84, 54, 26, 0.22)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+      kit.drawContain(ctx, it.sprite, gridX + 42, ry + rowH * 0.5, 58, 56);
+      ctx.restore();
       drawRoundedText(ctx, it.title, gridX + 82, ry + rowH * 0.34, {
         weight: 900,
         size: Math.max(13.5, rowH * 0.19),

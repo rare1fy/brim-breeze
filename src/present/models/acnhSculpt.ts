@@ -1040,37 +1040,37 @@ export function getHempRopeTextures(): PbrTexPair {
     const cH = makeCanvas(w, h);
     const hc = cH.getContext('2d')!;
 
-    m.fillStyle = '#caa370';
+    m.fillStyle = '#ebd3a6';
     m.fillRect(0, 0, w, h);
-    hc.fillStyle = '#606060';
+    hc.fillStyle = '#787878';
     hc.fillRect(0, 0, w, h);
 
-    // Diagonal twisted hemp rope strands (seamless tiling!)
+    // Sunlit warm cream-wheat diagonal woven strap fibers (seamless tiling, zero dark mud!)
     const step = 16;
     for (let i = -h; i < w + h; i += step) {
-      m.strokeStyle = '#e8cba0';
+      m.strokeStyle = '#fff6e0';
       m.lineWidth = 7;
       m.beginPath();
       m.moveTo(i, 0);
       m.lineTo(i + h, h);
       m.stroke();
 
-      m.strokeStyle = '#926c40';
-      m.lineWidth = 3;
+      m.strokeStyle = '#caa572';
+      m.lineWidth = 2.6;
       m.beginPath();
       m.moveTo(i + 7, 0);
       m.lineTo(i + h + 7, h);
       m.stroke();
 
-      hc.strokeStyle = '#ebebeb';
+      hc.strokeStyle = '#dcdcdc';
       hc.lineWidth = 7;
       hc.beginPath();
       hc.moveTo(i, 0);
       hc.lineTo(i + h, h);
       hc.stroke();
 
-      hc.strokeStyle = '#242424';
-      hc.lineWidth = 3;
+      hc.strokeStyle = '#4a4a4a';
+      hc.lineWidth = 2.6;
       hc.beginPath();
       hc.moveTo(i + 7, 0);
       hc.lineTo(i + h + 7, h);
@@ -1082,7 +1082,7 @@ export function getHempRopeTextures(): PbrTexPair {
     map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(3, 1);
     map.colorSpace = THREE.SRGBColorSpace;
-    const normalMap = heightCanvasToNormalTexture(cH, 3.2);
+    const normalMap = heightCanvasToNormalTexture(cH, 1.8);
     normalMap.repeat.set(3, 1);
     return { map, normalMap };
   });
@@ -1871,13 +1871,13 @@ export function buildSculptedAcnhTreeCrownGeo(scale = 1.0, seed = 1): THREE.Buff
       const wz = (cz + vz * sz * bump) * scale;
       pos.setXYZ(i, wx, wy, wz);
 
-      // Sunlit apple-lime top crown -> lush tropical emerald mid -> cozy shaded underside!
+      // Sunlit apple-lime top crown -> lush tropical emerald mid (calibrated for multiplication with green foliage map!)
       const yNorm = THREE.MathUtils.clamp((wy / scale - 0.14) / 0.84, 0, 1);
       const tuftHi = THREE.MathUtils.clamp((bump - 0.90) / 0.24, 0, 1);
       tmpCol.setRGB(
-        THREE.MathUtils.lerp(0.10, 0.45, yNorm) * (0.90 + 0.16 * tuftHi),
-        THREE.MathUtils.lerp(0.32, 0.78, yNorm) * (0.92 + 0.12 * tuftHi),
-        THREE.MathUtils.lerp(0.09, 0.18, yNorm),
+        THREE.MathUtils.lerp(0.32, 0.82, yNorm) * (0.93 + 0.12 * tuftHi),
+        THREE.MathUtils.lerp(0.68, 1.08, yNorm) * (0.94 + 0.10 * tuftHi),
+        THREE.MathUtils.lerp(0.24, 0.42, yNorm),
       );
       cols[i * 3] = tmpCol.r;
       cols[i * 3 + 1] = tmpCol.g;
@@ -2007,15 +2007,15 @@ export function buildSculptedHardwoodTrunkGeo(
   gL.dispose();
   gR.dispose();
 
-  // Add warm vertical cavity AO vertex colors
+  // Add warm vertical cavity AO vertex colors (kept bright so bark stays sunlit cinnamon-birch!)
   const pos = merged.attributes.position;
   const cols = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const t = THREE.MathUtils.clamp(pos.getY(i) / Math.max(0.01, height), 0, 1);
-    const ao = 0.78 + 0.22 * Math.sin(t * Math.PI * 0.75);
-    cols[i * 3] = ao * 0.96;
-    cols[i * 3 + 1] = ao * 0.86;
-    cols[i * 3 + 2] = ao * 0.76;
+    const ao = 0.88 + 0.16 * Math.sin(t * Math.PI * 0.75);
+    cols[i * 3] = ao * 1.02;
+    cols[i * 3 + 1] = ao * 0.93;
+    cols[i * 3 + 2] = ao * 0.84;
   }
   merged.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   return merged;
@@ -2044,9 +2044,9 @@ export function buildSculptedTropicalBushGeo(radius = 0.34, seed = 1): THREE.Buf
 
     const yN = THREE.MathUtils.clamp((y / radius + 0.35) / 1.15, 0, 1);
     tmp.setRGB(
-      THREE.MathUtils.lerp(0.11, 0.38, yN),
-      THREE.MathUtils.lerp(0.35, 0.72, yN),
-      THREE.MathUtils.lerp(0.11, 0.18, yN),
+      THREE.MathUtils.lerp(0.34, 0.76, yN),
+      THREE.MathUtils.lerp(0.66, 1.04, yN),
+      THREE.MathUtils.lerp(0.26, 0.40, yN),
     );
     cols[i * 3] = tmp.r;
     cols[i * 3 + 1] = tmp.g;
@@ -2075,9 +2075,9 @@ export function buildSculptedCoastalBoulderGeo(rx = 0.28, ry = 0.18, rz = 0.22, 
     pos.setXYZ(i, x, y, z);
 
     const topN = THREE.MathUtils.clamp((y / ry + 0.2) / 1.15, 0, 1);
-    const ao = 0.78 + 0.22 * topN;
-    cols[i * 3] = ao * 0.94;
-    cols[i * 3 + 1] = ao * 0.88;
+    const ao = 0.88 + 0.16 * topN;
+    cols[i * 3] = ao * 0.98;
+    cols[i * 3 + 1] = ao * 0.93;
     cols[i * 3 + 2] = ao * 0.80;
   }
   g.setAttribute('color', new THREE.BufferAttribute(cols, 3));

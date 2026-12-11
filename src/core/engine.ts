@@ -226,9 +226,22 @@ export class PuzzleEngine {
     return Math.max(0, target.need - (s.quotaDone[sku] ?? 0));
   }
 
-  private dealNextHand(s: GameSnapshot): boolean {
+  /** Restores active playing status when the player chooses a rescue tool (e.g. Rescue Smash) after board-full! */
+  reviveForTool(): void {
+    if (this.state.status === 'lost') {
+      this.state.status = 'playing';
+      this.state.lossReason = null;
+    }
+  }
+
+  /** Grants extra tool charge(s) cleanly (used for Rescue Smash or Beach Emergency Supply refill). */
+  grantBonusTool(tool: ToolId, amount = 1): void {
+    this.state.tools[tool] = Math.max(0, (this.state.tools[tool] ?? 0) + amount);
+  }
+
+  private dealNextHand(s: GameSnapshot, skipScripted = false): boolean {
     const scripted = this.level.scriptedDeals;
-    if (scripted && s.dealIndex < scripted.length) {
+    if (!skipScripted && scripted && s.dealIndex < scripted.length) {
       const spec = scripted[s.dealIndex++];
       const hand: HandTray[] = [];
       for (let i = 0; i < HAND_SIZE; i++) {
@@ -609,12 +622,12 @@ export class PuzzleEngine {
     };
   }
 
-  /** Tool 1: Smash a placed tray or ribbon gift box open into an empty slot. */
+  /** Tool 1: Smash a placed tray, ribbon ice cooler, or glass cloche open into an empty slot. */
   useToolSmash(row: number, col: number): MoveResult | null {
     if (this.state.status !== 'playing' || this.state.tools.smash <= 0) return null;
     const cell = this.state.grid[row]?.[col];
     if (!cell) return null;
-    if (cell.kind !== 'placed' && cell.kind !== 'giftbox') return null;
+    if (cell.kind !== 'placed' && cell.kind !== 'giftbox' && cell.kind !== 'chargelock') return null;
 
     this.undoStack.push(cloneSnapshot(this.state));
     const s = this.state;
@@ -622,6 +635,7 @@ export class PuzzleEngine {
 
     const unwrappedBoxes: BoxUnwrapEvent[] = [];
     const emptiedPlates: Array<{ row: number; col: number }> = [];
+    const unlockedCharges: ChargeUnlockEvent[] = [];
 
     if (cell.kind === 'giftbox') {
       const prev = cell.boxLayers;
@@ -630,6 +644,12 @@ export class PuzzleEngine {
       cell.slots = Array(TRAY_CAPACITY).fill(null);
       s.boxesLeft = Math.max(0, s.boxesLeft - 1);
       unwrappedBoxes.push({ row, col, prevLayers: prev, newLayers: 0, opened: true });
+    } else if (cell.kind === 'chargelock') {
+      const prevNeed = cell.needPacks;
+      cell.needPacks = 0;
+      cell.kind = 'empty';
+      cell.slots = Array(TRAY_CAPACITY).fill(null);
+      unlockedCharges.push({ row, col, needPacks: prevNeed });
     } else {
       cell.kind = 'empty';
       cell.slots = Array(TRAY_CAPACITY).fill(null);
@@ -647,7 +667,7 @@ export class PuzzleEngine {
       emptiedPlates,
       packedPlates: [],
       unwrappedBoxes,
-      unlockedCharges: [],
+      unlockedCharges,
       dealtNewHand: false,
       comboLevel: 0,
       status: s.status,
@@ -655,7 +675,7 @@ export class PuzzleEngine {
     };
   }
 
-  /** Tool 2: Reroll the 3 trays in the bottom hand dock. */
+  /** Tool 2: Reroll the 3 trays in the bottom hand dock (always deals a fresh varied hand!). */
   useToolReroll(): MoveResult | null {
     if (this.state.status !== 'playing' || this.state.tools.reroll <= 0) return null;
     if (this.level.strictScript) return null;
@@ -663,7 +683,7 @@ export class PuzzleEngine {
     this.undoStack.push(cloneSnapshot(this.state));
     const s = this.state;
     s.tools.reroll--;
-    this.dealNextHand(s);
+    this.dealNextHand(s, true);
 
     return {
       action: 'reroll',
@@ -679,7 +699,7 @@ export class PuzzleEngine {
     };
   }
 
-  /** Tool 3: Clear an entire column of placed trays and ribbon gift boxes. */
+  /** Tool 3: Clear an entire column of placed trays, ribbon ice coolers, and glass cloches. */
   useToolClearCol(col: number): MoveResult | null {
     if (this.state.status !== 'playing' || this.state.tools.clearCol <= 0) return null;
     if (col < 0 || col >= this.state.cols) return null;
@@ -687,7 +707,7 @@ export class PuzzleEngine {
     let anyTarget = false;
     for (let r = 0; r < this.state.rows; r++) {
       const k = this.state.grid[r][col].kind;
-      if (k === 'placed' || k === 'giftbox') anyTarget = true;
+      if (k === 'placed' || k === 'giftbox' || k === 'chargelock') anyTarget = true;
     }
     if (!anyTarget) return null;
 
@@ -697,6 +717,7 @@ export class PuzzleEngine {
 
     const emptiedPlates: Array<{ row: number; col: number }> = [];
     const unwrappedBoxes: BoxUnwrapEvent[] = [];
+    const unlockedCharges: ChargeUnlockEvent[] = [];
 
     for (let r = 0; r < s.rows; r++) {
       const cell = s.grid[r][col];
@@ -711,6 +732,12 @@ export class PuzzleEngine {
         cell.slots = Array(TRAY_CAPACITY).fill(null);
         s.boxesLeft = Math.max(0, s.boxesLeft - 1);
         unwrappedBoxes.push({ row: r, col, prevLayers: prev, newLayers: 0, opened: true });
+      } else if (cell.kind === 'chargelock') {
+        const prevNeed = cell.needPacks;
+        cell.needPacks = 0;
+        cell.kind = 'empty';
+        cell.slots = Array(TRAY_CAPACITY).fill(null);
+        unlockedCharges.push({ row: r, col, needPacks: prevNeed });
       }
     }
 
@@ -725,7 +752,7 @@ export class PuzzleEngine {
       emptiedPlates,
       packedPlates: [],
       unwrappedBoxes,
-      unlockedCharges: [],
+      unlockedCharges,
       dealtNewHand: false,
       comboLevel: 0,
       status: s.status,

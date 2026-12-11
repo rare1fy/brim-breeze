@@ -181,7 +181,8 @@ export function initPlatform(): Platform {
 
       const onDown = (e: PointerEvent) => {
         if (e.target !== canvas && e.target !== document.body && e.target !== document.documentElement) return;
-        if (activeId !== null && activeId !== e.pointerId) return;
+        // Self-heal stale pointer locks (e.g. OS gesture / alt-tab lost pointerup) when a new primary tap arrives!
+        if (activeId !== null && activeId !== e.pointerId && !e.isPrimary) return;
         activeId = e.pointerId;
         try {
           canvas.setPointerCapture(e.pointerId);
@@ -207,11 +208,16 @@ export function initPlatform(): Platform {
         if (e.cancelable) e.preventDefault();
         fn(type, toEv(e, type));
       };
+      const resetStalePointer = () => {
+        activeId = null;
+      };
 
       canvas.addEventListener('pointerdown', onDown, { passive: false });
       window.addEventListener('pointermove', onMove, { passive: false });
       window.addEventListener('pointerup', onEnd('up'), { passive: false });
       window.addEventListener('pointercancel', onEnd('cancel'), { passive: false });
+      window.addEventListener('blur', resetStalePointer);
+      document.addEventListener('visibilitychange', resetStalePointer);
     },
     onKey: (fn) => {
       if (HAS_DOM && typeof window !== 'undefined') {

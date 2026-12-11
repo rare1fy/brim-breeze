@@ -130,7 +130,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     waves: [
       { fromPacks: 0, skus: ['rose_martini', 'berry_cake'], outputNum: [7, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.78, rate2: 0.84 },
     ],
-    tools: { smash: 0, reroll: 1, clearCol: 0 },
+    tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed: 101,
   },
 
@@ -172,7 +172,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     waves: [
       { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.72, rate2: 0.80 },
     ],
-    tools: { smash: 0, reroll: 1, clearCol: 0 },
+    tools: { smash: 1, reroll: 2, clearCol: 1 },
     seed: 202,
   },
 
@@ -215,7 +215,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     waves: [
       { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.68, rate2: 0.76 },
     ],
-    tools: { smash: 1, reroll: 1, clearCol: 0 },
+    tools: { smash: 2, reroll: 2, clearCol: 1 },
     seed: 303,
   },
 

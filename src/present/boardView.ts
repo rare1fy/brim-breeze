@@ -533,8 +533,8 @@ export class SalonBoardView {
     iconScene.add(rim);
 
     const iconCam = new THREE.PerspectiveCamera(27, 1, 0.1, 10);
-    iconCam.position.set(0.0, 0.56, 1.18);
-    iconCam.lookAt(0, 0.20, 0);
+    iconCam.position.set(0.0, 0.60, 1.34);
+    iconCam.lookAt(0, 0.25, 0);
 
     const prevTarget = renderer.getRenderTarget();
     const prevClearColor = new THREE.Color();
@@ -888,9 +888,13 @@ export class SalonBoardView {
         const p = this.cellWorldPos(b.row, b.col);
         this.vfx.starBurst(p, '#ff8fab', 2);
       }
+      for (const u of res.unlockedCharges) {
+        const p = this.cellWorldPos(u.row, u.col);
+        this.vfx.starBurst(p, '#8be4d6', 2);
+      }
       this.trauma = Math.min(1, this.trauma + 0.30);
       this.audioHooks.onBoxOpen?.();
-      if (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0) {
+      if (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0 || res.unlockedCharges.length > 0) {
         this.cafeGuest.triggerCombo(res.action === 'clearCol' ? 3 : 2);
       }
       if (hasClear) {
@@ -1237,6 +1241,41 @@ export class SalonBoardView {
   }
 
   hitTestBoardCell(sx: number, sy: number, onlyEmpty = false, snap?: Readonly<GameSnapshot>): { row: number; col: number } | null {
+    // When targeting occupied 3D cells (e.g. Smash Hammer / Clear Column on tall 3D coolers & drinks),
+    // test projected 3D cell screen bounds FIRST so tapping the upper cooler lid or tall cocktail top ALWAYS hits that exact cell!
+    if (!onlyEmpty) {
+      let bestScreen: { row: number; col: number; dist: number; occupied: boolean } | null = null;
+      for (let r = 0; r < this.cells.length; r++) {
+        for (let c = 0; c < this.cells[r].length; c++) {
+          const cv = this.cells[r][c];
+          if (!cv) continue;
+          const rc = this.cellScreenRect(r, c);
+          if (!rc) continue;
+          const kind = snap?.grid[r]?.[c]?.kind;
+          const occupied = kind === 'giftbox' || kind === 'placed' || kind === 'chargelock';
+          // Extend hitbox upward cleanly for tall 3D coolers/drinks so lid & garnish taps never slip into row r-1!
+          const topPad = occupied ? rc[3] * 0.28 : 4;
+          const x0 = rc[0] - 5;
+          const x1 = rc[0] + rc[2] + 5;
+          const y0 = rc[1] - topPad;
+          const y1 = rc[1] + rc[3] + 5;
+          if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
+            const cx = rc[0] + rc[2] * 0.5;
+            const cy = rc[1] + rc[3] * (occupied ? 0.38 : 0.5);
+            const dist = Math.hypot(sx - cx, sy - cy);
+            if (
+              !bestScreen ||
+              (occupied && !bestScreen.occupied) ||
+              (occupied === bestScreen.occupied && dist < bestScreen.dist)
+            ) {
+              bestScreen = { row: r, col: c, dist, occupied };
+            }
+          }
+        }
+      }
+      if (bestScreen) return { row: bestScreen.row, col: bestScreen.col };
+    }
+
     const pt = this.screenToTable(sx, sy, this.scratchVec);
     if (!pt) return null;
     let best: { row: number; col: number } | null = null;
