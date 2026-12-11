@@ -2232,87 +2232,87 @@ export function buildSculptedCrabCarapaceGeo(): THREE.BufferGeometry {
 }
 
 /**
- * Builds ONE curved half of a plump, unmistakable two-jaw ACNH crab pincer (`isInnerJaw = false` for the
- * outer fixed finger, `isInnerJaw = true` for the matching opposing inner movable finger!).
- * Mounted onto a rounded coral palm, the two opposing curved fingers create a crisp symmetric V/U pincer mouth!
- * `side = -1` for crab's left claw (viewer left), `+1` for right claw.
+ * Builds a single continuous watertight, plump, chubby Pixar/ACNH rounded crab claw with a clean beveled V-shaped
+ * pincer notch carved directly into the front-outer tip (100% matching `ref_3d_beach_lobby_v2`!).
+ * - `side = -1`: left claw (mirrored cleanly along X)
+ * - Features soft creamy-peach inner notch shading + plump rounded pillow thickness all around the V-bite!
  */
-export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): THREE.BufferGeometry {
-  const segs = 16;
-  const radSegs = 14;
-  // Compact palm root -> TWO BIG, LONG, WIDE-SWEEPING OPPOSING CURVED PINCER BLADES (huge crisp crescent claw mouth!)
-  const pts: THREE.Vector3[] = isInnerJaw
-    ? [
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(-side * 0.074, 0.058, 0.010),
-        new THREE.Vector3(-side * 0.080, 0.148, 0.018),
-        new THREE.Vector3(-side * 0.018, 0.208, 0.026),
-      ]
-    : [
-        new THREE.Vector3(side * 0.018, 0.022, 0.010),
-        new THREE.Vector3(side * 0.118, 0.090, 0.020),
-        new THREE.Vector3(side * 0.134, 0.192, 0.030),
-        new THREE.Vector3(side * 0.068, 0.256, 0.038),
-      ];
-
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const frames = curve.computeFrenetFrames(segs, false);
+export function buildSculptedCrabPincerGeo(side: -1 | 1, _unused = false): THREE.BufferGeometry {
+  const thetaSegs = 72;
+  const phiSegs = 24;
   const pos: number[] = [];
   const uvs: number[] = [];
   const cols: number[] = [];
   const idx: number[] = [];
 
-  const rings = segs + 3;
-  for (let ri = 0; ri < rings; ri++) {
-    const isStart = ri === 0;
-    const isEnd = ri === rings - 1;
-    const ci = Math.max(0, Math.min(segs, ri - 1));
-    const t = ci / segs;
-    const center = curve.getPointAt(t);
-    const N = frames.normals[ci];
-    const B = frames.binormals[ci];
+  // Notch offset slightly upward so the upper pincer lobe & lower thumb lobe have authentic chubby crab asymmetry!
+  const notchAngle = 0.12;
+  const mouthHalfAng = 0.44; // ~50 deg total crisp V-cut with generously rounded tips & apex!
 
-    // Sleek sculpted curved pincer blades (tapered gracefully so the wide open crescent claw mouth dominates!)
-    let rMajor: number;
-    let rMinor: number;
-    if (isStart || isEnd) {
-      rMajor = 0.002;
-      rMinor = 0.002;
-    } else if (isInnerJaw) {
-      const env = (1 - Math.pow(t, 1.45)) * 0.032 + 0.012;
-      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.24);
-      rMinor = rMajor * 0.80;
-    } else {
-      const env = (1 - Math.pow(t, 1.45)) * 0.038 + 0.013;
-      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.24);
-      rMinor = rMajor * 0.80;
+  const evalClawContour = (theta: number): { r: number; inMouth: number } => {
+    // Chubby plump egg/pear contour: narrower rounded wrist at theta = +-PI, fat round pincer head at theta = 0!
+    const baseR = 0.168 * (0.94 + 0.15 * Math.cos(theta) - 0.06 * Math.cos(2 * theta));
+
+    // Angular distance to the V-mouth centerline
+    let d = Math.atan2(Math.sin(theta - notchAngle), Math.cos(theta - notchAngle));
+    const ad = Math.abs(d);
+
+    let r = baseR;
+    let inMouth = 0;
+    if (ad < mouthHalfAng) {
+      const u = ad / mouthHalfAng; // 0 = deepest V-notch apex -> 1 = outer rounded pincer lip
+      // Rounded-tip smooth V-cleft profile (crisp bite, pillow-soft rounded inner apex & outer lips!)
+      const vFloor = Math.sqrt(u * u + 0.025) / Math.sqrt(1.025);
+      const smoothLip = vFloor * vFloor * (3 - 2 * vFloor);
+      const cutFactor = 0.30 + 0.70 * Math.pow(smoothLip, 0.78);
+      r = baseR * cutFactor;
+      inMouth = 1.0 - smoothLip;
     }
+    return { r, inMouth };
+  };
 
-    for (let j = 0; j <= radSegs; j++) {
-      const v = j / radSegs;
-      const phi = v * Math.PI * 2;
-      const c = Math.cos(phi) * rMajor;
-      const s = Math.sin(phi) * rMinor;
-      pos.push(
-        center.x + N.x * c + B.x * s,
-        center.y + N.y * c + B.y * s,
-        center.z + N.z * c + B.z * s,
-      );
-      uvs.push(v, t);
-      // Warm coral -> luminous pale-peach tip highlight like real cute coastal crabs!
-      const tipWarm = Math.pow(t, 1.4);
-      cols.push(1.0, THREE.MathUtils.lerp(0.92, 1.04, tipWarm), THREE.MathUtils.lerp(0.86, 1.02, tipWarm));
+  for (let ip = 0; ip <= phiSegs; ip++) {
+    const v = ip / phiSegs; // 0 = +Z front dome center -> 0.5 = plump rounded outer rim -> 1 = -Z back dome center
+    const phi = v * Math.PI;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    // Super-plump pillow profile (stays chubby all the way near the rim!)
+    const radFrac = Math.pow(Math.max(0, sinP), 0.84);
+
+    for (let it = 0; it <= thetaSegs; it++) {
+      const u = it / thetaSegs;
+      const theta = -Math.PI + u * Math.PI * 2;
+      const { r, inMouth } = evalClawContour(theta);
+
+      // Shift origin near the wrist (-X in canonical space) so the claw extends cleanly outward from the wrist!
+      const lx = Math.cos(theta) * r * radFrac + 0.115;
+      const ly = Math.sin(theta) * r * radFrac;
+      // Plump clay thickness tapering gently inside the V-mouth wall
+      const thick = 0.122 * (0.72 + 0.28 * (r / 0.175));
+      const lz = cosP * thick;
+
+      pos.push(side * lx, ly, lz);
+      uvs.push(0.5 + (lx - 0.115) / 0.38, 0.5 + ly / 0.38);
+
+      // Warm sunlit coral outer shell + soft creamy-peach inner V-mouth highlight + cozy underside AO!
+      const topLit = THREE.MathUtils.clamp((ly / 0.18 + 1) * 0.5, 0, 1);
+      const rimMask = Math.pow(Math.max(0, sinP), 1.4);
+      const mouthPeach = inMouth * rimMask;
+      const rCol = THREE.MathUtils.lerp(0.94 + 0.08 * topLit, 1.08, mouthPeach);
+      const gCol = THREE.MathUtils.lerp(0.84 + 0.14 * topLit, 1.04, mouthPeach);
+      const bCol = THREE.MathUtils.lerp(0.78 + 0.12 * topLit, 0.96, mouthPeach);
+      cols.push(rCol, gCol, bCol);
     }
   }
 
-  const stride = radSegs + 1;
-  for (let i = 0; i < rings - 1; i++) {
-    for (let j = 0; j < radSegs; j++) {
-      const a = i * stride + j;
-      const b = (i + 1) * stride + j;
-      const c = i * stride + j + 1;
-      const d = (i + 1) * stride + j + 1;
-      idx.push(a, b, c, b, d, c);
+  const stride = thetaSegs + 1;
+  for (let ip = 0; ip < phiSegs; ip++) {
+    for (let it = 0; it < thetaSegs; it++) {
+      const a = ip * stride + it;
+      const b = (ip + 1) * stride + it;
+      const c = ip * stride + it + 1;
+      const d = (ip + 1) * stride + it + 1;
+      idx.push(a, c, b, b, c, d);
     }
   }
 
@@ -2321,8 +2321,7 @@ export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): TH
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   geo.setIndex(idx);
-  const mid = curve.getPointAt(0.4);
-  ensureOutwardWinding(geo, mid.x, mid.y, mid.z);
+  ensureOutwardWinding(geo, side * 0.115, 0, 0);
   geo.computeVertexNormals();
   return geo;
 }

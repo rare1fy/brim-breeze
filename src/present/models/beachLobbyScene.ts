@@ -1312,28 +1312,35 @@ export class BeachLobbyScene {
     root.add(body);
 
     const crabTex = getCrabCarapaceTextures();
-    const shellMat = new THREE.MeshPhysicalMaterial({
-      map: crabTex.map,
-      normalMap: crabTex.normalMap,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-      vertexColors: true,
-      roughness: 0.32,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.28,
-    });
-    const limbMat = makeAcnhMat({ color: 0xf26745, roughness: 0.36 }, 0.09, 0.08);
-    const jointMat = makeAcnhMat({ color: 0xd94d2e, roughness: 0.40 }, 0.06, 0.08);
-    const clawMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf86f49,
-      vertexColors: true,
-      roughness: 0.30,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.24,
-    });
-    const bellyMat = makeAcnhMat({ color: 0xfcd5b0, roughness: 0.48 }, 0.06, 0.06);
-    const blushMat = makeAcnhMat({ color: 0xffa69e, roughness: 0.52 }, 0.04, 0.04);
-    const whiteMat = new THREE.MeshPhysicalMaterial({ color: 0xfffef8, roughness: 0.14, clearcoat: 0.8 });
-    const darkMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1a14, roughness: 0.12, clearcoat: 0.9 });
+    // Soft velvety Pixar/ACNH matte clay coral shading matching ref_3d_beach_lobby_v2 (ZERO harsh plastic shine!)
+    const shellMat = makeAcnhMat(
+      {
+        map: crabTex.map,
+        normalMap: crabTex.normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        vertexColors: true,
+        roughness: 0.62,
+      },
+      0.10,
+      0.08,
+    );
+    const limbMat = makeAcnhMat({ color: 0xf46c48, roughness: 0.62 }, 0.10, 0.08);
+    const jointMat = makeAcnhMat({ color: 0xde5333, roughness: 0.66 }, 0.07, 0.08);
+    const clawMat = makeAcnhMat(
+      {
+        map: crabTex.map,
+        normalMap: crabTex.normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        vertexColors: true,
+        roughness: 0.58,
+      },
+      0.12,
+      0.07,
+    );
+    const bellyMat = makeAcnhMat({ color: 0xfbe0b6, roughness: 0.66 }, 0.06, 0.06);
+    const blushMat = makeAcnhMat({ color: 0xffa69e, roughness: 0.64 }, 0.04, 0.04);
+    const whiteMat = makeAcnhMat({ color: 0xfff6e2, roughness: 0.42 }, 0.08, 0.04);
+    const darkMat = new THREE.MeshPhysicalMaterial({ color: 0x261812, roughness: 0.12, clearcoat: 0.9 });
 
     // Soft feathered wet-sand contact shadow & glossy coral tide mirror reflection right beneath the crab!
     const shadowDisc = new THREE.Mesh(
@@ -1403,108 +1410,95 @@ export class BeachLobbyScene {
       body.add(stalk);
 
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 14), whiteMat);
-      eye.position.set(side * 0.104, 0.448, 0.122);
+      eye.scale.set(0.92, 1.18, 0.92); // Cute tall butter-cream oval ACNH eyes matching reference!
+      eye.position.set(side * 0.100, 0.454, 0.122);
       eye.castShadow = true;
       body.add(eye);
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), darkMat);
-      pupil.position.set(side * 0.104, 0.452, 0.178);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 10), darkMat);
+      pupil.scale.set(0.95, 1.12, 0.88);
+      pupil.position.set(side * 0.100, 0.456, 0.172);
       body.add(pupil);
 
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), whiteMat);
-      glint.position.set(side * 0.118, 0.468, 0.204);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), whiteMat);
+      glint.position.set(side * 0.114, 0.474, 0.198);
       body.add(glint);
 
       const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6), whiteMat);
-      glint2.position.set(side * 0.092, 0.438, 0.206);
+      glint2.position.set(side * 0.088, 0.440, 0.200);
       body.add(glint2);
 
       const lid = new THREE.Mesh(
-        new THREE.SphereGeometry(0.071, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.SphereGeometry(0.072, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
         limbMat,
       );
-      lid.position.set(side * 0.104, 0.448, 0.122);
+      lid.scale.set(0.92, 1.18, 0.92);
+      lid.position.set(side * 0.100, 0.454, 0.122);
       lid.rotation.x = -Math.PI * 0.55;
       body.add(lid);
       eyelids.push(lid);
     }
 
-    // 3. Sculpted Articulated Arms + TRUE CURVED CRESCENT PINCER CLAWS (crisp unmistakable open V-notch!)
+    // 3. PLUMP CHUBBY PIXAR/ACNH PAC-MAN CRAB CLAWS (1:1 silhouette with ref_3d_beach_lobby_v2!)
     const makeClaw = (side: -1 | 1): { arm: THREE.Group; thumb: THREE.Group } => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.225, 0.185, 0.115);
+      shoulder.position.set(side * 0.215, side < 0 ? 0.215 : 0.180, 0.115);
 
       const armCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.076, 0.020, 0.038),
-        new THREE.Vector3(side * 0.136, 0.076, 0.062),
+        new THREE.Vector3(side * 0.065, side < 0 ? 0.042 : 0.010, 0.035),
+        new THREE.Vector3(side * 0.112, side < 0 ? 0.086 : 0.022, 0.056),
       ]);
-      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.038, 0.034, 10, 10), jointMat);
+      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.046, 0.048, 10, 10), jointMat);
       armMesh.castShadow = true;
       shoulder.add(armMesh);
 
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), limbMat);
-      elbow.position.set(side * 0.088, 0.030, 0.044);
-      shoulder.add(elbow);
+      const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), limbMat);
+      wrist.position.set(side * 0.108, side < 0 ? 0.082 : 0.020, 0.054);
+      shoulder.add(wrist);
 
+      // Plump continuous chubby Pac-Man claw with crisp rounded V-mouth!
+      // Left claw raised cheerfully UP-LEFT (V-mouth pointing up-left ~120°); Right claw held out-right (V-mouth pointing right ~12°)!
       const clawHead = new THREE.Group();
-      clawHead.position.set(side * 0.134, 0.074, 0.060);
-      // Compact wrist/palm + BIG wide-sweeping two-blade pincer jaws!
-      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.34 : -0.38);
-      clawHead.scale.setScalar(side < 0 ? 1.22 : 1.16);
+      clawHead.position.set(side * 0.116, side < 0 ? 0.088 : 0.022, 0.056);
+      clawHead.rotation.set(0.06, side * 0.16, side < 0 ? -0.78 : 0.14);
+      clawHead.scale.setScalar(side < 0 ? 1.16 : 1.14);
       shoulder.add(clawHead);
 
-      // 1. Compact neat rounded coral palm base so the BIG sweeping pincer blades dominate the silhouette!
-      const palmGeo = new THREE.SphereGeometry(0.054, 14, 12);
-      palmGeo.scale(1.06, 0.92, 0.84);
-      const palmMesh = new THREE.Mesh(palmGeo, limbMat);
-      palmMesh.position.set(side * 0.014, 0.030, 0.010);
-      palmMesh.castShadow = true;
-      clawHead.add(palmMesh);
+      const pincerGeo = buildSculptedCrabPincerGeo(side);
+      const pincerMesh = new THREE.Mesh(pincerGeo, clawMat);
+      pincerMesh.castShadow = true;
+      clawHead.add(pincerMesh);
 
-      // 2. Sculpted BIG curved OUTER pincer blade
-      const outerGeo = buildSculptedCrabPincerGeo(side, false);
-      const outerMesh = new THREE.Mesh(outerGeo, clawMat);
-      outerMesh.castShadow = true;
-      clawHead.add(outerMesh);
-
-      // 3. Sculpted BIG opposing curved INNER pincer blade (wide dramatic crescent claw opening!)
-      const thumb = new THREE.Group();
-      thumb.position.set(-side * 0.008, 0.044, 0.012);
-      const innerGeo = buildSculptedCrabPincerGeo(side, true);
-      const innerMesh = new THREE.Mesh(innerGeo, clawMat);
-      innerMesh.castShadow = true;
-      thumb.add(innerMesh);
-      clawHead.add(thumb);
-
-      return { arm: shoulder, thumb };
+      return { arm: shoulder, thumb: clawHead };
     };
     const leftC = makeClaw(-1);
     const rightC = makeClaw(1);
     body.add(leftC.arm, rightC.arm);
 
-    // 4. Sculpted Curved Articulated Tapered Walking Legs cleanly resting on the glossy wet sand!
+    // 4. Plump Rounded Chubby Curved Walking Legs (macaroni rounded toes like ref_3d_beach_lobby_v2 — ZERO pointy spikes!)
     const legsLeft: CrabLegRig[] = [];
     const legsRight: CrabLegRig[] = [];
-    const jointGeo = new THREE.SphereGeometry(0.028, 10, 8);
+    const jointGeo = new THREE.SphereGeometry(0.034, 10, 8);
+    const toeGeo = new THREE.SphereGeometry(0.024, 10, 8);
 
     const makeLeg = (side: -1 | 1, zOff: number, splayY: number): CrabLegRig => {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.235, 0.135, zOff);
+      hip.position.set(side * 0.225, 0.138, zOff);
       hip.rotation.y = splayY;
       hip.add(new THREE.Mesh(jointGeo, jointMat));
 
       const femurCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.058, 0.028, 0),
-        new THREE.Vector3(side * 0.112, 0.036, 0),
+        new THREE.Vector3(side * 0.056, 0.024, 0),
+        new THREE.Vector3(side * 0.106, 0.028, 0),
       ]);
-      const femur = new THREE.Mesh(buildSculptedTaperedTubeGeo(femurCurve, 0.030, 0.024, 8, 8), jointMat);
+      const femur = new THREE.Mesh(buildSculptedTaperedTubeGeo(femurCurve, 0.036, 0.032, 8, 10), jointMat);
       femur.castShadow = true;
       hip.add(femur);
 
       const knee = new THREE.Group();
-      knee.position.set(side * 0.112, 0.036, 0);
+      knee.position.set(side * 0.106, 0.028, 0);
       hip.add(knee);
       const kneeBall = new THREE.Mesh(jointGeo, limbMat);
       kneeBall.scale.setScalar(0.95);
@@ -1512,12 +1506,17 @@ export class BeachLobbyScene {
 
       const tibiaCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.044, -0.068, 0.012),
-        new THREE.Vector3(side * 0.062, -0.158, 0.020),
+        new THREE.Vector3(side * 0.036, -0.068, 0.012),
+        new THREE.Vector3(side * 0.048, -0.148, 0.018),
       ]);
-      const tibia = new THREE.Mesh(buildSculptedTaperedTubeGeo(tibiaCurve, 0.031, 0.015, 10, 8), limbMat);
+      const tibia = new THREE.Mesh(buildSculptedTaperedTubeGeo(tibiaCurve, 0.034, 0.024, 10, 10), limbMat);
       tibia.castShadow = true;
       knee.add(tibia);
+
+      // Cute plump rounded toe cap touching the wet sand cleanly!
+      const toe = new THREE.Mesh(toeGeo, limbMat);
+      toe.position.set(side * 0.048, -0.148, 0.018);
+      knee.add(toe);
 
       body.add(hip);
       return { hip, knee };
@@ -2049,11 +2048,11 @@ export class BeachLobbyScene {
     this.crab.body.rotation.z = Math.sin(this.clock * 11.0) * 0.055 * moveMag;
 
     const waveBoost = 1.0 + (1.0 - moveMag) * 0.85;
-    this.crab.leftClaw.rotation.z = 0.14 + Math.sin(this.clock * 3.1) * 0.16 * waveBoost;
-    this.crab.rightClaw.rotation.z = -0.10 - Math.sin(this.clock * 3.1 + 1.1) * 0.16 * waveBoost;
-    // Open inner jaw OUTWARD away from outer jaw (negative Z on left claw, positive Z on right claw -> always crisp V-notch!)
-    this.crab.leftThumb.rotation.z = -(0.08 + Math.max(0, Math.sin(this.clock * 4.2)) * 0.22);
-    this.crab.rightThumb.rotation.z = 0.08 + Math.max(0, Math.sin(this.clock * 4.2 + 1.3)) * 0.22;
+    this.crab.leftClaw.rotation.z = -0.12 - Math.sin(this.clock * 3.1) * 0.14 * waveBoost;
+    this.crab.rightClaw.rotation.z = 0.04 + Math.sin(this.clock * 3.1 + 1.1) * 0.12 * waveBoost;
+    // Cheerful playful wrist tilt & cute squash bounce on the plump Pac-Man claws!
+    this.crab.leftThumb.rotation.z = -0.78 - Math.sin(this.clock * 4.2) * 0.14;
+    this.crab.rightThumb.rotation.z = 0.14 + Math.sin(this.clock * 4.2 + 1.3) * 0.12;
 
     for (let i = 0; i < 3; i++) {
       const phL = this.clock * 14.0 + i * 2.15;
