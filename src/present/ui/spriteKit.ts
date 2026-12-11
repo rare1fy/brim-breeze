@@ -330,8 +330,8 @@ export class BrimSpriteKit {
   }
 
   /**
-   * Draws `hud_bplus_track_empty` with its 3px outer chroma edge cleanly trimmed via 3-slice,
-   * preserving perfectly circular recessed end caps at any width/height!
+   * Draws a cozy ACNH tactile clay recessed progress track with 100% mathematically concentric
+   * outer rim & inner well (top === bottom === left === right === pad at every angle!).
    */
   drawProgressTrack(
     ctx: CanvasRenderingContext2D,
@@ -340,37 +340,55 @@ export class BrimSpriteKit {
     w: number,
     h: number,
   ): boolean {
-    const im = this.get('hud_bplus_track_empty');
-    if (!im || w <= 1 || h <= 1) return false;
-    const trim = 3;
-    const sw = im.width - trim * 2;
-    const sh = im.height - trim * 2;
-    const capSrc = Math.min(Math.floor(sw * 0.22), Math.floor(sh * 0.85));
-    const capDst = Math.min(w * 0.45, (capSrc / sh) * h);
-    const midSrc = Math.max(2, sw - capSrc * 2);
-    const midDst = Math.max(0, w - capDst * 2);
+    if (w <= 2 || h <= 2) return false;
+    const { ix, iy, iw, ih } = this.getProgressInnerRect(x, y, w, h);
+    const outerR = h * 0.5;
+    const innerR = ih * 0.5;
 
-    ctx.drawImage(im, trim, trim, capSrc, sh, x, y, capDst + 0.5, h);
-    if (midDst > 0.5) {
-      ctx.drawImage(im, trim + capSrc, trim, midSrc, sh, x + capDst, y, midDst + 0.5, h);
-    }
-    ctx.drawImage(im, trim + sw - capSrc, trim, capSrc, sh, x + w - capDst - 0.5, y, capDst + 0.5, h);
+    ctx.save();
+    // 1. Uniform concentric clay rim (subtle overhead-lit gradient: warm shadow top -> sunlit cream bottom)
+    roundRectPath(ctx, x, y, w, h, outerR);
+    const rimGrad = ctx.createLinearGradient(0, y, 0, y + h);
+    rimGrad.addColorStop(0.0, '#e3c9a0');
+    rimGrad.addColorStop(0.55, '#ebd6b4');
+    rimGrad.addColorStop(1.0, '#f4e3c5');
+    ctx.fillStyle = rimGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(186, 150, 108, 0.36)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 2. Recessed toasted-sand inner well (strictly concentric: r_inner = r_outer - pad!)
+    roundRectPath(ctx, ix, iy, iw, ih, innerR);
+    ctx.save();
+    ctx.clip();
+    const wellGrad = ctx.createLinearGradient(0, iy, 0, iy + ih);
+    wellGrad.addColorStop(0.0, '#d7b88c');
+    wellGrad.addColorStop(0.28, '#e4ca9f');
+    wellGrad.addColorStop(1.0, '#ecdbb9');
+    ctx.fillStyle = wellGrad;
+    ctx.fillRect(ix, iy, iw, ih);
+
+    // Delicate inner shadow edge hugging the top-left curve of the recessed slot
+    roundRectPath(ctx, ix + 0.5, iy + 0.5, iw - 1, ih - 1, Math.max(1, innerR - 0.5));
+    ctx.strokeStyle = 'rgba(154, 114, 72, 0.24)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
     return true;
   }
 
   /**
-   * Returns the mathematically concentric inner capsule rect inside `drawProgressTrack(x, y, w, h)`
-   * (measured from `hud_bplus_track_empty`'s trimmed 84px height: inner well sits at y=18..66, x=19..sw-19).
+   * Returns the exact uniform-inset concentric inner capsule rect inside `drawProgressTrack(x, y, w, h)`.
+   * Guaranteed: top inset === bottom inset === left inset === right inset === pad!
    */
   getProgressInnerRect(x: number, y: number, w: number, h: number): { ix: number; iy: number; iw: number; ih: number } {
-    const topFrac = 18 / 84; // 0.2143
-    const botFrac = 18 / 84; // 0.2143
-    const sideFrac = 18.5 / 84; // 0.2202 -> concentric semicircle caps!
-    const iy = y + h * topFrac;
-    const ih = Math.max(3, h * (1 - topFrac - botFrac));
-    const ix = x + h * sideFrac;
-    const iw = Math.max(4, w - h * sideFrac * 2);
-    return { ix, iy, iw, ih };
+    const pad = Math.max(2, Math.round(h * 0.175 * 2) / 2);
+    const ih = Math.max(3, h - pad * 2);
+    const iw = Math.max(4, w - pad * 2);
+    return { ix: x + pad, iy: y + pad, iw, ih };
   }
 
   /**

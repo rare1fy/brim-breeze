@@ -432,17 +432,28 @@ function drawU01Splash(
     color: '#5c3f2b',
   });
 
-  // Mathematically concentric inner capsule inside panel_loading_cloud's native baked recessed groove!
-  // Measured groove in 560x162 sprite: x=42..520, y=80..111 (31px tall, r=15.5px); uniform 2.5px inset -> x=44.5..517.5, y=82.5..108.5 (26px tall, r=13.0px, IDENTICAL arc center!)
-  const barX = px + panelW * (44.5 / 560);
-  const barW = panelW * (473 / 560);
-  const barY = py + panelH * (82.5 / 162);
-  const barH = panelH * (26 / 162);
-  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress, true);
+  // Cleanly mask panel_loading_cloud's slightly elliptical freehand groove with its exact cream base (#fbefd8),
+  // then render our mathematically concentric ACNH clay groove + striped teal fill (top === bottom === left === right rim!)
+  const maskX = px + panelW * (36 / 560);
+  const maskW = panelW * (489 / 560);
+  const maskY = py + panelH * (75 / 162);
+  const maskH = panelH * (42 / 162);
+  ctx.save();
+  roundRectPath(ctx, maskX, maskY, maskW, maskH, maskH * 0.5);
+  ctx.fillStyle = '#fbefd8';
+  ctx.fill();
+  ctx.restore();
 
-  const crabX = barX + Math.max(barH * 0.65, barW * st.splashProgress);
-  const crabY = barY + barH * 0.45 + Math.sin(st.clock * 9.0) * 1.8;
-  const crabW = Math.max(36, barH * 2.25);
+  const barX = px + panelW * (42 / 560);
+  const barW = panelW * (478 / 560);
+  const barY = py + panelH * (80 / 162);
+  const barH = panelH * (31 / 162);
+  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress, false);
+
+  const inner = kit.getProgressInnerRect(barX, barY, barW, barH);
+  const crabX = inner.ix + Math.max(inner.ih * 0.65, inner.iw * st.splashProgress);
+  const crabY = barY + barH * 0.48 + Math.sin(st.clock * 9.0) * 1.8;
+  const crabW = Math.max(36, barH * 1.95);
   kit.drawContain(ctx, 'icon_crab_slider', crabX, crabY, crabW, crabW * 0.85, Math.sin(st.clock * 7.5) * 0.08);
 
   // Compliance footer
