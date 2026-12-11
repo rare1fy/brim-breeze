@@ -207,21 +207,24 @@ function drawStripedProgress(
   w: number,
   h: number,
   frac: number,
+  skipTrack = false,
 ): void {
   const clamped = Math.max(0, Math.min(1, frac));
-  // Hand-painted NB3 recessed toasted-sand groove track (with crisp fallback before decode)
   ctx.save();
-  if (!kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22)) {
-    roundRectPath(ctx, x, y, w, h, h * 0.5);
-    ctx.fillStyle = '#f2e0be';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(180, 145, 102, 0.28)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+  if (!skipTrack) {
+    // Hand-painted NB3 recessed toasted-sand groove track (with crisp fallback before decode)
+    if (!kit.drawThreeSlice(ctx, 'hud_bplus_track_empty', x, y, w, h, 0.22)) {
+      roundRectPath(ctx, x, y, w, h, h * 0.5);
+      ctx.fillStyle = '#f2e0be';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(180, 145, 102, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
   }
 
-  const insetX = Math.max(1.8, h * 0.14);
-  const insetY = Math.max(1.6, h * 0.14);
+  const insetX = skipTrack ? 0 : Math.max(1.8, h * 0.14);
+  const insetY = skipTrack ? 0 : Math.max(1.6, h * 0.14);
   const ix = x + insetX;
   const iy = y + insetY;
   const iw = Math.max(4, w - insetX * 2);
@@ -427,16 +430,17 @@ function drawU01Splash(
     color: '#5c3f2b',
   });
 
-  // Striped teal progress bar + animated scuttling crab rider
-  const barX = px + panelW * 0.085;
-  const barW = panelW * 0.83;
-  const barH = Math.max(18, panelH * 0.20);
-  const barY = py + panelH * 0.55;
-  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress);
+  // Striped teal fill seated DIRECTLY inside panel_loading_cloud's native baked recessed groove (ZERO duplicate track!)
+  // Native groove bounds measured from panel_loading_cloud: normX 0.0750..0.9286, normY 0.4938..0.6852
+  const barX = px + panelW * 0.081;
+  const barW = panelW * 0.842;
+  const barY = py + panelH * 0.514;
+  const barH = panelH * 0.152;
+  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress, true);
 
-  const crabX = barX + Math.max(barH * 0.6, barW * st.splashProgress);
-  const crabY = barY + barH * 0.45 + Math.sin(st.clock * 9.0) * 1.8;
-  const crabW = Math.max(38, barH * 2.15);
+  const crabX = barX + Math.max(barH * 0.65, barW * st.splashProgress);
+  const crabY = barY + barH * 0.44 + Math.sin(st.clock * 9.0) * 1.8;
+  const crabW = Math.max(36, barH * 2.35);
   kit.drawContain(ctx, 'icon_crab_slider', crabX, crabY, crabW, crabW * 0.85, Math.sin(st.clock * 7.5) * 0.08);
 
   // Compliance footer
