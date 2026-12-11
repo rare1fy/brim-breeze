@@ -2279,13 +2279,13 @@ export function buildSculptedCrabPincerGeo(side: -1 | 1, isInnerJaw = false): TH
       rMajor = 0.002;
       rMinor = 0.002;
     } else if (isInnerJaw) {
-      const env = (1 - Math.pow(t, 1.55)) * 0.036 + 0.014;
-      rMajor = env * Math.sin(Math.pow(t, 0.30) * Math.PI * 0.90 + 0.24);
-      rMinor = rMajor * 0.84;
+      const env = (1 - Math.pow(t, 1.50)) * 0.042 + 0.017;
+      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.26);
+      rMinor = rMajor * 0.88;
     } else {
-      const env = (1 - Math.pow(t, 1.55)) * 0.044 + 0.015;
-      rMajor = env * Math.sin(Math.pow(t, 0.30) * Math.PI * 0.90 + 0.24);
-      rMinor = rMajor * 0.84;
+      const env = (1 - Math.pow(t, 1.50)) * 0.050 + 0.019;
+      rMajor = env * Math.sin(Math.pow(t, 0.28) * Math.PI * 0.90 + 0.26);
+      rMinor = rMajor * 0.88;
     }
 
     for (let j = 0; j <= radSegs; j++) {

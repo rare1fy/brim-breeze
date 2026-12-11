@@ -1436,27 +1436,27 @@ export class BeachLobbyScene {
 
       const armCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.075, 0.018, 0.038),
-        new THREE.Vector3(side * 0.135, 0.074, 0.062),
+        new THREE.Vector3(side * 0.082, 0.024, 0.042),
+        new THREE.Vector3(side * 0.148, 0.088, 0.068),
       ]);
-      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.038, 0.034, 10, 10), jointMat);
+      const armMesh = new THREE.Mesh(buildSculptedTaperedTubeGeo(armCurve, 0.044, 0.042, 10, 10), jointMat);
       armMesh.castShadow = true;
       shoulder.add(armMesh);
 
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), limbMat);
-      elbow.position.set(side * 0.088, 0.028, 0.044);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), limbMat);
+      elbow.position.set(side * 0.094, 0.034, 0.048);
       shoulder.add(elbow);
 
       const clawHead = new THREE.Group();
-      clawHead.position.set(side * 0.130, 0.072, 0.058);
-      // Both claws held symmetrically outward-upward so the crisp two-jaw V-notch silhouette pops cleanly against the sea!
-      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.30 : -0.34);
-      clawHead.scale.setScalar(side < 0 ? 1.16 : 1.12);
+      clawHead.position.set(side * 0.146, 0.086, 0.066);
+      // Generous cute chibi ACNH crab pincers held outward-upward so both big two-jaw claws pop cleanly on mobile!
+      clawHead.rotation.set(0.06, side * 0.12, side < 0 ? 0.32 : -0.36);
+      clawHead.scale.setScalar(side < 0 ? 1.52 : 1.44);
       shoulder.add(clawHead);
 
       // 1. Plump rounded coral claw palm joining both opposing pincer fingers seamlessly!
-      const palmGeo = new THREE.SphereGeometry(0.066, 14, 12);
-      palmGeo.scale(1.14, 1.02, 0.88);
+      const palmGeo = new THREE.SphereGeometry(0.072, 14, 12);
+      palmGeo.scale(1.18, 1.06, 0.92);
       const palmMesh = new THREE.Mesh(palmGeo, limbMat);
       palmMesh.position.set(side * 0.022, 0.044, 0.014);
       palmMesh.castShadow = true;
