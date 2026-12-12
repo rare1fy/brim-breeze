@@ -58,25 +58,6 @@ function makeRoundedRectShape(w: number, d: number, r: number): THREE.Shape {
   return s;
 }
 
-function makeRoundedRectFrame(outerW: number, outerD: number, outerR: number, thick: number): THREE.Shape {
-  const outer = makeRoundedRectShape(outerW, outerD, outerR);
-  const inner = new THREE.Path();
-  const iw = outerW / 2 - thick;
-  const id = outerD / 2 - thick;
-  const ir = Math.max(0.02, outerR - thick);
-  inner.moveTo(-iw + ir, -id);
-  inner.lineTo(iw - ir, -id);
-  inner.quadraticCurveTo(iw, -id, iw, -id + ir);
-  inner.lineTo(iw, id - ir);
-  inner.quadraticCurveTo(iw, id, iw - ir, id);
-  inner.lineTo(-iw + ir, id);
-  inner.quadraticCurveTo(-iw, id, -iw, id - ir);
-  inner.lineTo(-iw, -id + ir);
-  inner.quadraticCurveTo(-iw, -id, -iw + ir, -id);
-  outer.holes.push(inner);
-  return outer;
-}
-
 /** Merges multiple horizontal/angled textured quads into ONE single BufferGeometry preserving UVs (1 draw call!). */
 function mergeShadowQuads(
   quads: Array<{ x: number; y: number; z: number; w: number; d: number; rotX?: number }>,
@@ -253,6 +234,7 @@ export class BoardPropFactory {
   private readonly mats: SalonMaterialBank;
   private readonly trayBodyGeo: THREE.BufferGeometry;
   private readonly coasterGeo: THREE.BufferGeometry;
+  private readonly limestonePocketGeo: THREE.BufferGeometry;
   private readonly clocheBaseMergedGeo: THREE.BufferGeometry;
   private readonly clocheGeo: THREE.BufferGeometry;
   private readonly clocheKnobGeo: THREE.BufferGeometry;
@@ -284,6 +266,14 @@ export class BoardPropFactory {
       [0.020, 0.042, 1.08, 1.00], [0.035, 0.036, 0.96, 0.96],
       [0.044, 0.021, 0.73, 0.53], [0.057, 0.012, 0.78, 0.00],
       [0.097, 0.012, 1.00, 0.00],
+    ]);
+    // Ease the stone into the slab (top y = .004) without a raised outer
+    // wall. Keep the inset just above the slab so its AO and stamp stay visible.
+    this.limestonePocketGeo = buildCounterRelief(TRAY_W + 0.108, TRAY_D + 0.108, 0.205, [
+      [0.030, -0.008, 0.85, 1.00], [0.000, -0.003, 0.96, 1.00],
+      [0.006,  0.003, 1.00, 1.00], [0.018,  0.004, 1.00, 1.00],
+      [0.036,  0.006, 1.00, 1.00], [0.045,  0.007, 0.90, 0.52],
+      [0.056,  0.006, 0.78, 0.00], [0.097,  0.006, 1.00, 0.00],
     ]);
 
     // Silhouette first. One turned plinth with a sea-glass foot, inset
@@ -330,9 +320,13 @@ export class BoardPropFactory {
     });
   }
 
+  get coasterGeometry(): THREE.BufferGeometry {
+    return this.mats.getTableTheme() === 'mosaic_tile' ? this.limestonePocketGeo : this.coasterGeo;
+  }
+
   createCoaster(): { root: THREE.Group; base: THREE.Mesh } {
     const root = new THREE.Group();
-    const base = new THREE.Mesh(this.coasterGeo, this.mats.coasterBase);
+    const base = new THREE.Mesh(this.coasterGeometry, this.mats.coasterBase);
     base.receiveShadow = true;
     base.userData.counterBatch = true;
     root.add(base);
@@ -625,19 +619,11 @@ export class BoardPropFactory {
       mosaicParts.push({ geo: medOuter, color: 0x3b7f92, pos: [mx, -0.014, mz] });
       mosaicParts.push({ geo: medInner, color: 0xe6d9c2, pos: [mx, -0.010, mz], rot: [0, Math.PI / 4, 0] });
     }
-    const placeFrameGeo = new THREE.ExtrudeGeometry(makeRoundedRectFrame(1.22, 0.98, 0.22, 0.034), {
-      depth: 0.006, bevelEnabled: false, curveSegments: 10,
-    });
-    placeFrameGeo.rotateX(-Math.PI / 2);
-    for (const sx of [-1.25, 0, 1.25]) {
-      mosaicParts.push({ geo: placeFrameGeo, color: 0x48929c, pos: [sx, -0.091, dockZ] });
-    }
     const mosaicTrimGrp = buildThemeTrimGroup(mosaicParts, 0x5aafb5);
     brickXGeo.dispose();
     brickZGeo.dispose();
     medOuter.dispose();
     medInner.dispose();
-    placeFrameGeo.dispose();
 
     // Theme 3: White Driftwood — 3D Twisted Natural Hemp Rope Borders + Nautical Brass Corner Studs!
     const driftParts: BakePart[] = [];

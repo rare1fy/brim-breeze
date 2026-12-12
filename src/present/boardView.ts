@@ -394,6 +394,11 @@ export class SalonBoardView {
   setTableTheme(id: TableThemeId): void {
     this.mats.applyTableTheme(id);
     this.barRig?.setTableTheme(id);
+    // A theme can change while the existing board is in play.
+    const pocket = this.propFactory.coasterGeometry;
+    for (const row of this.cells) {
+      for (const cell of row) if (cell) cell.coaster.base.geometry = pocket;
+    }
   }
 
   getTableTheme(): TableThemeId {
@@ -808,7 +813,7 @@ export class SalonBoardView {
     this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
     this.resize(this.viewW, this.viewH);
 
-    // The pocket and its rolled rim share one instanced mesh.
+    // All pockets share one instanced mesh for the active table.
     this.cells = [];
     for (let r = 0; r < snap.rows; r++) {
       const rowVis: (BoardCellVisual | null)[] = [];

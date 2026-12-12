@@ -1229,7 +1229,8 @@ function createThemeTrayTextures(theme: TableThemeId): {
     ctx.roundRect(32, 39, size - 64, size - 78, 67);
     ctx.stroke();
   } else if (theme === 'mosaic_tile') {
-    // Clean warm cream-porcelain Mediterranean stoneware with crisp Aegean teal hand-painted rim stripe & corner dots!
+    // The rolled lip already carries the teal glaze. Leave only speckles
+    // and small inlays matching the diamonds in the counter tiles.
     ctx.fillStyle = '#f2eadc';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 240; i++) {
@@ -1238,17 +1239,6 @@ function createThemeTrayTextures(theme: TableThemeId): {
       ctx.arc(rnd() * size, rnd() * size, 1.0 + rnd() * 2.0, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Hand-painted Aegean double ceramic band
-    ctx.strokeStyle = '#3f8a96';
-    ctx.lineWidth = 13;
-    ctx.beginPath();
-    ctx.roundRect(22, 22, size - 44, size - 44, 72);
-    ctx.stroke();
-    ctx.strokeStyle = '#cf8363';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(38, 38, size - 76, size - 76, 58);
-    ctx.stroke();
     for (const [dx, dy] of [[68, 68], [size - 68, 68], [68, size - 68], [size - 68, size - 68]]) {
       ctx.fillStyle = '#3b8290';
       ctx.beginPath();
@@ -1525,8 +1515,9 @@ function createMosaicTilePack(): TableThemePack {
     outerWoodTint: 0xdce6e2,
     darkWoodTint: 0xa6cac6,
     boardTint: 0xf4eee2,
-    pocketTint: 0xdeeeea,
-    rimTint: 0x62b0b2,
+    // Match the lip to the tinted limestone slab. Only a tray has a coloured rim.
+    pocketTint: 0xe2d9ca,
+    rimTint: 0xe2d3bb,
     trayBodyMap: trayTex.map,
     trayBodyBump: trayTex.bump,
     trayBodyTint: 0xfefbf6,
