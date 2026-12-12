@@ -8,6 +8,7 @@
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
 import * as THREE from 'three';
+import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
 import { makeCanvas, type SafeArea } from '../../platform/index';
@@ -93,6 +94,10 @@ export interface HudRenderState {
   levelPage: number;
   bookTab: BookTab;
   bookSelectedSku: SkuId;
+  guestBook: MetaRenderState['guestBook'];
+  bookGuest: MetaRenderState['bookGuest'];
+  guestArt?: MetaRenderState['guestArt'];
+  stampedVisit: boolean;
   skuServedCounts: Record<SkuId, number>;
   leaderboardTab: 'friends' | 'global';
   tutorial: TutorialOverlayState | null;
@@ -763,6 +768,10 @@ export class SalonHud {
       levelPage: st.levelPage,
       bookTab: st.bookTab,
       bookSelectedSku: st.bookSelectedSku,
+      guestBook: st.guestBook,
+      bookGuest: st.bookGuest,
+      guestArt: st.guestArt,
+      stampedVisit: st.stampedVisit,
       skuServedCounts: st.skuServedCounts,
       leaderboardTab: st.leaderboardTab,
       weather: st.weather,
@@ -813,7 +822,8 @@ export class SalonHud {
     const rowY = Math.max(8, this.uiSafe.top + 6);
     const maxBarW = Math.min(W - padX * 2, 412);
     const barLeft = (W - maxBarW) * 0.5;
-    const lvText = st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
+    const visit = st.level.visit;
+    const lvText = visit ? GUESTS[visit.guest].name + ' ' + visit.number + '/' + STAMPS_PER_GIFT : st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
 
     this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {

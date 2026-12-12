@@ -81,8 +81,6 @@ interface FlightAnim {
   inst: SkuMeshInstance;
   from: THREE.Vector3;
   to: THREE.Vector3;
-  yawFrom: number;
-  yawTo: number;
   delay: number;
   dur: number;
   t: number;
@@ -150,17 +148,7 @@ export interface BoardAudioHooks {
   onToolClearCol?(): void;
 }
 
-const RADIAL_SLOT_YAWS: readonly number[] = [-0.26, 0.19, -0.16, 0.24, -0.21, 0.17];
-const WEDGE_SLOT_YAWS: readonly number[] = [-0.15, 0.05, 0.15, -0.10, 0.11, -0.06];
-
-/** Deterministic lively handmade orientation per slot (breaks stiff clone look while keeping wedge cut-faces camera-facing!). */
-function computeSlotNaturalYaw(sku: SkuId, slot: number, salt: number): number {
-  const isWedge = sku === 'berry_cake' || sku === 'matcha_mousse';
-  const base = (isWedge ? WEDGE_SLOT_YAWS : RADIAL_SLOT_YAWS)[slot % 6] ?? 0;
-  const micro = Math.sin(salt * 1.73 + slot * 2.19) * (isWedge ? 0.045 : 0.11);
-  return base + micro;
-}
-
+// All food is authored facing +Z. Keep that heading through deals, sorting and undo.
 export class SalonBoardView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(33, 1, 0.2, 60);
@@ -362,12 +350,19 @@ export class SalonBoardView {
   }
 
   private guestLevel = 1;
+  private invitedGuest?: GuestAnimalId;
+  private keepsake: GuestAnimalId | null = null;
+
+  setKeepsake(id: GuestAnimalId | null): void {
+    this.keepsake = id;
+    this.barRig?.setKeepsake(id);
+  }
 
   setVistaTheme(id: VistaThemeId): void {
     const before = this.vista.getTheme();
     this.vista.setTheme(id);
     if (before !== id && (before === 'bamboo_cove' || id === 'bamboo_cove')) {
-      this.setLevelGuest(this.guestLevel, false);
+      this.setLevelGuest(this.guestLevel, false, this.invitedGuest);
     }
   }
 
@@ -422,9 +417,12 @@ export class SalonBoardView {
   }
 
   /** Selects the per-level non-Shiba café guest peeking half-body behind the bar counter. */
-  setLevelGuest(levelId: number, animateEntrance = true): GuestAnimalId {
+  setLevelGuest(levelId: number, animateEntrance = true, invitedGuest?: GuestAnimalId): GuestAnimalId {
     this.guestLevel = levelId;
-    if (this.vista.getTheme() === 'bamboo_cove') {
+    this.invitedGuest = invitedGuest;
+    if (invitedGuest) {
+      this.cafeGuest.setGuestById(invitedGuest, animateEntrance);
+    } else if (this.vista.getTheme() === 'bamboo_cove') {
       this.cafeGuest.setGuestById('red_panda', animateEntrance);
     } else {
       this.cafeGuest.setGuestForLevel(levelId, animateEntrance);
@@ -647,7 +645,6 @@ export class SalonBoardView {
     for (const meta of SKU_LIST) {
       const inst = this.skuFactory.create(meta.id);
       const isCocktail = meta.category === 'cocktail';
-      inst.root.rotation.y = meta.category === 'dessert' ? 0.35 : -0.18;
       if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.24);
       else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
       else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
@@ -655,7 +652,6 @@ export class SalonBoardView {
       const special = NEW_MENU.some(d => d.id === meta.id);
       if (special) {
         inst.contact.visible = false;
-        inst.root.rotation.y = -0.16;
         frameDish(inst.root, ['tomato_pizza', 'blueberry_donut', 'watermelon_pop'].includes(meta.id));
       }
       iconScene.add(inst.root);
@@ -776,6 +772,7 @@ export class SalonBoardView {
       this.barRig?.dispose();
       this.clearGroup(this.envGroup);
       this.barRig = this.propFactory.createCafeEnvironment(this.boardW, this.boardD);
+      this.barRig.setKeepsake(this.keepsake);
       this.envGroup.add(this.barRig.root);
     }
     this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
@@ -818,9 +815,6 @@ export class SalonBoardView {
             const inst = this.skuFactory.create(u.sku);
             const sp = this.slotWorldPos(r, c, s);
             inst.root.position.copy(sp);
-            const yaw = computeSlotNaturalYaw(u.sku, s, u.uid);
-            inst.root.rotation.y = yaw;
-            inst.root.userData.baseYaw = yaw;
             this.itemsGroup.add(inst.root);
             this.liveItems.set(u.uid, {
               uid: u.uid,
@@ -899,9 +893,6 @@ export class SalonBoardView {
           const inst = this.skuFactory.create(u.sku);
           const [ox, oz] = SLOT_OFFSETS[s];
           inst.root.position.set(ox, 0.077, oz);
-          const yaw = computeSlotNaturalYaw(u.sku, s, u.uid + i * 7);
-          inst.root.rotation.y = yaw;
-          inst.root.userData.baseYaw = yaw;
           root.add(inst.root);
           items.push(inst);
         }
@@ -1102,7 +1093,6 @@ export class SalonBoardView {
       maxFlightEnd = Math.max(maxFlightEnd, delay + dur);
       this.flights.push({
         uid: tr.uid, inst: live.inst, from, to, delay, dur, t: 0, done: false,
-        yawFrom: live.inst.root.rotation.y, yawTo: computeSlotNaturalYaw(tr.sku, tr.toSlot, tr.uid),
       });
       live.row = tr.toRow;
       live.col = tr.toCol;
@@ -1663,16 +1653,16 @@ export class SalonBoardView {
           const it = hv.items[idx];
           const ph = idx * 0.92;
           const swayX = THREE.MathUtils.clamp(
-            this.dragSloshZ * 0.62 + wWave * 0.14 * Math.cos(ph) + Math.sin(this.clock * 8.5 + ph) * wobbleEnergy * 0.65,
+            this.dragSloshZ * 0.62 + wWave * 0.10 + Math.sin(this.clock * 8.5) * wobbleEnergy * 0.65,
             -0.38,
             0.38,
           );
           const swayZ = THREE.MathUtils.clamp(
-            -this.dragSloshX * 0.68 + wWave * 0.16 * Math.sin(ph + 0.7) + Math.cos(this.clock * 8.0 + ph) * wobbleEnergy * 0.65,
+            -this.dragSloshX * 0.68 + wWave * 0.09 + Math.cos(this.clock * 8.0) * wobbleEnergy * 0.65,
             -0.40,
             0.40,
           );
-          it.root.rotation.set(swayX, (it.root.userData.baseYaw as number) ?? 0, swayZ);
+          it.root.rotation.set(swayX, 0, swayZ);
 
           if (it.isDessert) {
             const jiggle = Math.sin(this.clock * 14.0 + ph) * wobbleEnergy + wPop * 0.12;
@@ -1721,13 +1711,12 @@ export class SalonBoardView {
         const damp = Math.exp(-11 * cdt);
         for (let idx = 0; idx < hv.items.length; idx++) {
           const it = hv.items[idx];
-          const ph = idx * 0.85;
           if (isSelected || hv.wiggleT < 1) {
             const idleAmp = isSelected ? 0.055 : 0;
             it.root.rotation.set(
-              Math.sin(this.clock * 5.2 + ph) * idleAmp + wWave * 0.14 * Math.cos(ph),
-              (it.root.userData.baseYaw as number) ?? 0,
-              Math.cos(this.clock * 4.8 + ph) * idleAmp + wWave * 0.16 * Math.sin(ph + 0.6),
+              Math.sin(this.clock * 5.2) * idleAmp + wWave * 0.10,
+              0,
+              Math.cos(this.clock * 4.8) * idleAmp + wWave * 0.09,
             );
             const j = wPop * (it.isDessert ? 0.14 : 0.06);
             it.root.scale.set(1 + j, 1 - j * 1.2, 1 + j);
@@ -1792,13 +1781,12 @@ export class SalonBoardView {
         const dx = fl.to.x - fl.from.x;
         const dz = fl.to.z - fl.from.z;
         const bank = arc * 0.19 / Math.max(1, Math.hypot(dx, dz));
-        root.rotation.set(dz * bank, THREE.MathUtils.lerp(fl.yawFrom, fl.yawTo, e), -dx * bank);
+        root.rotation.set(dz * bank, 0, -dx * bank);
         const airScale = 1 + arc * (fl.inst.isDessert ? 0.10 : 0.035);
         const width = 1 / Math.sqrt(airScale);
         root.scale.set(width, airScale, width);
         if (fl.t >= 1) {
           fl.done = true;
-          root.userData.baseYaw = fl.yawTo;
           const live = this.liveItems.get(fl.uid);
           if (live) {
             live.bounceT = 0;

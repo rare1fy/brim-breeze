@@ -1,3 +1,4 @@
+import type { Visit } from './regulars';
 import type { SkuId } from './skus';
 
 export const TRAY_CAPACITY = 6;
@@ -83,6 +84,8 @@ export interface LevelDef {
   menuSwaps?: Partial<Record<SkuId, SkuId>>;
   /** Practice orders have no campaign or daily rewards. */
   tasting?: SkuId;
+  /** Numbered return order, separate from the campaign and daily challenge. */
+  visit?: Visit;
   id: number;
   title: string;
   subtitle: string;

@@ -2,6 +2,9 @@
 // 100% reconstructed from our 106 Google AI Studio Nano Banana 3 native RGBA sprites + live BrimBreezeRounded typography.
 // Zero 2D scene backgrounds (rendered directly over live Three.js 3D Beach / Bar scenes!). Zero GM controls.
 
+import type { GuestAnimalId } from '../../assets/animalModelsData';
+import { GUESTS, REGULARS, STAMPS_PER_GIFT, nextVisit, visitMenu, type GuestBook } from '../../core/regulars';
+import type { GuestIcons } from '../models/guestIcons';
 import { dailyProgress, daysInMonth } from './dailyCalendar';
 import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
 import { CLASSIC_MENU, NEW_MENU, SKU_BY_ID, SKU_LIST, type NewDish, type SkuId } from '../../core/skus';
@@ -41,7 +44,7 @@ export type UiScreenId =
   | 'victory'
   | 'rescue';
 
-export type BookTab = 'skus' | 'specials' | 'mechanics';
+export type BookTab = 'skus' | 'specials' | 'guests' | 'mechanics';
 
 export interface HitRegion {
   id: string;
@@ -73,6 +76,10 @@ export interface MetaRenderState {
   levelPage: number; // 0..4 (1-20 .. 81-100)
   bookTab: BookTab;
   bookSelectedSku: SkuId;
+  guestBook: GuestBook;
+  bookGuest: GuestAnimalId;
+  guestArt?: GuestIcons;
+  stampedVisit: boolean;
   skuServedCounts: Record<SkuId, number>;
   leaderboardTab: 'friends' | 'global';
   weather: WeatherId;
@@ -1028,6 +1035,101 @@ function drawU07LevelMap(
 }
 
 // ── U08: 吧台图鉴 (Bar Collection Book) ──
+function drawGuestBook(
+  ctx: CanvasRenderingContext2D, kit: BrimSpriteKit, st: MetaRenderState, hits: HitRegion[],
+  x: number, y: number, w: number, h: number,
+): void {
+  const { guestBook: book, bookGuest: chosen, guestArt: art } = st;
+  const gap = 8;
+  const cardW = (w - gap * 2) / 3;
+  const cardH = Math.min(cardW * 1.16, (h * .575 - gap) / 2);
+  const themes = ['mint', 'yellow', 'peach', 'sky', 'peach', 'yellow'] as const;
+  for (const [i, id] of REGULARS.entries()) {
+    const px = x + (i % 3) * (cardW + gap);
+    const py = y + Math.floor(i / 3) * (cardH + gap);
+    const cx = px + cardW / 2;
+    const stamps = book.stamps[id];
+    drawHorizontalWaveCard(ctx, px, py, cardW, cardH, themes[i], id === chosen);
+    const portrait = art?.portraits[id];
+    const side = Math.min(cardW * .82, cardH * .62);
+    if (portrait) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, py + cardH * .34, side * .50, 0, 2 * Math.PI);
+      ctx.clip();
+      ctx.drawImage(portrait, cx - side / 2, py + cardH * .34 - side / 2, side, side);
+      ctx.restore();
+    }
+    if (book.display === id) {
+      const gift = art?.gifts[id];
+      if (gift) ctx.drawImage(gift, px + cardW * .72, py + 5, cardW * .25, cardW * .25);
+    }
+    drawRoundedText(ctx, GUESTS[id].name, cx, py + cardH * .745, {
+      weight: 900, size: Math.min(15, cardH * .155), color: '#593a29',
+    });
+    const pitch = Math.min(cardH * .138, cardW * .15);
+    for (let j = 0; j < STAMPS_PER_GIFT; j++) {
+      kit.drawContain(ctx, j < stamps ? 'icon_star_filled' : 'icon_star_empty',
+        cx + (j - 2) * pitch, py + cardH * .90, pitch, pitch);
+    }
+    hits.push({ id: 'book_guest', x: px, y: py, w: cardW, h: cardH, payload: id });
+  }
+
+  const visit = nextVisit(book, chosen);
+  const profile = GUESTS[chosen];
+  const unlocked = book.stamps[chosen] === STAMPS_PER_GIFT;
+  const top = y + cardH * 2 + gap + 11;
+  const height = y + h - top;
+  const title = unlocked ? profile.name + '的回礼' : profile.name + '的第' + visit.number + '次来访';
+  const pad = w * .055;
+  const orderH = height * .51;
+  drawHorizontalWaveCard(ctx, x, top, w, orderH, 'mint');
+  drawRoundedText(ctx, title, x + pad, top + orderH * .32, {
+    weight: 900, size: Math.min(17, orderH * .228), color: '#397968', align: 'left',
+  });
+  const menu = visitMenu(visit);
+  const icon = Math.min(34, orderH * .44);
+  menu.forEach((dish, i) => {
+    const cx = x + w - pad - (menu.length - i - .5) * (icon + 4);
+    drawSkuArt(ctx, kit, dish, cx, top + orderH * .305, icon, icon, st.skuIcons);
+  });
+  drawRoundedText(ctx, unlocked ? profile.thanks : profile.lines[visit.number - 1],
+    x + pad, top + orderH * .734, {
+      weight: 700, size: Math.min(14.5, orderH * .19), color: '#67432f', align: 'left', maxWidth: w - pad * 2,
+    });
+
+  const stripY = top + orderH + 8;
+  const stripH = y + h - stripY;
+  const cy = stripY + stripH / 2;
+  kit.drawPill(ctx, 'strip_tasting_mint', x, stripY, w, stripH, .16);
+  const gift = art?.gifts[chosen];
+  const giftSize = Math.min(.18 * w, stripH * .84);
+  if (gift) ctx.drawImage(gift, x + 7, cy - giftSize / 2, giftSize, giftSize);
+  const labelX = x + giftSize + 12;
+  drawRoundedText(ctx, profile.gift, labelX, cy - stripH * .14, {
+    weight: 900, size: Math.min(14.5, stripH * .22), color: '#5b3929', align: 'left',
+  });
+  const status = unlocked ? (book.display === chosen ? '已摆上吧台' : '已收藏') : '集满五颗星星领取';
+  drawRoundedText(ctx, status, labelX, cy + stripH * .16, {
+    weight: 700, size: Math.min(12, stripH * .18), color: '#486f64', align: 'left',
+  });
+  const btnH = Math.min(46, stripH * .70);
+  const btnW = w * (unlocked ? .213 : .30);
+  function action(id: string, text: string, right: number, primary: boolean) {
+    const bx = right - btnW;
+    const by = cy - btnH / 2;
+    st.motion.withButtonTransform(ctx, id, bx + btnW / 2, cy, () => {
+      kit.drawPill(ctx, primary ? 'btn_cta_yellow_stripe' : 'pill_secondary_cream', bx, by, btnW, btnH, .32);
+      drawRoundedText(ctx, text, bx + btnW / 2, cy - 1, {
+        weight: 900, size: Math.min(16, btnH * .4), color: '#5d3d29',
+      });
+    });
+    hits.push({ id, x: bx, y: by, w: btnW, h: btnH });
+  }
+  action('visit_guest', unlocked ? '重温' : '接单', x + w - 10, !unlocked);
+  if (unlocked) action('display_gift', book.display === chosen ? '收起' : '摆上', x + w - 14 - btnW, true);
+}
+
 function drawU08CollectionBook(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1043,7 +1145,12 @@ function drawU08CollectionBook(
   const collected = (id: SkuId) => curUnlockedLv >= SKU_BOOK_META[id].unlockLv || st.skuServedCounts[id] > 0;
   const unlockedCount = SKU_LIST.filter(s => collected(s.id)).length;
 
-  drawRoundedText(ctx, '美食图鉴', m.x + m.w * 0.14, hdrY, {
+  const guests = st.bookTab === 'guests';
+  const counter = guests
+    ? REGULARS.reduce((total, id) => total + st.guestBook.stamps[id], 0) + ' / ' + (REGULARS.length * STAMPS_PER_GIFT)
+    : unlockedCount + ' / ' + SKU_LIST.length;
+
+  drawRoundedText(ctx, guests ? '常客手册' : '美食图鉴', m.x + m.w * 0.14, hdrY, {
     weight: 900,
     size: Math.max(22, m.w * 0.068),
     color: '#5a3d29',
@@ -1054,7 +1161,7 @@ function drawU08CollectionBook(
   const cntW = 60;
   const cntH = 24;
   kit.drawPill(ctx, 'pill_setting_value_beige', cntX, hdrY - cntH * 0.5, cntW, cntH, 0.34);
-  drawRoundedText(ctx, `${unlockedCount} / ${SKU_LIST.length}`, cntX + cntW * 0.5, hdrY + 0.5, {
+  drawRoundedText(ctx, counter, cntX + cntW * 0.5, hdrY + 0.5, {
     weight: 800,
     size: 12.5,
     color: '#5d402c',
@@ -1073,6 +1180,7 @@ function drawU08CollectionBook(
   const tabs: Array<{ key: BookTab; label: string }> = [
     { key: 'skus', label: '经典菜单' },
     { key: 'specials', label: '海岛新品' },
+    { key: 'guests', label: '常客手册' },
     { key: 'mechanics', label: '玩法机关' },
   ];
   const tabWidth = tabW / tabs.length;
@@ -1087,6 +1195,7 @@ function drawU08CollectionBook(
       ctx.restore();
     }
     drawRoundedText(ctx, tabs[i].label, sx + tabWidth * 0.5, tabY + tabH * 0.51, {
+      maxWidth: tabWidth - 10,
       weight: 800,
       size: Math.max(13.5, m.w * 0.040),
       color: active ? '#fffef8' : '#644632',
@@ -1100,7 +1209,9 @@ function drawU08CollectionBook(
   const stripH = Math.max(60, gridW * (338 / 1481));
   const stripY = m.y + m.h - stripH - m.h * 0.036;
 
-  if (st.bookTab !== 'mechanics') {
+  if (guests) {
+    drawGuestBook(ctx, kit, st, hits, gridX, gridTop, gridW, stripY + stripH - gridTop);
+  } else if (st.bookTab !== 'mechanics') {
     const tasting = st.bookTab === 'specials';
     const page = tasting ? NEW_MENU : CLASSIC_MENU;
     const colGap = 9;
@@ -2301,7 +2412,7 @@ function drawU13PauseNookPhone(
   });
   drawRoundedText(
     ctx,
-    fromGameplay ? (st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
+    fromGameplay ? (st.level.visit || st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
     W * 0.5,
     phY + phH * 0.196,
     { weight: 700, size: Math.max(12, phW * 0.040), color: '#9c7c60' },
@@ -2602,7 +2713,7 @@ function drawU14VictoryCard(
   const chNum = Math.floor((st.level.id - 1) / 5) + 1;
   const chName = CHAPTER_THEMES[Math.min(CHAPTER_THEMES.length - 1, chNum - 1)] ?? '海风序曲';
   const isChapterBoss = st.level.id % 5 === 0;
-  const ribCopy = st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战 · 今日达成' : isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
+  const ribCopy = st.level.visit || st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战 · 今日达成' : isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
   drawArcedRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, cH * 0.015, {
     weight: 900,
     size: Math.max(14, cW * 0.047),
@@ -2654,10 +2765,18 @@ function drawU14VictoryCard(
   const stripCy = cY + cH * 0.684;
 
   const rankInfo = computePlayerRankInfo(st.totalScore, 'friends');
-  const rankCopy = st.level.tasting ? '试做已记入图鉴，本局不计入海风总分' : rankInfo.overtakenName
+  const visit = st.level.visit;
+  const giftEarned = visit && st.stampedVisit && visit.number === STAMPS_PER_GIFT;
+  const visitCopy = visit && (giftEarned
+    ? GUESTS[visit.guest].gift + '已摆上吧台！'
+    : st.stampedVisit ? GUESTS[visit.guest].name + '送来一颗星星 · ' + visit.number + ' / ' + STAMPS_PER_GIFT
+      : '重温常客订单，星星已收下');
+  const rankCopy = visitCopy ?? (st.level.tasting ? '试做已记入图鉴，本局不计入海风总分' : rankInfo.overtakenName
     ? `超越好友「${rankInfo.overtakenName}」· 升至第 ${rankInfo.rank} 名！`
-    : `海风总分 ${fmtNum(st.totalScore)} · 稳居第 ${rankInfo.rank} 名！`;
-  kit.drawContain(ctx, 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
+    : `海风总分 ${fmtNum(st.totalScore)} · 稳居第 ${rankInfo.rank} 名！`);
+  const gift = giftEarned && st.guestArt?.gifts[visit.guest];
+  if (gift) ctx.drawImage(gift, stripX + 2, stripCy - 18, 36, 36);
+  else kit.drawContain(ctx, visit ? 'icon_star_filled' : 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
   drawRoundedText(ctx, rankCopy, stripX + 38, stripCy, {
     weight: 800,
     size: Math.max(11.5, cW * 0.035),
@@ -2693,7 +2812,7 @@ function drawU14VictoryCard(
   st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
-    const nextLabel = st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
+    const nextLabel = st.level.visit ? '返回常客手册' : st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
     drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),

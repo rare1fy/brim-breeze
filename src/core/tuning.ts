@@ -214,7 +214,7 @@ function applyObstacleMode(
 
 /** Non-destructively applies live on-page DifficultyTuning parameters to any LevelDef. */
 export function applyDifficultyTuning(base: LevelDef, tuning: DifficultyTuning): LevelDef {
-  if (isTuningDefault(tuning) || base.strictScript) {
+  if (isTuningDefault(tuning) || base.strictScript || base.visit) {
     return base;
   }
 

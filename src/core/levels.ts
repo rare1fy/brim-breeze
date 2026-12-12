@@ -9,6 +9,7 @@
 
 import type { SkuId } from './skus';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type NewDish } from './skus';
+import { GUESTS, REGULARS, STAMPS_PER_GIFT, visitMenu, type Visit } from './regulars';
 import { Rng } from './rng';
 import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
 
@@ -1766,6 +1767,59 @@ export function buildTastingLevel(dish: NewDish): LevelDef {
     ...board, id: 1001 + NEW_MENU.indexOf(selected), chapter: undefined, tasting: dish,
     title: '新品试做 · ' + selected.name, subtitle: selected.name + ' × ' + pairing.name,
     tip: '同款凑满 6 份打包，两种餐品各做 2 盒。', archetype: 'order',
+  };
+}
+
+/** Start with a two-box welcome order, then introduce mixed trays, locks and a third dish. */
+export function buildVisitLevel(visit: Visit): LevelDef {
+  const { guest, number } = visit;
+  const dishes = visitMenu(visit);
+  const index = REGULARS.indexOf(guest);
+  const base = number === 5 ? LEVELS[5] : number === 4 ? LEVELS[1] : LEVELS[0];
+  const board = serveMenu(base, Object.fromEntries(base.quotas.map((q, i) => [q.sku, dishes[i]])));
+  // Seat each pair around an open space. Only move trays, never rotate the food.
+  if (number <= 2) {
+    const pairs = [[3, 5], [1, 7], [0, 2], [0, 6], [2, 8], [6, 8]];
+    const seats = pairs[(index + number - 1) % pairs.length];
+    board.presets?.forEach((p, i) => {
+      p.row = Math.floor(seats[i] / board.cols);
+      p.col = seats[i] % board.cols;
+    });
+  }
+  if (number === 1) {
+    board.quotas.forEach(q => { q.need = 1; });
+    board.parMoves = 3;
+  } else if (number === 3) {
+    const lock = [4, 4, 3, 1, 5, 7][index];
+    board.layout = base.layout.map((row, r) => row.map((_, c) => r * 3 + c === lock ? 2 : 0));
+    board.presets = [
+      { row: 0, col: index % 2 ? 2 : 0, items: Array(4).fill(dishes[0]) },
+      { row: 2, col: index % 2 ? 0 : 2, items: Array(3).fill(dishes[1]) },
+    ];
+    board.quotas[0].need = 3;
+    board.parMoves = 10;
+  } else if (number === 4) {
+    board.presets?.forEach(p => {
+      for (let i = 0; i < index % 4; i++) [p.row, p.col] = [p.col, 2 - p.row];
+    });
+  } else if (number === 5) {
+    // Keep the two preset seats and their central link free in all six finales.
+    const locks = [
+      [0, 2, 9, 11], [1, 10, 6, 8], [6, 8, 0, 2],
+      [0, 11, 1, 10], [2, 9, 0, 11], [6, 8, 1, 10],
+    ][index];
+    board.layout = base.layout.map((row, r) => row.map((_, c) => {
+      const slot = locks.indexOf(r * 3 + c);
+      return slot < 0 ? 0 : slot < 2 ? 2 : 4;
+    }));
+  }
+  return {
+    ...board, visit, seed: board.seed + index * 37,
+    id: 1100 + index * STAMPS_PER_GIFT + number,
+    chapter: undefined, archetype: 'order',
+    title: GUESTS[guest].name + '的第' + number + '次来访',
+    subtitle: GUESTS[guest].lines[number - 1],
+    tip: '每完成一次来访就收下一颗星星，集满五颗就能收到礼物。',
   };
 }
 

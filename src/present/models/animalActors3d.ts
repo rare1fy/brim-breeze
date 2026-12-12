@@ -323,6 +323,11 @@ const tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 const tmpWorldQ = new THREE.Quaternion();
 const tmpConjQ = new THREE.Quaternion();
 
+/** Bind-pose mesh for small portraits. Geometry and material belong to the actor cache. */
+export function guestPortrait(id: GuestAnimalId) {
+  return new THREE.Mesh(getSharedAnimalGeometry(id), getSharedAnimalMaterial(id));
+}
+
 /** Instantiates a fresh independently-animatable THREE.SkinnedMesh + Bone hierarchy for an animal. */
 export function createRiggedAnimal(id: AnimalModelId): RiggedAnimalInstance {
   const asset = ANIMAL_MODELS[id];

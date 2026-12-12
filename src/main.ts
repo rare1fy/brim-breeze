@@ -5,8 +5,10 @@ import { dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from './p
 import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { PuzzleEngine } from './core/engine';
-import { buildRandomChallengeLevel, buildTastingLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
+import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
+import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
+import { GuestArt } from './present/models/guestIcons';
 import type { BookTab } from './present/ui/metaScreens';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
@@ -49,6 +51,7 @@ interface SaveData {
   levelStars: Record<number, number>;
   totalScore: number;
   streak: number;
+  guestBook: GuestBook;
   skuServedCounts: Record<SkuId, number>;
   dailyCheckedDays: number[];
   dailyLastDate: string;
@@ -92,6 +95,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     levelStars: {},
     totalScore: 12480,
     streak: 3,
+    guestBook: readGuestBook(),
     skuServedCounts: defaultSkuCounts(),
     dailyCheckedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     dailyLastDate: '',
@@ -125,6 +129,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       levelStars,
       totalScore: typeof p.totalScore === 'number' ? p.totalScore : defaults.totalScore,
       streak: typeof p.streak === 'number' ? p.streak : defaults.streak,
+      guestBook: readGuestBook(p.guestBook),
       skuServedCounts: { ...defaultSkuCounts(), ...(p.skuServedCounts || {}) },
       dailyCheckedDays: Array.isArray(p.dailyCheckedDays) ? p.dailyCheckedDays : defaults.dailyCheckedDays,
       dailyLastDate: typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '',
@@ -183,6 +188,10 @@ function bootstrap(): void {
   let customBaseLevel: LevelDef | null = null;
   let initialScreen: UiScreenId = 'splash';
   let enableGmPanel = false;
+  let bookTab: BookTab = 'specials';
+  let bookGuest: GuestAnimalId = save.guestBook.display ?? 'red_panda';
+  let guestArt: GuestArt | undefined;
+  let stampedVisit = false;
 
   if (HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
@@ -197,7 +206,12 @@ function bootstrap(): void {
       initialScreen = 'gameplay';
     }
     const dish = NEW_MENU.find(item => item.id === qs.get('dish'));
-    if (dish) {
+    const guest = REGULARS.find(id => id === qs.get('guest'));
+    if (guest || qs.get('guests') === '1') {
+      bookTab = 'guests';
+      if (guest) bookGuest = guest;
+      initialScreen = 'book';
+    } else if (dish) {
       customBaseLevel = buildTastingLevel(dish.id);
       initialScreen = 'gameplay';
     } else if (qs.get('menu') === '1') {
@@ -360,7 +374,6 @@ function bootstrap(): void {
   let hoveredToolCell: { row: number; col: number } | null = null;
 
   let levelPage = Math.floor(curLevelIdx / 20);
-  let bookTab: BookTab = 'specials';
   let bookSelectedSku: SkuId = NEW_MENU[0].id;
   let leaderboardTab: 'friends' | 'global' = 'friends';
   let jukeboxTab: 'weather' | 'vista' | 'table' = 'weather';
@@ -555,9 +568,10 @@ function bootstrap(): void {
     curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
+    stampedVisit = false;
     const effective = applyDifficultyTuning(curBaseLevel, curTuning);
     // Apply any claimed daily supply bonus tools on first run
-    if (!effective.tasting && bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
+    if (!effective.tasting && !effective.visit && bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
       effective.tools = {
         smash: effective.tools.smash + bonusToolsCarry.smash,
         reroll: effective.tools.reroll + bonusToolsCarry.reroll,
@@ -595,7 +609,7 @@ function bootstrap(): void {
       boardView.setVistaTheme(save.vistaTheme);
       boardView.setTableTheme(save.tableTheme);
     }
-    boardView.setLevelGuest(effective.id, !skipIntro);
+    boardView.setLevelGuest(effective.id, !skipIntro, effective.visit?.guest);
 
     screen = 'gameplay';
     returnScreen = 'gameplay';
@@ -617,7 +631,8 @@ function bootstrap(): void {
   };
 
   // Initialize board snapshot, weather, vista & tabletop cleanly behind splash/lobby
-  boardView.setLevelGuest(engine.getLevel().id, false);
+  boardView.setKeepsake(save.guestBook.display);
+  boardView.setLevelGuest(engine.getLevel().id, false, engine.getLevel().visit?.guest);
   boardView.syncSnapshot(engine.getState(), false);
   boardView.setVistaTheme(save.autoWeather ? defaultVistaForLevel(engine.getLevel().id) : save.vistaTheme);
   boardView.setTableTheme(save.autoWeather ? defaultTableForLevel(engine.getLevel().id) : save.tableTheme);
@@ -827,7 +842,12 @@ function bootstrap(): void {
       const moveBonus = Math.max(120, 680 - snap.moves * 15) * mult;
       const starBonus = earned * 400 * mult;
       lastLevelScore = Math.max(800, levelScoreAccum + moveBonus + starBonus);
-      if (!lv.tasting) {
+      if (lv.visit) {
+        const updated = completeVisit(save.guestBook, lv.visit);
+        stampedVisit = updated !== save.guestBook;
+        save.guestBook = updated;
+        boardView.setKeepsake(updated.display);
+      } else if (!lv.tasting) {
         save.totalScore += lastLevelScore;
         save.streak += 1;
       }
@@ -1043,6 +1063,29 @@ function bootstrap(): void {
         hud.markDirty();
         return true;
 
+      case 'book_guest':
+        if (!REGULARS.includes(hit.payload)) return false;
+        audio.playUiTap();
+        bookGuest = hit.payload;
+        hud.markDirty();
+        return true;
+
+      case 'visit_guest': {
+        if (bookTab !== 'guests') return false;
+        const visit = nextVisit(save.guestBook, bookGuest);
+        audio.playUiTap();
+        travel(() => openLevel(curLevelIdx, buildVisitLevel(visit)));
+        return true;
+      }
+
+      case 'display_gift':
+        save.guestBook = toggleGift(save.guestBook, bookGuest);
+        boardView.setKeepsake(save.guestBook.display);
+        audio.playUiTap();
+        syncSave();
+        hud.markDirty();
+        return true;
+
       case 'taste_sku': {
         const dish = NEW_MENU.find(item => item.id === bookSelectedSku);
         if (!dish || bookTab !== 'specials') return false;
@@ -1198,11 +1241,16 @@ function bootstrap(): void {
 
       case 'next_level':
         audio.playUiTap();
-        if (curBaseLevel.tasting) {
-          const dish = curBaseLevel.tasting;
+        if (curBaseLevel.tasting || curBaseLevel.visit) {
+          const { tasting, visit } = curBaseLevel;
           travel(() => {
-            bookSelectedSku = dish;
-            bookTab = 'specials';
+            if (visit) {
+              bookGuest = visit.guest;
+              bookTab = 'guests';
+            } else if (tasting) {
+              bookSelectedSku = tasting;
+              bookTab = 'specials';
+            }
             screen = 'book';
             returnScreen = 'lobby';
             syncBackdropStage();
@@ -1954,6 +2002,10 @@ function bootstrap(): void {
     }
 
     const today = todayKey();
+    if (screen === 'book' && bookTab === 'guests') {
+      guestArt ??= new GuestArt();
+      if (guestArt.prepare(renderer, boardView.mats)) hud.markDirty();
+    }
     const hudState = {
       screen,
       returnScreen,
@@ -1991,6 +2043,7 @@ function bootstrap(): void {
       levelPage,
       bookTab,
       bookSelectedSku,
+      guestBook: save.guestBook, bookGuest, guestArt, stampedVisit,
       skuServedCounts: save.skuServedCounts,
       leaderboardTab,
       tutorial,

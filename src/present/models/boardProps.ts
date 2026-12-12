@@ -8,6 +8,8 @@
 // - Zero neon tubes, zero dark iron lanterns, zero greasy casino gold!
 
 import * as THREE from 'three';
+import type { GuestAnimalId } from '../../assets/animalModelsData';
+import { buildGuestKeepsake } from './guestKeepsakes';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeCanvas } from '../../platform/index';
 import {
@@ -241,6 +243,7 @@ export interface ClocheLock3D {
 export interface BarEnvironmentRig {
   root: THREE.Group;
   turntablePos: THREE.Vector3;
+  setKeepsake(id: GuestAnimalId | null): void;
   setTableTheme(theme: TableThemeId): void;
   update(dt: number, musicPlaying: boolean): void;
   dispose(): void;
@@ -962,6 +965,21 @@ export class BoardPropFactory {
     }
     propParts.push({ geo: hibGeo, color: 0xffe054, pos: [potX + 0.05, 0.376, potZ + 0.04], scale: [0.55, 0.55, 0.55] });
 
+    // The regular's gift takes the flowerpot's place on the ledge.
+    const pot = bakeAndMerge(propParts.splice(0));
+    const display = new THREE.Mesh(pot, this.mats.matteDessert);
+    display.castShadow = display.receiveShadow = true;
+    env.add(display);
+    let currentGift: GuestAnimalId | null = null;
+    const setKeepsake = (id: GuestAnimalId | null) => {
+      if (id === currentGift) return;
+      if (display.geometry !== pot) display.geometry.dispose();
+      currentGift = id;
+      display.geometry = id ? buildGuestKeepsake(id) : pot;
+      display.position.set(id ? potX : 0, 0, id ? potZ : 0);
+      display.scale.setScalar(id ? 1.28 : 1);
+    };
+
     // 5B. Miniature French Macaron Display Stand under Crystal Dome (signature patisserie hero prop!)
     const standX = leftPropX + 0.44;
     const standZ = ledgeZ + 0.03;
@@ -1103,9 +1121,11 @@ export class BoardPropFactory {
     return {
       root: env,
       turntablePos: new THREE.Vector3(ttX, 0.28, ttZ),
+      setKeepsake,
       setTableTheme,
       update,
       dispose() {
+        if (display.geometry !== pot) pot.dispose();
         env.traverse(node => {
           if (node instanceof THREE.Mesh) node.geometry.dispose();
         });
