@@ -1,4 +1,4 @@
-// 《满杯海风》 (Brim & Breeze) ASMR Foley & Spinning Beach Vinyl Turntable Audio Engine.
+// 《满盘啦！》 ASMR Foley & Spinning Beach Vinyl Turntable Audio Engine.
 // Decodes inline Base64 MP3 samples cleanly with zero external network calls (strict CSP & WeChat Mini-Game safe!),
 // layers natural pitch/gain micro-jitter across multi-take ASMR clips, and drives the seamless vinyl BGM loop!
 
@@ -390,6 +390,15 @@ export class SalonAudio {
     if (ctx && !this._muted && !this.bgmSrc && this.buffers.has('turntable_lofi')) {
       this.startBgmLoop();
     }
+  }
+
+  playTitleBeat(beat: number): void {
+    if (this._muted || this._sfxVolume === 0) return;
+    // Never queue intro notes for later playback on browsers awaiting a gesture.
+    if (!this.ctx && typeof wx === 'undefined' && !G.navigator?.userActivation?.hasBeenActive) return;
+    if (this.ensureContext()?.state !== 'running') return;
+    if (beat === 3) this.playSoftBell(1046.5, .33, .10, 0);
+    else this.playMarimbaNote([523.25, 659.25, 783.99][beat], .16, .10, 0);
   }
 
   private playSample(prefix: string, gain = 0.85, rate = 1.0, delay = 0, jitter = 0.055): boolean {

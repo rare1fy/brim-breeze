@@ -1,5 +1,4 @@
-// 《满杯海风》 (Brim & Breeze) Complete Meta & Modal Screen Renderers (U01, U02, U07, U08, U09, U10, U11, U13, U14, U15)
-// 100% reconstructed from our 106 Google AI Studio Nano Banana 3 native RGBA sprites + live BrimBreezeRounded typography.
+// 《满盘啦！》 Meta and modal screens over the live beach and bar scenes.
 // Zero 2D scene backgrounds (rendered directly over live Three.js 3D Beach / Bar scenes!).
 
 import type { GuestAnimalId } from '../../assets/animalModelsData';
@@ -28,6 +27,7 @@ import {
   type BrimSpriteKit,
 } from './spriteKit';
 import { drawRichText } from './richText';
+import { drawSplashTitle } from './splashTitle';
 import {
   easeOutBack,
   easeOutQuart,
@@ -413,57 +413,23 @@ function drawU01Splash(
   st: MetaRenderState,
   hits: HitRegion[],
 ): void {
-  // Driftwood brand logo gently floating over live 3D sunlit sea
-  const bob = Math.sin(st.clock * 1.9) * 3.5;
-  const logoW = Math.min(W * 0.84, 354);
-  kit.drawFitWidth(ctx, 'logo_brim_breeze_driftwood', W * 0.5, H * 0.28 + bob, logoW, 0.5);
+  const wide = W > H;
+  const logoW = Math.min(W * .85, H * .8, 354);
+  const logoY = Math.max(safe.top + logoW * .2, H * (wide ? .235 : .20));
+  drawSplashTitle(ctx, kit, W * .5, logoY, logoW, st.splashProgress);
 
-  // Scalloped loading cloud panel locked strictly to native 1388x402 aspect ratio!
-  const panelW = Math.min(W * 0.90, 382);
-  const panelH = panelW * (402 / 1388);
-  const px = (W - panelW) * 0.5;
-  const py = H - safe.bottom - panelH - 52;
-  kit.draw(ctx, 'panel_loading_cloud', px, py, panelW, panelH);
-
-  const pct = Math.min(100, Math.max(0, Math.round(st.splashProgress * 100)));
-  const hintCopy =
-    pct < 40
-      ? `小螃蟹正在铺平沙滩... ${pct}%`
-      : pct < 85
-        ? `正在准备海边饮品与甜品... ${pct}%`
-        : `海边小铺准备就绪！ ${pct}%`;
-  drawRoundedText(ctx, hintCopy, W * 0.5, py + panelH * 0.31, {
-    weight: 800,
-    size: Math.max(14, Math.min(17, W * 0.041)),
-    color: '#5c3f2b',
+  // Leave the horizon and the beach crab clear, including on short landscape views.
+  const barW = Math.min(W * .56, H * .58, 236);
+  const barH = Math.min(16, barW * .076);
+  const footerY = H - safe.bottom - Math.min(24, H * .05);
+  const barY = Math.min(H * .85, footerY - barH - Math.min(45, H * .145));
+  drawStripedProgress(ctx, kit, (W - barW) / 2, barY, barW, barH, st.splashProgress);
+  drawRoundedText(ctx, Math.round(st.splashProgress * 100) + '%', W / 2, barY + barH * 2.08, {
+    weight: 800, size: Math.min(17, barH * 1.14), color: '#613f2c',
   });
 
-  // Cleanly mask panel_loading_cloud's slightly elliptical freehand groove with its exact cream base (#fbefd8),
-  // then render our mathematically concentric ACNH clay groove + striped teal fill (top === bottom === left === right rim!)
-  const maskX = px + panelW * (36 / 560);
-  const maskW = panelW * (489 / 560);
-  const maskY = py + panelH * (75 / 162);
-  const maskH = panelH * (42 / 162);
-  ctx.save();
-  roundRectPath(ctx, maskX, maskY, maskW, maskH, maskH * 0.5);
-  ctx.fillStyle = '#fbefd8';
-  ctx.fill();
-  ctx.restore();
-
-  const barX = px + panelW * (42 / 560);
-  const barW = panelW * (478 / 560);
-  const barY = py + panelH * (80 / 162);
-  const barH = panelH * (31 / 162);
-  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.splashProgress, false);
-
-  const inner = kit.getProgressInnerRect(barX, barY, barW, barH);
-  const crabX = inner.ix + Math.max(inner.ih * 0.65, inner.iw * st.splashProgress);
-  const crabY = barY + barH * 0.48 + Math.sin(st.clock * 9.0) * 1.8;
-  const crabW = Math.max(36, barH * 1.95);
-  kit.drawContain(ctx, 'icon_crab_slider', crabX, crabY, crabW, crabW * 0.85, Math.sin(st.clock * 7.5) * 0.08);
-
   // Compliance footer
-  drawRoundedText(ctx, '抵制不良游戏 · 适度游戏益脑 · 合理安排时间', W * 0.5, H - safe.bottom - 24, {
+  drawRoundedText(ctx, '抵制不良游戏 · 适度游戏益脑 · 合理安排时间', W * 0.5, footerY, {
     weight: 700,
     size: Math.max(11, Math.min(12.5, W * 0.030)),
     color: '#634834',
@@ -2397,7 +2363,7 @@ function drawU13PauseNookPhone(
   });
   drawRoundedText(
     ctx,
-    fromGameplay ? (st.level.visit || st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
+    fromGameplay ? (st.level.visit || st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满盘啦！',
     W * 0.5,
     phY + phH * 0.196,
     { weight: 700, size: Math.max(12, phW * 0.040), color: '#9c7c60' },

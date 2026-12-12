@@ -1,4 +1,4 @@
-// 《满杯海风》 (Brim & Breeze) — Main Bootstrap, 15-Screen Meta & Gameplay State Machine,
+// 《满盘啦！》 — Main Bootstrap, 15-Screen Meta & Gameplay State Machine,
 // Live 3D Beach Diorama + 3D Beach-Bar Board, Interactive FTUE, Live Audio/Haptics & QA Bus.
 
 import { readDailyStamps, dailyToolSets, dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from './present/ui/dailyCalendar';
@@ -15,6 +15,7 @@ import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
 import { highestUnlockedLevel, type BookTab } from './present/ui/metaScreens';
+import { SPLASH_SECONDS, TITLE_BEATS } from './present/ui/splashTitle';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
 import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
@@ -376,7 +377,7 @@ function bootstrap(): void {
 
   let screen: UiScreenId = initialScreen;
   let returnScreen: 'lobby' | 'gameplay' = initialScreen === 'gameplay' ? 'gameplay' : 'lobby';
-  let splashProgress = initialScreen === 'splash' ? 0.08 : 1.0;
+  let splashProgress = initialScreen === 'splash' ? 0 : 1;
   let goalDisplayOverride: 'auto' | 'modeA' | 'modeB' = 'auto';
 
   let activeTool: ToolId | null = null;
@@ -1031,7 +1032,7 @@ function bootstrap(): void {
         if (screen === 'rescue' && rewards.canRescue && engine.canUndo()) offerAd({ kind: 'rescue' });
         return true;
       case 'splash_continue':
-        if (splashProgress >= 0.35 && fontReady && hud.isReady()) {
+        if (fontReady && hud.isReady()) {
           audio.playUiTap();
           screen = 'lobby';
           syncBackdropStage();
@@ -1877,12 +1878,16 @@ function bootstrap(): void {
       hud.markDirty();
     }
 
-    // Progress never reaches 100% before both the real type and the sprites are ready.
+    // Do not play the title behind the WebGL boot cover. Tapping can skip as soon as assets are ready.
     if (screen === 'splash') {
-      const targetP = hud.isReady() && fontReady ? 1 : hud.kit.progress() * .92;
-      splashProgress = Math.min(targetP, splashProgress + uiDt * 1.18);
+      const ready = hud.isReady() && fontReady;
+      const targetP = ready ? 1 : hud.kit.progress() * .08;
+      const prev = splashProgress * SPLASH_SECONDS;
+      splashProgress = Math.min(targetP, splashProgress + uiDt / SPLASH_SECONDS);
+      const beat = TITLE_BEATS.findIndex(t => prev < t && t <= splashProgress * SPLASH_SECONDS);
+      if (beat >= 0) audio.playTitleBeat(beat);
       hud.markDirty();
-      if (splashProgress >= 0.995 && hud.isReady() && fontReady) {
+      if (splashProgress >= 1 && ready) {
         screen = 'lobby';
         syncBackdropStage();
       }
@@ -2219,8 +2224,8 @@ function bootstrap(): void {
       switch (code) {
         case 'U01':
           screen = 'splash';
-          // Leave enough headroom to capture the loading screen at the faster UI rate.
-          splashProgress = .22;
+          // Capture the assembled title after the pudding has landed.
+          splashProgress = .54;
           applyWeatherMood('sunny', true);
           syncBackdropStage();
           break;
@@ -2526,6 +2531,7 @@ function bootstrap(): void {
       level: engine.getLevel().id,
       screen,
       spritesReady: hud.isReady(),
+      titleReady: !!hud.kit.get('logo_manpan'),
       fontReady,
     }),
   };

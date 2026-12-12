@@ -1,4 +1,4 @@
-// Automated Multi-Viewport Visual & REAL Touch-Drag Interactive QA Harness for 《满杯海风》 (Brim & Breeze)
+// Automated Multi-Viewport Visual & REAL Touch-Drag Interactive QA Harness for 《满盘啦！》
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -84,7 +84,8 @@ try {
   });
   await runCap('release', '390x844', 2, [
     { waitFor: "!!document.getElementById('pxui-canvas') && document.getElementById('sea-loader')?.hidden === true", ms: 45000 },
-    { wait: 750 },
+    { waitFor: "document.title === '满盘啦！'", ms: 1000 },
+    { wait: 1700 },
     { waitFor: "!('__dh' in window) && !document.querySelector('.pp-tune-panel, .pp-tune-fab')", ms: 1000 },
     { shot: 'release_no_gm' },
   ], '/release/?level=8&gm=1');
@@ -92,7 +93,11 @@ try {
   // 1. Primary Mobile Viewport (390x844 iPhone 15): ALL 14 screens + REAL TOUCH DRAG-AND-DROP E2E TEST!
   const mobileActions = [
     waitForGame,
-    { wait: 350 },
+    { waitFor: "window.__dh.stats().titleReady && window.__dh.stats().screen === 'lobby'", ms: 12000 },
+    { eval: "window.__dh.screen('U01')" },
+    { waitFor: "window.__dh.hits().some(h => h.id === 'splash_continue')", ms: 2500 },
+    { tap: [190, 480] },
+    { waitFor: "window.__dh.stats().screen === 'lobby'", ms: 500 },
   ];
   for (const sc of ALL_14) {
     mobileActions.push({ eval: `window.__dh.screen('${sc}')` });

@@ -2,7 +2,7 @@
   "name": "brim-breeze",
   "version": "1.0.0",
   "private": true,
-  "description": "满杯海风（Brim & Breeze）：3D 海滩吧台特调与点心托盘收纳解谜（Web 单文件 + 微信小游戏双端）",
+  "description": "《满盘啦！》是一款海边小铺主题的 3D 托盘收纳解谜游戏，支持 Web 单文件和微信小游戏。",
   "type": "module",
   "scripts": {
     "dev": "vite",

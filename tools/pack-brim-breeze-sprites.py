@@ -19,7 +19,6 @@ OUT_TS = ROOT / "src" / "assets" / "brimBreezeSprites.ts"
 
 # Per-category / per-ID crisp @2x mobile caps (for 412px phone @2x = 824px width)
 LARGE_IDS = {
-    "logo_brim_breeze_driftwood": (760, 440, 86),
     "awning_top_strip": (824, 240, 84),
     "panel_cloud_wave_cream": (660, 1020, 82),
     "panel_nookphone_pebble": (600, 1040, 82),
@@ -81,6 +80,9 @@ def main() -> None:
 
     for sp in sprites:
         sid = sp["id"]
+        # The original U01 art is archived. The new title atlas is already WebP.
+        if sid in ("logo_brim_breeze_driftwood", "panel_loading_cloud", "icon_crab_slider"):
+            continue
         cat = sp["category"]
         slc = sp["slice"]
         png_path = KIT_DIR / sp["file_png"]
@@ -109,6 +111,8 @@ def main() -> None:
         "// Crisp @2x mobile WebP data URIs for 100% single-file Web & WeChat Mini-Game compatibility.",
         "// Zero 2D scene backgrounds (all scenes are Live 3D). All dynamic text uses live BrimBreezeRounded font.",
         "",
+        "import manpanTitle from './manpan-title.webp';",
+        "",
         "export type BrimSliceMode = 'sprite' | '3-slice' | '9-slice' | 'tile-x';",
         "",
         "export interface BrimSpriteSpec {",
@@ -118,6 +122,7 @@ def main() -> None:
         "}",
         "",
         "export const BRIM_SPRITE_URIS = {",
+        "  logo_manpan: manpanTitle,",
     ]
     for sid, uri, _w, _h, _slc in entries:
         lines.append(f"  {sid}: '{uri}',")
@@ -126,6 +131,8 @@ def main() -> None:
     lines.append("export type BrimSpriteId = keyof typeof BRIM_SPRITE_URIS;")
     lines.append("")
     lines.append("export const BRIM_SPRITE_META: Record<BrimSpriteId, BrimSpriteSpec> = {")
+    with Image.open(OUT_TS.parent / "manpan-title.webp") as title:
+        lines.append(f"  logo_manpan: {{ w: {title.width}, h: {title.height}, slice: 'sprite' }},")
     for sid, _uri, w, h, slc in entries:
         lines.append(f"  {sid}: {{ w: {w}, h: {h}, slice: '{slc}' }},")
     lines.append("};")

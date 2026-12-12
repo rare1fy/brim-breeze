@@ -1,4 +1,4 @@
-// WeChat Mini-Game Builder (dist-wx) for 《满杯海风》 (Brim & Breeze)
+// WeChat Mini-Game Builder (dist-wx) for 《满盘啦！》
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +26,7 @@ const wxPlugin = {
 await esbuild.build({
   entryPoints: [path.join(rootDir, 'src/main.ts')],
   bundle: true,
+  loader: { '.webp': 'dataurl' },
   minify: true,
   format: 'iife',
   target: ['es2015'],
@@ -50,7 +51,7 @@ if (fs.existsSync(fontSrc)) {
   fontBytes = fs.statSync(fontDst).size;
 }
 
-const gameJs = `// WeChat Mini-Game Entry for 《满杯海风》 (Brim & Breeze)
+const gameJs = `// WeChat Mini-Game Entry for 《满盘啦！》
 if (typeof GameGlobal !== 'undefined' && typeof wx !== 'undefined') {
   if (!GameGlobal.canvas) GameGlobal.canvas = wx.createCanvas();
   if (typeof GameGlobal.Image === 'undefined' && typeof wx.createImage === 'function') {
@@ -84,11 +85,11 @@ fs.writeFileSync(
   path.join(outDir, 'project.config.json'),
   JSON.stringify(
     {
-      description: '满杯海风 Brim & Breeze 微信小游戏包',
+      description: '《满盘啦！》微信小游戏包',
       compileType: 'game',
       libVersion: '3.4.0',
       appid: 'touristappid',
-      projectname: development ? 'brim-breeze-dev' : 'brim-breeze',
+      projectname: development ? '满盘啦！（开发版）' : '满盘啦！',
       setting: {
         urlCheck: false,
         es6: false,

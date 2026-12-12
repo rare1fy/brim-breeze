@@ -1,4 +1,4 @@
-// Dedicated Live 3D Beach Diorama for 《满杯海风》 (Brim & Breeze)
+// Dedicated Live 3D Beach Diorama for 《满盘啦！》
 // Faithfully reconstructed in real-time Three.js + GLSL from 3D concept art `ref_3d_beach_lobby_v2`:
 // - Unified 3D camera + horizon math (0.0px seam; distant island & sailboat sit directly ON the 3D ocean!)
 // - Properly sRGB-encoded (`#include <colorspace_fragment>`) sunlit azure sky + sculpted flat-bottomed ACNH clouds
@@ -648,12 +648,13 @@ function makeBeerLabelTexture(): THREE.CanvasTexture {
   stroke('#42c7b9', 32);
   ctx.fillStyle = navy;
   ctx.fill();
-  setRoundedFont(ctx, 900, 98);
+  setRoundedFont(ctx, 900, 85);
   ctx.textAlign = 'center';
   ctx.strokeStyle = ctx.fillStyle = cream;
   ctx.lineWidth = 4;
-  ctx.strokeText('Breeze', 0, 385, 320);
-  ctx.fillText('Breeze', 0, 385, 320);
+  // Optically center the label, allowing for the space after full-width ！.
+  ctx.strokeText('满盘啦！', 13, 385, 340);
+  ctx.fillText('满盘啦！', 13, 385, 340);
 
   // A chubby three-point crown with rosy cheeks and two little glints.
   ctx.beginPath();
