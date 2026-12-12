@@ -1,6 +1,6 @@
-// 《满杯海风》 (Brim & Breeze) Boutique Japanese Patisserie × ACNH Sculpted 3D Cocktails & Desserts
-// Every single one of the 8 SKUs is crafted at strictly uniform 1:1:1 scale with hand-painted procedural
-// Canvas2D painterly textures + sculpted organic geometry, matched 1:1 to their NB3 goal & book illustrations!
+// 《满杯海风》 Hand-sculpted drinks, sweets and savory dishes.
+import { buildSavoryMenu } from './savoryMenu';
+import { buildSweetMenu } from './sweetMenu';
 
 import * as THREE from 'three';
 import type { SkuId } from '../../core/skus';
@@ -918,6 +918,7 @@ function buildCuppedPetalGeo(length = 0.048, width = 0.028): THREE.BufferGeometr
 // ══════════════════════════════════════════════════════════════════════════════
 
 export class SkuModelFactory {
+  private readonly specials = { ...buildSavoryMenu(), ...buildSweetMenu() };
   private readonly mats: SalonMaterialBank;
   private readonly geos = new Map<string, THREE.BufferGeometry>();
   private readonly limeWheelMat: THREE.MeshStandardMaterial;
@@ -1533,7 +1534,7 @@ export class SkuModelFactory {
     root.name = `sku_${sku}`;
     const inner = new THREE.Group();
     // Optical chubby volume-balanced scales calibrated strictly inside SLOT_OFFSETS (±0.352, ±0.216) for zero clipping!
-    const SKU_OPTICAL_SCALE: Record<SkuId, number> = {
+    const SKU_OPTICAL_SCALE: Partial<Record<SkuId, number>> = {
       caramel_pudding: 1.38,
       choco_cupcake: 1.30,
       peach_bellini: 1.28,
@@ -1543,7 +1544,7 @@ export class SkuModelFactory {
       blue_mojito: 1.24,
       violet_fizz: 1.24,
     };
-    inner.scale.setScalar(SKU_OPTICAL_SCALE[sku] ?? 1.24);
+    inner.scale.setScalar(SKU_OPTICAL_SCALE[sku] ?? 1);
     root.add(inner);
 
     switch (sku) {
@@ -1763,6 +1764,15 @@ export class SkuModelFactory {
         const gloss = new THREE.Mesh(this.geos.get('cupcake_gloss')!, this.mats.glossyDessert);
         inner.add(gloss);
 
+        return { root, sku, isDessert: true };
+      }
+
+      default: {
+        const { matte, gloss } = this.specials[sku];
+        const food = new THREE.Mesh(matte, this.mats.matteDessert);
+        food.castShadow = food.receiveShadow = true;
+        inner.add(food);
+        if (gloss) inner.add(new THREE.Mesh(gloss, this.mats.glossyDessert));
         return { root, sku, isDessert: true };
       }
     }

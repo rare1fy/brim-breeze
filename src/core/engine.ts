@@ -66,6 +66,7 @@ function cloneSnapshot(s: GameSnapshot): GameSnapshot {
 
 export class PuzzleEngine {
   private level!: LevelDef;
+  private compareDishes?: (a: SkuId, b: SkuId) => number;
   private state!: GameSnapshot;
   private undoStack: GameSnapshot[] = [];
 
@@ -87,6 +88,13 @@ export class PuzzleEngine {
 
   loadLevel(level: LevelDef): void {
     this.level = level;
+    // Preserve the original lexicographic tray ordering, including seeded rerolls.
+    const originals = new Map(Object.entries(level.menuSwaps ?? {}).map(([from, to]) => [to, from]));
+    this.compareDishes = originals.size ? (a, b) => {
+      const left = originals.get(a) ?? a;
+      const right = originals.get(b) ?? b;
+      return left < right ? -1 : left > right ? 1 : 0;
+    } : undefined;
     this.undoStack = [];
     let nextUid = 1;
     let boxesLeft = 0;
@@ -358,7 +366,7 @@ export class PuzzleEngine {
       while (traySkus.length < count) {
         traySkus.push(rng.pick(chosenKinds));
       }
-      traySkus.sort();
+      traySkus.sort(this.compareDishes);
       rawTrays.push(traySkus);
       sum += traySkus.length;
     }
@@ -397,13 +405,13 @@ export class PuzzleEngine {
               : Math.min(2, tray.length);
           while (tray.length < replaceN) tray.push(helpSku);
           for (let i = 0; i < replaceN; i++) tray[i] = helpSku;
-          tray.sort();
+          tray.sort(this.compareDishes);
           // Second-tray gentle boost reserved for cozy/Easy & forgiving Medium (never trivially bails out Hard/Boss!)
           if ((emptyCount <= 2 && assist >= 0.52) || (emptyCount <= 3 && assist >= 0.76)) {
             const help2 = helpful[1] ?? helpSku;
             const tray2 = rawTrays[1];
             for (let i = 0; i < Math.min(2, tray2.length); i++) tray2[i] = help2;
-            tray2.sort();
+            tray2.sort(this.compareDishes);
           }
         }
       }

@@ -4,7 +4,7 @@
 
 import { dailyProgress, daysInMonth } from './dailyCalendar';
 import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
-import { SKU_BY_ID, SKU_LIST, type SkuId } from '../../core/skus';
+import { CLASSIC_MENU, NEW_MENU, SKU_BY_ID, SKU_LIST, type NewDish, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef } from '../../core/types';
 import type { SafeArea } from '../../platform/index';
 import type { TableThemeId } from '../look/materials';
@@ -41,6 +41,8 @@ export type UiScreenId =
   | 'victory'
   | 'rescue';
 
+export type BookTab = 'skus' | 'specials' | 'mechanics';
+
 export interface HitRegion {
   id: string;
   x: number;
@@ -69,7 +71,7 @@ export interface MetaRenderState {
   supplyClaimedToday: boolean;
   starChestTier: number;
   levelPage: number; // 0..4 (1-20 .. 81-100)
-  bookTab: 'skus' | 'mechanics';
+  bookTab: BookTab;
   bookSelectedSku: SkuId;
   skuServedCounts: Record<SkuId, number>;
   leaderboardTab: 'friends' | 'global';
@@ -130,7 +132,11 @@ const TABLE_CARDS: ReadonlyArray<{ id: TableThemeId; label: string }> = [
   { id: 'rattan_linen', label: '奶油藤编垫' },
 ];
 
-const SKU_BOOK_META: Record<SkuId, { short: string; unlockLv: number; note: string }> = {
+type BookEntry = { short: string; unlockLv: number; note: string };
+const SKU_BOOK_META: Record<SkuId, BookEntry> = {
+  ...Object.fromEntries(NEW_MENU.map(s => [s.id, {
+    short: s.name, unlockLv: s.debut, note: s.note,
+  }])) as Record<NewDish, BookEntry>,
   rose_martini: { short: '红粉佳人', unlockLv: 1, note: '红粉佳人 · 海边人气果味气泡饮，冰镇覆盆子酸甜清爽！' },
   blue_mojito: { short: '海盐莫吉托', unlockLv: 1, note: '海盐莫吉托 · 碎冰青柠叠新鲜薄荷叶，清爽解暑第一杯！' },
   berry_cake: { short: '草莓奶油', unlockLv: 1, note: '草莓奶油 · 绵密海绵胚配鲜甜草莓切面，一口治愈疲惫～' },
@@ -1034,7 +1040,8 @@ function drawU08CollectionBook(
   const m = drawCloudModalShell(ctx, W, H, safe, kit, hits);
   const hdrY = m.y + m.h * 0.072;
   const curUnlockedLv = Math.max(5, highestUnlockedLevel(st.completedIds));
-  const unlockedCount = SKU_LIST.filter((s) => curUnlockedLv >= SKU_BOOK_META[s.id].unlockLv).length;
+  const collected = (id: SkuId) => curUnlockedLv >= SKU_BOOK_META[id].unlockLv || st.skuServedCounts[id] > 0;
+  const unlockedCount = SKU_LIST.filter(s => collected(s.id)).length;
 
   drawRoundedText(ctx, '美食图鉴', m.x + m.w * 0.14, hdrY, {
     weight: 900,
@@ -1047,40 +1054,44 @@ function drawU08CollectionBook(
   const cntW = 60;
   const cntH = 24;
   kit.drawPill(ctx, 'pill_setting_value_beige', cntX, hdrY - cntH * 0.5, cntW, cntH, 0.34);
-  drawRoundedText(ctx, `${unlockedCount} / 8`, cntX + cntW * 0.5, hdrY + 0.5, {
+  drawRoundedText(ctx, `${unlockedCount} / ${SKU_LIST.length}`, cntX + cntW * 0.5, hdrY + 0.5, {
     weight: 800,
     size: 12.5,
     color: '#5d402c',
   });
 
-  // 2-Tab toggle: 特调与点心 | 吧台机关
   const tabX = m.x + m.w * 0.08;
   const tabW = m.w * 0.84;
   const tabH = Math.max(36, m.h * 0.062);
   const tabY = m.y + m.h * 0.132;
-  kit.drawPill(ctx, 'tab_cloud_strip_fused', tabX, tabY, tabW, tabH, 0.12);
+  ctx.save();
+  roundRectPath(ctx, tabX, tabY, tabW, tabH, tabH / 2);
+  ctx.fillStyle = '#f5e9d3';
+  ctx.fill();
+  ctx.restore();
 
-  const halfW = tabW * 0.5;
-  const tabs: Array<{ key: 'skus' | 'mechanics'; label: string }> = [
-    { key: 'skus', label: '饮品与甜品' },
+  const tabs: Array<{ key: BookTab; label: string }> = [
+    { key: 'skus', label: '经典菜单' },
+    { key: 'specials', label: '海岛新品' },
     { key: 'mechanics', label: '玩法机关' },
   ];
-  for (let i = 0; i < 2; i++) {
-    const sx = tabX + i * halfW;
+  const tabWidth = tabW / tabs.length;
+  for (let i = 0; i < tabs.length; i++) {
+    const sx = tabX + i * tabWidth;
     const active = st.bookTab === tabs[i].key;
     if (active) {
       ctx.save();
-      roundRectPath(ctx, sx + 3, tabY + 3, halfW - 6, tabH - 6, (tabH - 6) * 0.5);
+      roundRectPath(ctx, sx + 3, tabY + 3, tabWidth - 6, tabH - 6, (tabH - 6) * 0.5);
       ctx.fillStyle = '#2ebca7';
       ctx.fill();
       ctx.restore();
     }
-    drawRoundedText(ctx, tabs[i].label, sx + halfW * 0.5, tabY + tabH * 0.51, {
+    drawRoundedText(ctx, tabs[i].label, sx + tabWidth * 0.5, tabY + tabH * 0.51, {
       weight: 800,
       size: Math.max(13.5, m.w * 0.040),
       color: active ? '#fffef8' : '#644632',
     });
-    hits.push({ id: 'book_tab', x: sx, y: tabY, w: halfW, h: tabH, payload: tabs[i].key });
+    hits.push({ id: 'book_tab', x: sx, y: tabY, w: tabWidth, h: tabH, payload: tabs[i].key });
   }
 
   const gridX = m.x + m.w * 0.055;
@@ -1089,27 +1100,29 @@ function drawU08CollectionBook(
   const stripH = Math.max(60, gridW * (338 / 1481));
   const stripY = m.y + m.h - stripH - m.h * 0.036;
 
-  if (st.bookTab === 'skus') {
+  if (st.bookTab !== 'mechanics') {
+    const tasting = st.bookTab === 'specials';
+    const page = tasting ? NEW_MENU : CLASSIC_MENU;
     const colGap = 9;
     const rowGap = 9;
     const cardW = (gridW - colGap) * 0.5;
     const cardH = Math.min(cardW * 0.58, (stripY - gridTop - 12 - rowGap * 3) / 4);
     const themeCycle: Array<'mint' | 'peach' | 'yellow' | 'sky'> = ['mint', 'peach', 'yellow', 'sky'];
 
-    for (let i = 0; i < SKU_LIST.length; i++) {
-      const sku = SKU_LIST[i];
+    for (let i = 0; i < page.length; i++) {
+      const sku = page[i];
       const info = SKU_BOOK_META[sku.id];
       const r = Math.floor(i / 2);
       const c = i % 2;
       const cx = gridX + c * (cardW + colGap);
       const cy = gridTop + r * (cardH + rowGap);
-      const unlocked = curUnlockedLv >= info.unlockLv;
+      const unlocked = collected(sku.id);
       const selected = st.bookSelectedSku === sku.id;
 
       // Crisp horizontal ACNH pastel wave card (ZERO squashed square sprite!)
       drawHorizontalWaveCard(ctx, cx, cy, cardW, cardH, themeCycle[i % themeCycle.length], selected);
 
-      if (unlocked) {
+      if (unlocked || tasting) {
         drawSkuArt(ctx, kit, sku.id, cx + cardW * 0.24, cy + cardH * 0.48, cardW * 0.36, cardH * 0.78, st.skuIcons);
         drawRoundedText(ctx, info.short, cx + cardW * 0.67, cy + cardH * 0.34, {
           weight: 800,
@@ -1123,7 +1136,7 @@ function drawU08CollectionBook(
         const py = cy + cardH * 0.56;
         kit.drawPill(ctx, 'pill_olive_badge', px, py, pillW, pillH, 0.34);
         const count = st.skuServedCounts[sku.id] ?? 0;
-        drawRoundedText(ctx, `售出 ${count}`, px + pillW * 0.5, py + pillH * 0.482, {
+        drawRoundedText(ctx, unlocked ? `售出 ${count}` : `第${info.unlockLv}关`, px + pillW * 0.5, py + pillH * 0.482, {
           weight: 800,
           size: Math.max(10, pillH * 0.50),
           color: '#fffef8',
@@ -1154,7 +1167,18 @@ function drawU08CollectionBook(
     ctx.restore();
 
     const noteX = gridX + stripH * 1.18;
-    const noteMaxW = gridW - stripH * 1.32;
+    const buttonW = gridW * 0.24;
+    const noteMaxW = gridW - stripH * 1.32 - (tasting ? buttonW + 12 : 0);
+    if (tasting) {
+      const x = gridX + gridW - buttonW - 10;
+      const h = Math.min(44, stripH * 0.68);
+      const y = stripY + (stripH - h) / 2;
+      kit.drawPill(ctx, 'btn_cta_yellow_stripe', x, y, buttonW, h, 0.34);
+      drawRoundedText(ctx, '试做', x + buttonW / 2, y + h * 0.48, {
+        weight: 900, size: Math.min(17, h * 0.41), color: '#67401c',
+      });
+      hits.push({ id: 'taste_sku', x, y, w: buttonW, h });
+    }
     const parts = selInfo.note.split('，');
     drawRoundedText(ctx, parts[0] + (parts.length > 1 ? '，' : ''), noteX, stripY + stripH * 0.36, {
       weight: 800,
@@ -1173,7 +1197,7 @@ function drawU08CollectionBook(
       });
     }
   } else {
-    // Tab 2: 玩法机关 (Seaside Stall Mechanics Reference — crisp horizontal pastel wave cards with rich-text bouncy keywords!)
+    // 玩法机关 (Seaside Stall Mechanics Reference — crisp horizontal pastel wave cards with rich-text bouncy keywords!)
     const items: Array<{ sprite: BrimSpriteId; title: string; desc: string; theme: 'mint' | 'peach' | 'yellow' | 'sky' }> = [
       {
         sprite: 'icon_goal_cocktail',
@@ -2277,7 +2301,7 @@ function drawU13PauseNookPhone(
   });
   drawRoundedText(
     ctx,
-    fromGameplay ? (st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
+    fromGameplay ? (st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
     W * 0.5,
     phY + phH * 0.196,
     { weight: 700, size: Math.max(12, phW * 0.040), color: '#9c7c60' },
@@ -2578,7 +2602,7 @@ function drawU14VictoryCard(
   const chNum = Math.floor((st.level.id - 1) / 5) + 1;
   const chName = CHAPTER_THEMES[Math.min(CHAPTER_THEMES.length - 1, chNum - 1)] ?? '海风序曲';
   const isChapterBoss = st.level.id % 5 === 0;
-  const ribCopy = st.level.id === 999 ? '每日挑战 · 今日达成' : isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
+  const ribCopy = st.level.tasting ? st.level.title : st.level.id === 999 ? '每日挑战 · 今日达成' : isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
   drawArcedRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, cH * 0.015, {
     weight: 900,
     size: Math.max(14, cW * 0.047),
@@ -2630,7 +2654,7 @@ function drawU14VictoryCard(
   const stripCy = cY + cH * 0.684;
 
   const rankInfo = computePlayerRankInfo(st.totalScore, 'friends');
-  const rankCopy = rankInfo.overtakenName
+  const rankCopy = st.level.tasting ? '试做已记入图鉴，本局不计入海风总分' : rankInfo.overtakenName
     ? `超越好友「${rankInfo.overtakenName}」· 升至第 ${rankInfo.rank} 名！`
     : `海风总分 ${fmtNum(st.totalScore)} · 稳居第 ${rankInfo.rank} 名！`;
   kit.drawContain(ctx, 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
@@ -2669,7 +2693,7 @@ function drawU14VictoryCard(
   st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
-    const nextLabel = st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
+    const nextLabel = st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
     drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),

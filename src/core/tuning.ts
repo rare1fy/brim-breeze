@@ -1,7 +1,7 @@
 // Live Difficulty Tuning Core (pure logic, zero DOM/Three.js).
 // Transforms any base LevelDef non-destructively using on-page designer parameters & presets.
 
-import { SKU_LIST, type SkuId } from './skus';
+import { CLASSIC_MENU, SKU_LIST, type SkuId } from './skus';
 import type { DifficultyTier, DifficultyTuning, LevelDef, LevelWave } from './types';
 
 export const DEFAULT_TUNING: DifficultyTuning = {
@@ -218,7 +218,8 @@ export function applyDifficultyTuning(base: LevelDef, tuning: DifficultyTuning):
     return base;
   }
 
-  const allSkus = SKU_LIST.map((s) => s.id);
+  const pool = base.id === 999 ? SKU_LIST : CLASSIC_MENU;
+  const allSkus = pool.map(s => base.menuSwaps?.[s.id] ?? s.id);
   const scale = clamp(tuning.targetScale, 0.5, 2.0);
   const quotas = base.quotas.map((q) => ({
     sku: q.sku,
@@ -263,7 +264,7 @@ export function applyDifficultyTuning(base: LevelDef, tuning: DifficultyTuning):
   const quotaSkuSet = new Set<SkuId>(quotas.map((q) => q.sku));
 
   const waves: LevelWave[] | undefined = base.waves?.map((w) => {
-    const desiredCount = clamp(w.skus.length + tuning.skuDelta, Math.max(2, quotaSkuSet.size), allSkus.length);
+    const desiredCount = clamp(w.skus.length + tuning.skuDelta, Math.max(2, quotaSkuSet.size), Math.min(8, allSkus.length));
     let skus = w.skus.slice();
     if (skus.length < desiredCount) {
       for (const candidate of allSkus) {

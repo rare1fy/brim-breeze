@@ -5,8 +5,9 @@ import { dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from './p
 import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { PuzzleEngine } from './core/engine';
-import { buildRandomChallengeLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
-import type { SkuId } from './core/skus';
+import { buildRandomChallengeLevel, buildTastingLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
+import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
+import type { BookTab } from './present/ui/metaScreens';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
 import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/types';
 import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
@@ -67,15 +68,15 @@ interface SaveData {
 }
 
 function defaultSkuCounts(): Record<SkuId, number> {
+  const counts = Object.fromEntries(SKU_LIST.map(s => [s.id, 0])) as Record<SkuId, number>;
   return {
+    ...counts,
     rose_martini: 12,
     blue_mojito: 9,
     berry_cake: 10,
     caramel_pudding: 7,
     peach_bellini: 5,
     matcha_mousse: 4,
-    violet_fizz: 0,
-    choco_cupcake: 0,
   };
 }
 
@@ -195,7 +196,13 @@ function bootstrap(): void {
       startLevelIdx = 0;
       initialScreen = 'gameplay';
     }
-    if (rndParam !== null) {
+    const dish = NEW_MENU.find(item => item.id === qs.get('dish'));
+    if (dish) {
+      customBaseLevel = buildTastingLevel(dish.id);
+      initialScreen = 'gameplay';
+    } else if (qs.get('menu') === '1') {
+      initialScreen = 'book';
+    } else if (rndParam !== null) {
       customBaseLevel = buildRandomChallengeLevel(parseInt(rndParam, 10) || 20261210);
       initialScreen = 'gameplay';
     } else if (lvParam !== null) {
@@ -353,8 +360,8 @@ function bootstrap(): void {
   let hoveredToolCell: { row: number; col: number } | null = null;
 
   let levelPage = Math.floor(curLevelIdx / 20);
-  let bookTab: 'skus' | 'mechanics' = 'skus';
-  let bookSelectedSku: SkuId = 'rose_martini';
+  let bookTab: BookTab = 'specials';
+  let bookSelectedSku: SkuId = NEW_MENU[0].id;
   let leaderboardTab: 'friends' | 'global' = 'friends';
   let jukeboxTab: 'weather' | 'vista' | 'table' = 'weather';
 
@@ -527,7 +534,7 @@ function bootstrap(): void {
         getTimeCycleSpeed: () => boardView.getTimeCycleSpeed(),
         onApplyTuning: (next) => {
           curTuning = { ...next };
-          openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined);
+          openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined);
           syncSave();
         },
         onTimeCycleSpeed: (spd) => {
@@ -550,7 +557,7 @@ function bootstrap(): void {
     isDailyRun = dailyMode;
     const effective = applyDifficultyTuning(curBaseLevel, curTuning);
     // Apply any claimed daily supply bonus tools on first run
-    if (bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
+    if (!effective.tasting && bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
       effective.tools = {
         smash: effective.tools.smash + bonusToolsCarry.smash,
         reroll: effective.tools.reroll + bonusToolsCarry.reroll,
@@ -820,8 +827,10 @@ function bootstrap(): void {
       const moveBonus = Math.max(120, 680 - snap.moves * 15) * mult;
       const starBonus = earned * 400 * mult;
       lastLevelScore = Math.max(800, levelScoreAccum + moveBonus + starBonus);
-      save.totalScore += lastLevelScore;
-      save.streak += 1;
+      if (!lv.tasting) {
+        save.totalScore += lastLevelScore;
+        save.streak += 1;
+      }
 
       if (lv.id <= TOTAL_LEVELS) {
         completedIds.add(lv.id);
@@ -1025,9 +1034,22 @@ function bootstrap(): void {
 
       case 'book_tab':
         audio.playUiTab();
-        bookTab = hit.payload === 'mechanics' ? 'mechanics' : 'skus';
+        bookTab = hit.payload;
+        if (bookTab === 'specials' && !NEW_MENU.some(s => s.id === bookSelectedSku)) {
+          bookSelectedSku = NEW_MENU[0].id;
+        } else if (bookTab === 'skus' && !CLASSIC_MENU.some(s => s.id === bookSelectedSku)) {
+          bookSelectedSku = CLASSIC_MENU[0].id;
+        }
         hud.markDirty();
         return true;
+
+      case 'taste_sku': {
+        const dish = NEW_MENU.find(item => item.id === bookSelectedSku);
+        if (!dish || bookTab !== 'specials') return false;
+        audio.playUiTap();
+        travel(() => openLevel(curLevelIdx, buildTastingLevel(dish.id)));
+        return true;
+      }
 
       case 'book_select_sku':
         bookSelectedSku = hit.payload as SkuId;
@@ -1171,12 +1193,21 @@ function bootstrap(): void {
 
       case 'restart_level':
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined, isDailyRun), 'retry');
+        travel(() => openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined, isDailyRun), 'retry');
         return true;
 
       case 'next_level':
         audio.playUiTap();
-        if (curBaseLevel.id !== 999 && curLevelIdx + 1 < LEVELS.length) {
+        if (curBaseLevel.tasting) {
+          const dish = curBaseLevel.tasting;
+          travel(() => {
+            bookSelectedSku = dish;
+            bookTab = 'specials';
+            screen = 'book';
+            returnScreen = 'lobby';
+            syncBackdropStage();
+          }, 'return');
+        } else if (curBaseLevel.id !== 999 && curLevelIdx + 1 < LEVELS.length) {
           travel(() => openLevel(curLevelIdx + 1));
         } else {
           travel(() => {
@@ -1240,7 +1271,7 @@ function bootstrap(): void {
           syncBackdropStage();
         } else {
           audio.playUiTap();
-          travel(() => openLevel(curLevelIdx, curBaseLevel.id === 999 ? curBaseLevel : undefined, isDailyRun), 'retry');
+          travel(() => openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined, isDailyRun), 'retry');
         }
         return true;
 
@@ -2130,8 +2161,8 @@ function bootstrap(): void {
         case 'U08':
           screen = 'book';
           returnScreen = 'lobby';
-          bookTab = 'skus';
-          bookSelectedSku = 'rose_martini';
+          bookTab = 'specials';
+          bookSelectedSku = NEW_MENU[0].id;
           applyWeatherMood('sunny', true);
           syncBackdropStage();
           break;

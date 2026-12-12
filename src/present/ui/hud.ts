@@ -17,6 +17,7 @@ import type { WeatherId } from '../look/weather';
 import {
   drawMetaScreen,
   drawVictoryStars,
+  type BookTab,
   type HitRegion,
   type MetaRenderState,
   type UiScreenId,
@@ -90,7 +91,7 @@ export interface HudRenderState {
   supplyClaimedToday: boolean;
   starChestTier: number;
   levelPage: number;
-  bookTab: 'skus' | 'mechanics';
+  bookTab: BookTab;
   bookSelectedSku: SkuId;
   skuServedCounts: Record<SkuId, number>;
   leaderboardTab: 'friends' | 'global';
@@ -812,7 +813,7 @@ export class SalonHud {
     const rowY = Math.max(8, this.uiSafe.top + 6);
     const maxBarW = Math.min(W - padX * 2, 412);
     const barLeft = (W - maxBarW) * 0.5;
-    const lvText = st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
+    const lvText = st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
 
     this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {

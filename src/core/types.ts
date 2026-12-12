@@ -79,6 +79,10 @@ export interface PresetTray {
 }
 
 export interface LevelDef {
+  /** Campaign recipe substitutions, keyed by original recipe, preserve calibrated deal order. */
+  menuSwaps?: Partial<Record<SkuId, SkuId>>;
+  /** Practice orders have no campaign or daily rewards. */
+  tasting?: SkuId;
   id: number;
   title: string;
   subtitle: string;

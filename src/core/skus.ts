@@ -1,5 +1,13 @@
-// 8 visually distinct female-oriented Cocktail & Patisserie SKUs.
-// Every SKU pairs a unique color family with a unique 3D silhouette (4 translucent sloshing cocktails + 4 tactile cakes/desserts).
+// One entry per playable recipe. Keep the original draw pool stable for calibrated boards.
+export type NewDish =
+  | 'nori_onigiri'
+  | 'shrimp_sushi'
+  | 'cheese_burger'
+  | 'tomato_pizza'
+  | 'blueberry_donut'
+  | 'honey_pancakes'
+  | 'sea_salt_sundae'
+  | 'watermelon_pop';
 
 export type SkuId =
   | 'rose_martini'
@@ -9,9 +17,10 @@ export type SkuId =
   | 'berry_cake'
   | 'caramel_pudding'
   | 'matcha_mousse'
-  | 'choco_cupcake';
+  | 'choco_cupcake'
+  | NewDish;
 
-export type SkuCategory = 'cocktail' | 'dessert';
+export type SkuCategory = 'cocktail' | 'dessert' | 'savory';
 
 export interface SkuMeta {
   id: SkuId;
@@ -28,7 +37,7 @@ export interface SkuMeta {
   glowHex: string;
 }
 
-export const SKU_LIST: readonly SkuMeta[] = [
+export const CLASSIC_MENU: readonly SkuMeta[] = [
   {
     id: 'rose_martini',
     name: '红粉佳人',
@@ -110,6 +119,51 @@ export const SKU_LIST: readonly SkuMeta[] = [
     glowHex: '#d9967a',
   },
 ] as const;
+
+export const NEW_MENU = [
+  {
+    id: 'nori_onigiri', name: '海苔饭团', shortName: '饭团', category: 'savory',
+    colorHex: '#78ac86', accentHex: '#fffae8', deepHex: '#215450', glowHex: '#aed8ae',
+    debut: 11, note: '海苔脆生生，米饭还暖着。',
+  },
+  {
+    id: 'shrimp_sushi', name: '鲜虾寿司', shortName: '虾寿司', category: 'savory',
+    colorHex: '#ff825c', accentHex: '#fff0d1', deepHex: '#b3432c', glowHex: '#ffbc89',
+    debut: 11, note: '留着小尾巴，像停在米饭上的帆。',
+  },
+  {
+    id: 'cheese_burger', name: '芝士汉堡', shortName: '汉堡', category: 'savory',
+    colorHex: '#efa331', accentHex: '#ffe5a1', deepHex: '#894520', glowHex: '#ffc256',
+    debut: 16, note: '芝士趁热盖上，四个角都软了。',
+  },
+  {
+    id: 'tomato_pizza', name: '番茄披萨', shortName: '披萨', category: 'savory',
+    colorHex: '#ef5635', accentHex: '#ffe98c', deepHex: '#a63619', glowHex: '#ff9562',
+    debut: 16, note: '烤到饼边鼓起，撒几片嫩叶。',
+  },
+  {
+    id: 'blueberry_donut', name: '蓝莓甜甜圈', shortName: '甜甜圈', category: 'dessert',
+    colorHex: '#8666df', accentHex: '#e1d5ff', deepHex: '#493488', glowHex: '#c4acff',
+    debut: 21, note: '糖衣里藏着一勺酸甜的蓝莓。',
+  },
+  {
+    id: 'honey_pancakes', name: '蜂蜜松饼', shortName: '松饼', category: 'dessert',
+    colorHex: '#e79824', accentHex: '#fff0a7', deepHex: '#9d4e19', glowHex: '#ffca51',
+    debut: 21, note: '等黄油化开，让蜂蜜流到下一层。',
+  },
+  {
+    id: 'sea_salt_sundae', name: '海盐甜筒', shortName: '甜筒', category: 'dessert',
+    colorHex: '#53c8df', accentHex: '#e6fcff', deepHex: '#1769a0', glowHex: '#a1f1ff',
+    debut: 31, note: '海盐只加一小撮，刚好尝到海风。',
+  },
+  {
+    id: 'watermelon_pop', name: '西瓜冰棒', shortName: '冰棒', category: 'dessert',
+    colorHex: '#ff5261', accentHex: '#dff9ac', deepHex: '#ad2742', glowHex: '#ff9b92',
+    debut: 31, note: '咬一口，西瓜籽也跟着脆响。',
+  },
+] as const satisfies readonly (SkuMeta & { id: NewDish; debut: number; note: string })[];
+
+export const SKU_LIST: readonly SkuMeta[] = [...CLASSIC_MENU, ...NEW_MENU];
 
 export const SKU_BY_ID: Record<SkuId, SkuMeta> = Object.fromEntries(
   SKU_LIST.map((s) => [s.id, s]),

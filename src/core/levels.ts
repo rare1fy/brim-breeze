@@ -8,7 +8,7 @@
 // Layout codes: -9 = carved void, 0 = open empty slot, -2/-3/-4 = 1/2/3-layer hemp-rope beach cooler, >0 = pack-charge glass cloche lock.
 
 import type { SkuId } from './skus';
-import { SKU_LIST } from './skus';
+import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type NewDish } from './skus';
 import { Rng } from './rng';
 import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
 
@@ -1365,7 +1365,7 @@ function buildCuratedLevel(id: number): LevelDef {
   const seed = id * 131 + chapter * 977 + 4201;
   const rng = new Rng(seed);
 
-  const allSkus = SKU_LIST.map((s) => s.id);
+  const allSkus = CLASSIC_MENU.map((s) => s.id);
 
   // Use grand 4×4 arenas for Ch.6+ Boss & Ch.11+ Hard (keeps 4×3 crisp for Easy/Medium & early Hard!)
   const useGrand4x4 =
@@ -1713,6 +1713,34 @@ const CALIBRATED_PAR_MOVES: readonly number[] = [
   21, 22, 26, 35, 36, 19, 22, 29, 32, 41,
 ];
 
+// Apply a one-to-one recipe change only after generating the calibrated board.
+function serveMenu(level: LevelDef, menuSwaps: NonNullable<LevelDef['menuSwaps']>): LevelDef {
+  const dish = (id: SkuId) => menuSwaps[id] ?? id;
+  return {
+    ...level, menuSwaps,
+    quotas: level.quotas.map(q => ({ ...q, sku: dish(q.sku) })),
+    presets: level.presets?.map(p => ({ ...p, items: p.items.map(dish) })),
+    scriptedDeals: level.scriptedDeals?.map(hand => hand.map(tray => tray.map(dish))),
+    waves: level.waves?.map(w => ({ ...w, skus: w.skus.map(dish) })),
+  };
+}
+
+function rotateMenu(level: LevelDef): LevelDef {
+  const { id, quotas } = level;
+  const available = NEW_MENU.filter(d => d.debut <= id);
+  if (!available.length || !quotas.length || level.strictScript) return level;
+
+  // Debut pairs get both visible order slots. Alternate later slots to keep classics in play.
+  const debut = available.filter(d => d.debut === id);
+  const count = Math.min(quotas.length, debut.length || Math.ceil(quotas.length / 2), available.length);
+  const swaps: NonNullable<LevelDef['menuSwaps']> = {};
+  for (let i = 0; i < count; i++) {
+    const slot = debut.length ? i : (id + i) % quotas.length;
+    swaps[quotas[slot].sku] = debut[i]?.id ?? available[(id + i) % available.length].id;
+  }
+  return serveMenu(level, swaps);
+}
+
 function buildAll100Levels(): LevelDef[] {
   const list: LevelDef[] = [...HANDCRAFTED_FIRST_15];
   for (let id = 16; id <= TOTAL_LEVELS; id++) {
@@ -1724,10 +1752,22 @@ function buildAll100Levels(): LevelDef[] {
       list[i] = { ...list[i], parMoves: cal };
     }
   }
-  return list;
+  return list.map(rotateMenu);
 }
 
 export const LEVELS: readonly LevelDef[] = buildAll100Levels();
+
+/** A short, two-plate tasting. The chosen dish is always the first order. */
+export function buildTastingLevel(dish: NewDish): LevelDef {
+  const selected = NEW_MENU.find(d => d.id === dish)!;
+  const pairing = NEW_MENU.find(d => d.debut === selected.debut && d.id !== dish)!;
+  const board = serveMenu(LEVELS[0], { rose_martini: dish, berry_cake: pairing.id });
+  return {
+    ...board, id: 1001 + NEW_MENU.indexOf(selected), chapter: undefined, tasting: dish,
+    title: '新品试做 · ' + selected.name, subtitle: selected.name + ' × ' + pairing.name,
+    tip: '同款凑满 6 份打包，两种餐品各做 2 盒。', archetype: 'order',
+  };
+}
 
 /** Builds a fair, chunky 4×3 replayable seeded challenge level (Daily / Endless Puzzle mode, id = 999). */
 export function buildRandomChallengeLevel(seed: number): LevelDef {

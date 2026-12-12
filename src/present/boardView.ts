@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { installCounterBatches } from './models/counterBatches';
-import { SKU_BY_ID, SKU_LIST, type SkuId } from '../core/skus';
+import { NEW_MENU, SKU_BY_ID, SKU_LIST, type SkuId } from '../core/skus';
 import {
   TRAY_CAPACITY,
   type GameSnapshot,
@@ -588,12 +588,11 @@ export class SalonBoardView {
     const prevClearAlpha = renderer.getClearAlpha();
 
     // Clean daylight soft-shoulder + gentle candy vibrance so HUD icons match the vibrant 3D board!
-    const toneMapRgb = (rIn: number, gIn: number, bIn: number, exp: number): [number, number, number] => {
+    const toneMapRgb = (rIn: number, gIn: number, bIn: number, exp: number, sat = 1.24): [number, number, number] => {
       let r = Math.max(0, rIn * exp);
       let g = Math.max(0, gIn * exp);
       let b = Math.max(0, bIn * exp);
       const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
-      const sat = 1.24;
       r = Math.max(0, lum + (r - lum) * sat);
       g = Math.max(0, lum + (g - lum) * sat);
       b = Math.max(0, lum + (b - lum) * sat);
@@ -617,6 +616,31 @@ export class SalonBoardView {
     const prevGlassOpacity = this.mats.glass.opacity;
     this.mats.glass.opacity = 0.20;
 
+    // Frame each dish once at boot. Use the visible food silhouette, excluding the contact shadow.
+    const foodCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 5);
+    const frameDish = (root: THREE.Group, overhead: boolean) => {
+      foodCam.position.set(0, overhead ? 1.35 : 0.64, 1);
+      foodCam.lookAt(0, 0, 0);
+      foodCam.updateMatrixWorld();
+      root.updateMatrixWorld(true);
+      const bounds = new THREE.Box3();
+      const pt = new THREE.Vector3();
+      const mv = new THREE.Matrix4();
+      root.traverseVisible(mesh => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        mv.multiplyMatrices(foodCam.matrixWorldInverse, mesh.matrixWorld);
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) bounds.expandByPoint(pt.fromBufferAttribute(pos, i).applyMatrix4(mv));
+      });
+      const { x, y } = bounds.getCenter(pt);
+      const span = bounds.getSize(pt);
+      const radius = 0.54 * Math.max(span.x, span.y);
+      foodCam.left = x - radius;
+      foodCam.right = x + radius;
+      foodCam.top = y + radius;
+      foodCam.bottom = y - radius;
+      foodCam.updateProjectionMatrix();
+    };
     const out = {} as Record<SkuId, HTMLCanvasElement>;
     const pixels = new Uint8Array(size * size * 4);
 
@@ -628,12 +652,18 @@ export class SalonBoardView {
       else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
       else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
       else inst.root.scale.setScalar(0.98);
+      const special = NEW_MENU.some(d => d.id === meta.id);
+      if (special) {
+        inst.contact.visible = false;
+        inst.root.rotation.y = -0.16;
+        frameDish(inst.root, ['tomato_pizza', 'blueberry_donut', 'watermelon_pop'].includes(meta.id));
+      }
       iconScene.add(inst.root);
 
       renderer.setRenderTarget(rt);
       renderer.setClearColor(0x000000, 0);
       renderer.clear(true, true, true);
-      renderer.render(iconScene, iconCam);
+      renderer.render(iconScene, special ? foodCam : iconCam);
       renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
 
       const canvas = makeCanvas(size, size);
@@ -672,6 +702,7 @@ export class SalonBoardView {
               (pixels[si + 1] / 255) * invA,
               (pixels[si + 2] / 255) * invA,
               1.05,
+              special ? 1.04 : 1.24,
             );
             dst[di] = rr;
             dst[di + 1] = gg;
@@ -1054,7 +1085,7 @@ export class SalonBoardView {
       let cocktails = 0;
       let desserts = 0;
       for (const tr of res.transfers) {
-        if (SKU_BY_ID[tr.sku].category === 'dessert') desserts++;
+        if (SKU_BY_ID[tr.sku].category !== 'cocktail') desserts++;
         else cocktails++;
       }
       if (cocktails > 0) this.audioHooks.onClink?.(cocktails);
