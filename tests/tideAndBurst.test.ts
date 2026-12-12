@@ -21,6 +21,34 @@ describe('tide navigation', () => {
     expect(swaps).toBe(1);
   });
 
+  it('keeps animating the covered tide without swapping or accepting another tap until ready', () => {
+    const tide = new TideTransition();
+    let swaps = 0;
+    tide.start(() => swaps++, 'enter');
+    tide.step(.3, false);
+    const bubbles: number[] = [];
+    const noop = () => {};
+    const ctx = new Proxy({
+      arc: (_x: number, y: number) => bubbles.push(y),
+      createLinearGradient: () => ({ addColorStop: noop }),
+    }, { get: (target, key) => Reflect.get(target, key) ?? noop }) as unknown as CanvasRenderingContext2D;
+    tide.draw(ctx, 390, 844);
+    const first = bubbles.splice(0);
+    for (let i = 0; i < 45; i++) tide.step(1 / 60, false);
+    tide.draw(ctx, 390, 844);
+    expect(bubbles.length).toBeGreaterThan(0);
+    expect(bubbles).not.toEqual(first);
+    expect(tide.covered).toBe(true);
+    expect(tide.markOpacity).toBe(1);
+    expect(tide.start(() => swaps++, 'return')).toBe(false);
+    expect(swaps).toBe(0);
+    tide.step(.016, true);
+    expect(tide.revealing).toBe(true);
+    expect(swaps).toBe(1);
+    tide.step(.5);
+    expect(tide.markOpacity).toBe(0);
+  });
+
   it('cancels an old destination when resetting the session', () => {
     const tide = new TideTransition();
     tide.start(() => { throw Error('stale navigation'); }, 'enter');

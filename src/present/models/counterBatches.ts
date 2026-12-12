@@ -55,7 +55,7 @@ export function installCounterBatches(scene: THREE.Scene, sources: THREE.Group[]
   };
   const backToFront = (a: THREE.Mesh, b: THREE.Mesh) => depth(a) - depth(b);
   const tilt = new THREE.Color();
-  scene.onBeforeRender = (_renderer, _scene, camera) => {
+  const begin = (camera: THREE.Camera) => {
     depthAxis.setFromMatrixColumn(camera.matrixWorld, 2);
     inverse.copy(container.matrixWorld).invert();
     for (const group of sources) group.traverseVisible(collect);
@@ -80,12 +80,23 @@ export function installCounterBatches(scene: THREE.Scene, sources: THREE.Group[]
       if (draw.instanceColor) draw.instanceColor.needsUpdate = true;
     }
   };
-  scene.onAfterRender = () => {
+  const finish = () => {
     for (const {draw, sources} of active) {
       draw.visible = false;
       for (const mesh of sources) mesh.visible = true;
       sources.length = 0;
     }
     active.length = 0;
+  };
+  scene.onBeforeRender = (_renderer, _scene, camera) => begin(camera);
+  scene.onAfterRender = finish;
+
+  // WebGLRenderer.compile bypasses the render hooks. Create the same instance
+  // and instanceColor variants before submitting the first shader programs.
+  return (camera: THREE.Camera) => {
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    begin(camera);
+    finish();
   };
 }

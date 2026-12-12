@@ -33,7 +33,23 @@ export default defineConfig(({ command }) => ({
     hmr: { overlay: false },
     watch: { ignored: ['**/out/**', '**/dist/**', '**/dist-wx/**'] },
   },
-  plugins: command === 'build' ? [viteSingleFile()] : [],
+  plugins: command === 'build' ? [
+    {
+      name: 'paint-loader-first',
+      // Vite hoists the entry and fonts into <head>. Keep them after the
+      // self-contained loading mark so it can paint during a streamed download.
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          const assets = /<script type="module"[^>]* src="[^"]+"><\/script>|<link rel="stylesheet"[^>]* href="[^"]+">/g;
+          const tags = html.match(assets);
+          if (!tags) return html;
+          return html.replace(assets, '').replace('</body>', () => tags.join('\n') + '\n</body>');
+        },
+      },
+    },
+    viteSingleFile(),
+  ] : [],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

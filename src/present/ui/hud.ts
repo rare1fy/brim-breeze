@@ -618,7 +618,7 @@ export class SalonHud {
     if (!this.dirty && !isAnimatedScreen && !breezeTick) return;
     this.dirty = false;
     if (breezeTick) this.lastBreezeTick = state.clock;
-    this.draw(state);
+    if (!this.tide.covered) this.draw(state);
     if (this.tide.active) {
       const ctx = this.ctx;
       ctx.save();

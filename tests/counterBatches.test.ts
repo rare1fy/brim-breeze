@@ -6,7 +6,7 @@ describe('counter batches', () => {
     const scene = new THREE.Scene();
     const group = new THREE.Group();
     scene.add(group);
-    installCounterBatches(scene, [group]);
+    const prepare = installCounterBatches(scene, [group]);
     const camera = new THREE.PerspectiveCamera();
     const geo = new THREE.PlaneGeometry();
     const makeCup = (z: number, tilt: number) => {
@@ -26,7 +26,11 @@ describe('counter batches', () => {
     hidden.visible = false;
     group.add(near, far, hidden);
     group.position.x = 4;
-    scene.updateMatrixWorld();
+    prepare(camera);
+    const staged = scene.getObjectByName('counter_instances')!.children[0] as THREE.InstancedMesh;
+    expect(staged.instanceColor).not.toBeNull();
+    expect(staged.visible).toBe(false);
+    expect(near.visible && far.visible).toBe(true);
     const start = () => Reflect.apply(scene.onBeforeRender, scene, [null, scene, camera]);
     const finish = () => Reflect.apply(scene.onAfterRender, scene, []);
     start();

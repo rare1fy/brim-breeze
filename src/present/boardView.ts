@@ -252,7 +252,28 @@ export class SalonBoardView {
       this.previewLayer.root,
       this.motes.points,
     );
-    installCounterBatches(this.scene, [this.boardGroup, this.itemsGroup, this.handGroup]);
+    this.prepareBatches = installCounterBatches(this.scene, [this.boardGroup, this.itemsGroup, this.handGroup]);
+  }
+
+  private readonly prepareBatches: (camera: THREE.Camera) => void;
+
+  /** Queue the playable materials while the beach is visible. Compile traverses
+   * hidden meshes too, including the counter instances prepared above. */
+  async preparePlay(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget): Promise<void> {
+    const previous = renderer.getRenderTarget();
+    this.prepareBatches(this.camera);
+    let work: Promise<THREE.Object3D[]>;
+    try {
+      // Match the linear HDR framebuffer of the real pass, never bind it across an await.
+      renderer.setRenderTarget(target);
+      work = Promise.all([
+        renderer.compileAsync(this.scene, this.camera),
+        renderer.compileAsync(this.vista.scene, this.vista.camera),
+      ]);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+    await work;
   }
 
   setAudioHooks(hooks: BoardAudioHooks): void {
@@ -555,14 +576,20 @@ export class SalonBoardView {
     this.trauma = Math.min(1.0, Math.max(this.trauma, amount));
   }
 
-  /** Renders 1:1 transparent 3D portraits of all 8 cocktails & cakes for crisp HUD goal badges. */
+  /** Render a single atlas of the menu, then extract one transparent portrait per HUD badge. */
   renderSkuIcons(renderer: THREE.WebGLRenderer): Record<SkuId, HTMLCanvasElement> {
     const size = 128;
-    const rt = new THREE.WebGLRenderTarget(size, size, {
+    const columns = Math.ceil(Math.sqrt(SKU_LIST.length));
+    const tiles = SKU_LIST.map((meta, i) => ({
+      meta, x: (i % columns) * size, y: Math.floor(i / columns) * size,
+      special: NEW_MENU.some(d => d.id === meta.id),
+    }));
+    const rt = new THREE.WebGLRenderTarget(columns * size, Math.ceil(tiles.length / columns) * size, {
       format: THREE.RGBAFormat,
       type: THREE.UnsignedByteType,
       samples: 4,
     });
+    rt.scissorTest = true;
     const iconScene = new THREE.Scene();
     iconScene.environment = this.studio.envMap;
     const key = new THREE.DirectionalLight(0xfffaf2, 1.72);
@@ -612,7 +639,6 @@ export class SalonBoardView {
     };
 
     const prevGlassOpacity = this.mats.glass.opacity;
-    this.mats.glass.opacity = 0.20;
 
     // Frame each dish once at boot. Use the visible food silhouette, excluding the contact shadow.
     const foodCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 5);
@@ -640,34 +666,46 @@ export class SalonBoardView {
       foodCam.updateProjectionMatrix();
     };
     const out = {} as Record<SkuId, HTMLCanvasElement>;
-    const pixels = new Uint8Array(size * size * 4);
-
-    for (const meta of SKU_LIST) {
-      const inst = this.skuFactory.create(meta.id);
-      const isCocktail = meta.category === 'cocktail';
-      if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.24);
-      else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
-      else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
-      else inst.root.scale.setScalar(0.98);
-      const special = NEW_MENU.some(d => d.id === meta.id);
-      if (special) {
-        inst.contact.visible = false;
-        frameDish(inst.root, ['tomato_pizza', 'blueberry_donut', 'watermelon_pop'].includes(meta.id));
-      }
-      iconScene.add(inst.root);
-
-      renderer.setRenderTarget(rt);
+    const pixels = new Uint8Array(rt.width * rt.height * 4);
+    try {
+      this.mats.glass.opacity = 0.20;
       renderer.setClearColor(0x000000, 0);
-      renderer.clear(true, true, true);
-      renderer.render(iconScene, special ? foodCam : iconCam);
-      renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+      for (const { meta, x, y, special } of tiles) {
+        const inst = this.skuFactory.create(meta.id);
+        if (meta.id === 'berry_cake' || meta.id === 'matcha_mousse') inst.root.scale.setScalar(1.24);
+        else if (meta.id === 'caramel_pudding') inst.root.scale.setScalar(1.20);
+        else if (meta.id === 'choco_cupcake') inst.root.scale.setScalar(1.15);
+        else inst.root.scale.setScalar(0.98);
+        if (special) {
+          inst.contact.visible = false;
+          frameDish(inst.root, ['tomato_pizza', 'blueberry_donut', 'watermelon_pop'].includes(meta.id));
+        }
+        iconScene.add(inst.root);
+        // Limit both clear and MSAA resolve to this cell, preserving earlier icons.
+        rt.viewport.set(x, y, size, size);
+        rt.scissor.copy(rt.viewport);
+        renderer.setRenderTarget(rt);
+        renderer.clear(true, true, true);
+        renderer.render(iconScene, special ? foodCam : iconCam);
+        iconScene.remove(inst.root);
+      }
+      // One GPU readback for the whole menu.
+      renderer.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, pixels);
+    } finally {
+      this.mats.glass.opacity = prevGlassOpacity;
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
+      rt.dispose();
+    }
 
+    for (const { meta, x: tileX, y: tileY, special } of tiles) {
+      const isCocktail = meta.category === 'cocktail';
       const canvas = makeCanvas(size, size);
       const ctx = canvas.getContext('2d')!;
       const imgData = ctx.createImageData(size, size);
       const dst = imgData.data;
       for (let y = 0; y < size; y++) {
-        const srcRow = (size - 1 - y) * size * 4;
+        const srcRow = ((tileY + size - 1 - y) * rt.width + tileX) * 4;
         const dstRow = y * size * 4;
         for (let x = 0; x < size; x++) {
           const si = srcRow + x * 4;
@@ -709,15 +747,7 @@ export class SalonBoardView {
       }
       ctx.putImageData(imgData, 0, 0);
       out[meta.id] = canvas;
-
-      iconScene.remove(inst.root);
     }
-
-    this.mats.glass.opacity = prevGlassOpacity;
-
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(prevClearColor, prevClearAlpha);
-    rt.dispose();
     return out;
   }
 

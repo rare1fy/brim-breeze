@@ -14,9 +14,66 @@
       font-family: "BrimBreezeRounded", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
     }
     canvas { display: block; touch-action: none; }
+    /* Keep this small layer on the compositor while WebGL is linking its first programs. */
+    #sea-loader {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none;
+      display: grid; place-items: center; overflow: hidden;
+    }
+    #sea-loader[hidden] { display: none; }
+    #sea-loader.boot { background: radial-gradient(ellipse at 50% 0%, #85ead1, transparent 72%), linear-gradient(#49cbbf,#168ea4); }
+    .tide-mark { position: relative; width: clamp(112px,34vw,150px); aspect-ratio: 1; }
+    .tide-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .tide-mark .sun { animation: sun-swell 1.65s ease-in-out infinite; transform-origin: 70px 68px; }
+    .tide-mark .swash { animation: swash 1.12s ease-in-out infinite alternate; }
+    .tide-mark .back { animation-direction: alternate-reverse; animation-delay: -.36s; }
+    .tide-mark i {
+      position: absolute; left: 46%; bottom: 5%; width: 8%; aspect-ratio: 1; border-radius: 50%;
+      background: #fff6d7; box-shadow: 0 2px 0 #19879544; animation: skip .96s ease-in-out infinite;
+    }
+    .tide-mark i:first-of-type { left: 31%; animation-delay: -.16s; }
+    .tide-mark i:last-of-type { left: 61%; animation-delay: -.80s; }
+    .tide-mark b {
+      position: absolute; inset: 80% auto auto -7%; width: 12px; height: 12px;
+      border: 2px solid #ffffed99; background: #fafee629; border-radius: 50%;
+      animation: drift 2.8s linear infinite;
+    }
+    .tide-mark b:nth-of-type(2) { left: 96%; width: 18px; height: 18px; animation-delay: -1.5s; }
+    .tide-mark b:nth-of-type(3) { left: 9%; width: 7px; height: 7px; animation-delay: -1s; }
+    .tide-mark b:nth-of-type(4) { left: 108%; animation-delay: -.4s; }
+    @keyframes sun-swell {
+      0%,100% { transform: translate3d(0,4px,0) rotate(-5deg); }
+      50% { transform: translate3d(0,-5px,0) rotate(5deg); }
+    }
+    @keyframes swash { from { transform: translate3d(-7px,0,0); } to { transform: translate3d(7px,2px,0); } }
+    @keyframes skip { 0%,58%,100% { transform: translate3d(0,0,0); } 28% { transform: translate3d(0,-8px,0); } }
+    @keyframes drift {
+      0% { transform: translate3d(0,24px,0) scale(.45); opacity: 0; }
+      28%,65% { opacity: .93; }
+      50% { transform: translate3d(9px,-65px,0) scale(.9); }
+      100% { transform: translate3d(-6px,-142px,0) scale(1.18); opacity: 0; }
+    }
   </style>
 </head>
 <body>
+  <div id="sea-loader" class="boot" role="status" aria-label="海边小铺准备中">
+    <div class="tide-mark" aria-hidden="true">
+      <svg viewBox="0 0 140 140" fill="none" stroke-linecap="round">
+        <defs><linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#fff49c"/><stop offset="1" stop-color="#ffad43"/></linearGradient></defs>
+        <clipPath id="sea-horizon"><path d="M14 0h112v80q-14 9 -28 0t-28 0 -28 0 -28 0Z"/></clipPath>
+        <g class="swash">
+          <g clip-path="url(#sea-horizon)"><g class="sun">
+            <path d="M19 57l-8 -2 M29 36l-7 -6 M47 22l-4 -9 M70 17V6 M93 22l4 -9 M111 36l7 -6 M121 57l8 -2" stroke="#fff6c9" stroke-width="6"/>
+            <circle cx="70" cy="68" r="38" fill="url(#dawn)" stroke="#fff3bd" stroke-width="3"/>
+            <path d="M56 57v3 M84 57v3 M65 63q5 7 10 0" stroke="#81482b" stroke-width="4.2"/>
+            <path d="M46 65h4 M90 65h4" stroke="#ff9060" stroke-width="6"/>
+          </g></g>
+          <path d="M14 80q14 -9 28 0t28 0 28 0 28 0" stroke="#fff8dc" stroke-width="8"/>
+        </g>
+        <path class="swash back" d="M30 95q10 -7 20 0t20 0 20 0 20 0" stroke="#bcf6e1" stroke-width="6"/>
+      </svg>
+      <b></b><b></b><b></b><b></b><i></i><i></i><i></i>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

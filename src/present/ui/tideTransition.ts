@@ -1,6 +1,8 @@
-/** The outgoing frame must be fully covered before loading the next board.
- * No screenshots, render targets or browser timers: the live HUD carries the wave. */
+/** Submit at least one fully covered frame before changing the scene.
+ * Motion keeps its own clock so the tide can wait for GPU work without freezing. */
 export class TideTransition {
+  private motion = 0;
+  externalMark = false;
   private swap: (() => void) | null = null;
   private elapsed = 0;
   private duration = 0;
@@ -11,6 +13,14 @@ export class TideTransition {
   get covered(): boolean { return this.active && this.elapsed === this.duration && !!this.swap; }
   get revealing(): boolean { return this.active && !this.swap; }
   get progress(): number { return this.duration ? this.elapsed / this.duration : 0; }
+  get rise(): number {
+    const t = this.progress;
+    const u = t * t * (3 - 2 * t);
+    return this.revealing ? 1 - u : u;
+  }
+  get markOpacity(): number {
+    return Math.max(0, Math.min(1, (this.rise - .67) / .26));
+  }
 
   start(swap: () => void, style: 'enter' | 'return' | 'retry'): boolean {
     if (this.active) return false;
@@ -18,17 +28,19 @@ export class TideTransition {
     this.elapsed = 0;
     this.quick = style === 'retry';
     this.returning = style === 'return';
-    this.duration = this.quick ? 0.16 : 0.27;
+    this.duration = this.quick ? .13 : .22;
     return true;
   }
 
-  step(dt: number): void {
+  step(dt: number, ready = true): void {
     if (!this.active) return;
+    this.motion += Math.max(0, dt);
     if (this.covered) {
+      if (!ready) return;
       const apply = this.swap!;
       this.swap = null;
       this.elapsed = 0;
-      this.duration = this.quick ? 0.20 : 0.31;
+      this.duration = this.quick ? .17 : .25;
       apply();
       return;
     }
@@ -38,15 +50,13 @@ export class TideTransition {
 
   reset(): void {
     this.swap = null;
-    this.elapsed = this.duration = 0;
+    this.motion = this.elapsed = this.duration = 0;
   }
 
   draw(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (!this.active) return;
-    const t = this.progress;
-    const u = t * t * (3 - 2 * t);
-    const phase = (this.revealing ? 1 + t : t) * Math.PI;
-    const rise = this.revealing ? 1 - u : u;
+    const phase = this.motion * Math.PI * 1.9;
+    const rise = this.rise;
     const margin = w * 0.23;
     const edge = h + margin - (h + 2 * margin) * rise;
     const wave = (x: number, offset = 0) => edge + w * (
@@ -95,7 +105,8 @@ export class TideTransition {
     }
     for (let i = 0; i < 32; i++) {
       const x = w * ((i * 0.618 + 0.018 * Math.sin(i + phase)) % 1);
-      const y = h * ((i * 0.367) % 1.22) - w * phase * (0.027 + 0.012 * (i % 3));
+      // Wrap outside the viewport, including on slow first-time loads.
+      const y = h * (1.09 - (i * .367 + this.motion * (.086 + .032 * (i % 3))) % 1.18);
       const r = w * (0.004 + (i % 5) * 0.004);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -110,8 +121,8 @@ export class TideTransition {
     ctx.restore();
 
     // Carry the sunrise-and-waves motif from the bottle and the gramophone.
-    if (rise <= 0.66 || this.quick) return;
-    const visibility = Math.min(1, (rise - 0.66) / 0.26);
+    const visibility = this.markOpacity;
+    if (!visibility || this.externalMark) return;
     const s = w / 390 * (0.86 + visibility * 0.14);
     ctx.save();
     ctx.translate(w / 2, h / 2 + Math.sin(phase) * 12);
@@ -135,6 +146,13 @@ export class TideTransition {
     ctx.beginPath();
     ctx.arc(0, -4, 28, Math.PI, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = '#8f5034';
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(-10, -19); ctx.lineTo(-10, -17);
+    ctx.moveTo(10, -19); ctx.lineTo(10, -17);
+    ctx.moveTo(-4, -14); ctx.quadraticCurveTo(0, -9, 4, -14);
+    ctx.stroke();
     for (let i = 0; i < 3; i++) {
       ctx.strokeStyle = ['#fff7dd', '#bdf6db', '#7fe2cd'][i];
       ctx.lineWidth = 6 - i;

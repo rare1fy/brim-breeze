@@ -260,6 +260,8 @@ function bootstrap(): void {
   boardView.setMusicPlaying(!audio.muted && save.bgmVolume > 0.01);
 
   const hud = new SalonHud();
+  const loader = HAS_DOM ? document.getElementById('sea-loader') : null;
+  hud.tide.externalMark = !!loader;
   hud.setSkuIcons(boardView.renderSkuIcons(renderer));
 
   // Preload & wake real rounded Chinese webfont immediately for crisp Canvas2D rendering
@@ -913,7 +915,7 @@ function bootstrap(): void {
 
     switch (hit.id) {
       case 'splash_continue':
-        if (splashProgress >= 0.35) {
+        if (splashProgress >= 0.35 && fontReady && hud.isReady()) {
           audio.playUiTap();
           screen = 'lobby';
           syncBackdropStage();
@@ -1808,12 +1810,16 @@ function bootstrap(): void {
     return null;
   };
 
+  let warmup: 'start' | 'pending' | 'ready' = initialScreen === 'gameplay' ? 'ready' : 'start';
+  let fullyCoveredAt = 0;
   let lastTs = plat.now();
   let lastBoardCalls = 0;
   let lastBoardTris = 0;
 
   const frame = (ts: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    // Pace the wipe by wall time, separately from the capped physics step.
+    const uiDt = Math.max(.001, Math.min(.10, (ts - lastTs) / 1000));
+    const dt = Math.min(.05, uiDt);
     lastTs = ts;
     clock += dt;
 
@@ -1826,16 +1832,18 @@ function bootstrap(): void {
     }
 
     if (hud.tide.active) {
-      hud.tide.step(dt);
+      if (!hud.tide.covered) fullyCoveredAt = ts;
+      // A driver that never reports completion must not trap navigation.
+      hud.tide.step(uiDt, warmup !== 'pending' || ts - fullyCoveredAt > 1500);
       hud.markDirty();
     }
 
-    // Auto-advance splash screen smoothly once fonts & 106 sprites finish loading
+    // Progress never reaches 100% before both the real type and the sprites are ready.
     if (screen === 'splash') {
-      const targetP = hud.isReady() ? 1.0 : Math.min(0.92, hud.kit.progress() * 0.92);
-      splashProgress = Math.min(targetP, splashProgress + dt * 0.72);
+      const targetP = hud.isReady() && fontReady ? 1 : hud.kit.progress() * .92;
+      splashProgress = Math.min(targetP, splashProgress + uiDt * 1.18);
       hud.markDirty();
-      if (splashProgress >= 0.995 && hud.isReady() && fontReady && clock > 1.35) {
+      if (splashProgress >= 0.995 && hud.isReady() && fontReady) {
         screen = 'lobby';
         syncBackdropStage();
       }
@@ -2105,7 +2113,8 @@ function bootstrap(): void {
     const autoReset = renderer.info.autoReset;
     renderer.info.autoReset = false;
     renderer.info.reset();
-    postfx.render();
+    // A fully opaque tide can animate without drawing or blurring the scene behind it.
+    if (!hud.tide.covered) postfx.render();
 
     renderer.setRenderTarget(null);
     renderer.setScissorTest(false);
@@ -2116,6 +2125,23 @@ function bootstrap(): void {
     lastBoardTris = renderer.info.render.triangles;
     renderer.info.autoReset = autoReset;
 
+    if (loader && (hud.tide.active || !loader.hidden) && hud.isReady() && fontReady) {
+      if (loader.classList.contains('boot')) loader.classList.remove('boot');
+      const opacity = hud.tide.markOpacity;
+      if (opacity > 0) {
+        loader.hidden = false;
+        loader.style.opacity = String(opacity);
+      } else {
+        loader.hidden = true;
+      }
+    }
+    if (warmup === 'start') {
+      warmup = 'pending';
+      boardView.preparePlay(renderer, postfx.composer.readBuffer)
+        .catch(err => console.warn('Shader warmup deferred to first draw', err))
+        .finally(() => { warmup = 'ready'; });
+    }
+
     plat.raf(frame);
   };
   plat.raf(frame);
@@ -2123,6 +2149,7 @@ function bootstrap(): void {
   // Automated QA & 15-Screen Verification Bus (window.__dh)
   G.__dh = {
     ready: () => hud.isReady() && fontReady,
+    warmup: () => warmup,
     travelInfo: () => ({ screen, active: hud.tide.active, revealing: hud.tide.revealing, progress: hud.tide.progress }),
     screen: (code: string) => {
       hud.tide.reset();
@@ -2137,7 +2164,8 @@ function bootstrap(): void {
       switch (code) {
         case 'U01':
           screen = 'splash';
-          splashProgress = 0.68;
+          // Leave enough headroom to capture the loading screen at the faster UI rate.
+          splashProgress = .22;
           applyWeatherMood('sunny', true);
           syncBackdropStage();
           break;
@@ -2436,4 +2464,6 @@ function bootstrap(): void {
   G.__dhready = true;
 }
 
-bootstrap();
+// Let the browser present the animated loading mark before creating the GPU resources.
+if (HAS_DOM) requestAnimationFrame(() => requestAnimationFrame(bootstrap));
+else bootstrap();

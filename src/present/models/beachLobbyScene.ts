@@ -5,14 +5,15 @@
 // - Real 3D perspective turquoise-aquamarine lagoon plane with genuine foreshortened hexagonal Voronoi caustics
 //   and organic curved lacy shoreline surf foam
 // - Silky creamy-champagne beach sand with glossy sky-reflecting wet-sand tide strip & dappled palm frond shadow
-// - Rustic 3-plank weathered driftwood coaster + soft golden backlit caustic pool + studio-glass backlit golden beer
-//   bottle (90 rising micro-bubbles, 160 condensation drops, foam meniscus, lime wedge, screen-printed crest)
+// - Rustic 3-plank weathered driftwood coaster + soft golden pool of light + mint-glass longneck
+//   with rising bubbles, a lime wedge and a smiling crown
 //   flanked by a plump pink-ivory fluted scallop shell & cream starfish
 // - Miniature anatomically intact articulated coral crab patrolling the wet tide with mirror reflection & footprints
 // - Aspect-adaptive upper-left ringed palm trunk + feathered backlit botanical palm fronds on BOTH upper corners!
 
 import * as THREE from 'three';
 import { makeCanvas } from '../../platform/index';
+import { setRoundedFont } from '../ui/spriteKit';
 import { heightCanvasToNormalTexture, makePalmShadowTexture } from '../look/materials';
 import type { BlendedWeather } from '../look/weather';
 import { BeachCrabActor } from './animalActors3d';
@@ -405,23 +406,24 @@ void main() {
 `;
 
 // ──────────────────────────────────────────────────────────────────────────────
-// 4. BACKLIT TRANSLUCENT HONEY-AMBER BEER LIQUID + STUDIO GLASS SHADERS (with sRGB colorspace!)
+// 4. Honey lager and painted mint glass
 // ──────────────────────────────────────────────────────────────────────────────
 // One turned profile drives the wall, drink, bubbles and condensation. The raised
 // crown bead sits over a smaller retaining ring, separated by a shallow groove.
+const BODY_RADIUS = .280;
 const LAGER_PROFILE: [number, number][] = [
-  [.227, .000], [.243, .006], [.253, .019], [.257, .034],
-  [.257, .062], [.254, .083], [.254, .98],
-  [.253, 1.025], [.248, 1.070], [.236, 1.104], [.216, 1.137],
-  [.181, 1.171], [.155, 1.197], [.141, 1.221], [.135, 1.248],
-  [.120, 1.365], [.094, 1.680], [.088, 1.803],
-  [.091, 1.824], [.105, 1.835], [.109, 1.849], [.106, 1.861],
-  [.092, 1.876], [.091, 1.887], [.106, 1.899], [.112, 1.918],
-  [.108, 1.935], [.099, 1.947], [.089, 1.950],
+  [.225, .000], [.251, .006], [.270, .021], [.280, .045],
+  [.282, .074], [BODY_RADIUS, .108], [BODY_RADIUS, .969],
+  [.278, 1.014], [.269, 1.060], [.252, 1.100], [.227, 1.134],
+  [.192, 1.163], [.166, 1.189], [.151, 1.216], [.143, 1.249],
+  [.128, 1.374], [.106, 1.682], [.102, 1.783],
+  [.106, 1.799], [.119, 1.812], [.122, 1.826], [.118, 1.839],
+  [.107, 1.852], [.109, 1.862], [.125, 1.875], [.132, 1.895],
+  [.132, 1.914], [.127, 1.932], [.115, 1.945], [.101, 1.950],
 ];
-const FILL_HEIGHT = 1.54;
-const WALL = .013;
-const FILL_BASE = .076;
+const FILL_HEIGHT = 1.505;
+const WALL = .018;
+const FILL_BASE = .09;
 function lagerRadius(height: number): number {
   const p = LAGER_PROFILE;
   for (let i = 1; i < p.length; i++) {
@@ -448,35 +450,27 @@ void main() {
 const BEER_LIQUID_FRAG = /* glsl */ `
 precision highp float;
 uniform float uNightMix;
+uniform float uTime;
 varying vec3 vNormalW;
 varying vec3 vViewDir;
 varying vec3 vLocalPos;
-uniform float uTime;
 
 void main() {
-  vec3 N = normalize(vNormalW);
-  vec3 V = normalize(vViewDir);
-  float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndv, 1.9);
-
-  float h = clamp((vLocalPos.y - .076) / 1.464, 0.0, 1.0);
-  // Pale malt core, warmer on the far edges and at the heel.
-  vec3 deep = vec3(.30, .073, .002);
-  vec3 gold = mix(vec3(.91,.365,.011), vec3(1.18,.616,.054), smoothstep(.0,.84,h));
-  float edge = pow(1. - ndv, .65);
-  vec3 col = mix(gold, deep, edge*.92);
-  float sun = smoothstep(.085, .18, vLocalPos.y);
-  vec3 glint = vec3(.21,.162,.024) * (.76 + .24*sin(vLocalPos.x * 13. + uTime*.73));
-  col += glint * pow(ndv, 2.) * (1.65 - sun*.81);
-  col = mix(col,vec3(1.1,.796,.185),.58*smoothstep(.93,1.,h));
-  col *= mix(vec3(1.), vec3(.45,.48,.72), uNightMix);
-  float alpha = mix(.955,.996,fresnel);
-  gl_FragColor = vec4(col, alpha);
+  float facing = abs(dot(normalize(vNormalW), normalize(vViewDir)));
+  float h = smoothstep(.10, 1.54, vLocalPos.y);
+  vec3 honey = mix(vec3(1.,.31,.024), vec3(1.15,.66,.067), h);
+  vec3 edge = mix(vec3(.81,.173,.015), vec3(1.,.40,.028), h);
+  vec3 col = mix(edge, honey, smoothstep(.23,.81,facing));
+  float warmth = .16 + .02*sin(uTime*1.3);
+  col += vec3(.12,warmth,.028)*smoothstep(.72,1.,facing);
+  col = mix(col,vec3(1.12,.83,.24),.65*smoothstep(1.40,1.51,vLocalPos.y));
+  col *= mix(vec3(1.), vec3(.46,.52,.76), uNightMix);
+  gl_FragColor = vec4(col,.96);
   #include <colorspace_fragment>
 }
 `;
 
-// Crisp crystal-clear studio glass bottle shader (clean refractive dark-cyan rim + razor studio highlight ribbons, ZERO milky fog!)
+// Short round brushstrokes follow the turned silhouette all the way up the neck.
 const BEER_GLASS_FRAG = /* glsl */ `
 precision highp float;
 uniform float uNightMix;
@@ -484,54 +478,41 @@ varying vec3 vNormalW;
 varying vec3 vViewDir;
 varying vec3 vLocalPos;
 
+float dab(vec2 p, vec2 center, vec2 radius) {
+  vec2 d = (p - center) / radius;
+  return 1. - smoothstep(.53,1.14,dot(d,d));
+}
+
 void main() {
-  vec3 N = normalize(vNormalW);
-  vec3 V = normalize(vViewDir);
-  float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndv, 1.72);
-
-  // Razor-crisp curved studio sunlight reflection ribbons along left & right glass silhouette
-  vec3 L1 = normalize(vec3(-0.78, 0.36, 0.50));
-  vec3 H1 = normalize(L1 + V);
-  float spec1 = pow(max(dot(N, H1), 0.0), 120.0);
-
-  vec3 L2 = normalize(vec3(0.82, 0.24, 0.52));
-  vec3 H2 = normalize(L2 + V);
-  float spec2 = pow(max(dot(N, H2), 0.0), 140.0) * 0.72;
-
+  float facing = abs(dot(normalize(vNormalW), normalize(vViewDir)));
   float y = vLocalPos.y;
-  float neck = smoothstep(1.36,1.56,y);
-  float crown = smoothstep(1.816,1.843,y);
-  float lip = 1. - smoothstep(.005,.017,abs(y-1.932));
-  float collar = 1. - smoothstep(.003,.012,abs(y-1.844));
-  float cut = 1. - smoothstep(.003,.014,abs(y-1.875));
-  float edge = smoothstep(.064,.75,1.-ndv);
-  float grazing = smoothstep(.53,.96,1.-ndv);
-  float heel = 1. - smoothstep(.002,.012,abs(y-.032));
-  float heelGlass = 1. - smoothstep(.062,.087,y);
-  float shoulder = smoothstep(1.06,1.115,y)*(1.-smoothstep(1.14,1.214,y));
+  float x = vLocalPos.x / max(length(vLocalPos.xz), .001);
+  float neck = smoothstep(1.46,1.60,y);
+  float lip = smoothstep(1.786,1.822,y);
+  float lipLight = 1. - smoothstep(.006,.030,abs(y-1.926));
+  float lipShade = 1. - smoothstep(.006,.029,abs(y-1.856));
+  float heel = 1. - smoothstep(.07,.116,y);
+  float edge = 1. - smoothstep(.13,.62,facing);
+  float paper = smoothstep(.12,.245,y)*(1.-smoothstep(.87,.976,y));
 
-  vec3 sky = vec3(.36,.78,.88);
-  vec3 shade = vec3(.011,.072,.109);
-  vec3 white = mix(vec3(1.72,1.69,1.53), vec3(.75,1.04,1.30), uNightMix);
-  float refraction = edge*(.42+.52*neck)+grazing*.45;
-  vec3 glassCol = mix(sky, shade, clamp(refraction+.40*crown+.66*cut,0.,.98));
+  vec3 mint = mix(vec3(.44,.96,.87), vec3(.04,.45,.48), edge);
+  vec3 glass = mix(vec3(1.0,.85,.37), mint, max(neck,heel*.63));
+  glass = mix(glass, vec3(.026,.30,.34), lipShade*.78);
+  glass *= mix(vec3(1.),vec3(.32,.46,.68),uNightMix);
 
-  // Narrow bands of reflected sky break up on the shoulder and both crown rings.
-  float stripe = smoothstep(.972,.999,dot(N,normalize(vec3(-.65,.035,.76))));
-  float thin = smoothstep(.995,.9997,dot(N,normalize(vec3(.79,.035,.61))));
-  float ribbon = (.32*stripe+.55*thin) * smoothstep(.06,.29,y);
-  float printZone = smoothstep(.13,.22,y)*(1.-smoothstep(.84,.98,y));
-  float rim = .74*lip + .54*collar + .65*heel*(1.-ndv*.57);
-  float gleam = spec1*.68 + spec2*.55 + ribbon + rim + shoulder*.135;
-  gleam *= 1.-.78*printZone;
-  glassCol = mix(glassCol, mix(vec3(.19,.064,.014),vec3(.97,.59,.083),ndv),heelGlass*.83);
-  glassCol = mix(glassCol, white, clamp(gleam,0.,1.));
-
-  float alpha = .015 + fresnel * .48 + edge*(.22+neck*.52) + .14*neck
-              + crown*.42 + cut*.64 + heel*.35 + shoulder*.085;
-  alpha = min(.966, max(alpha+heelGlass*.25,gleam));
-  gl_FragColor = vec4(glassCol, alpha);
+  vec2 p = vec2(x,y);
+  float shoulder = dab(p,vec2(-.54,1.066),vec2(.193,.077));
+  float fleck = dab(p,vec2(-.235,1.148),vec2(.088,.027));
+  float stroke = dab(p,vec2(-.615,1.49),vec2(.165,.268));
+  float stripe = dab(p,vec2(.708,1.002),vec2(.080,.124));
+  float heelLight = dab(p,vec2(-.39,.057),vec2(.46,.020));
+  float shine = shoulder*.89 + fleck*.87 + stroke*.81 + stripe*.46
+              + heelLight*.72 + lipLight*.63;
+  vec3 white = mix(vec3(1.1,1.07,.94), vec3(.70,.91,1.1), uNightMix);
+  glass = mix(glass,white,min(1.,shine*1.44));
+  float opacity = .048 + edge*.32 + neck*(.26+edge*.37)
+                + lip*.36 + lipShade*.29 + heel*.41;
+  gl_FragColor = vec4(glass, min(.96,max(shine,opacity)) * (1.-paper*.89));
   #include <colorspace_fragment>
 }
 `;
@@ -626,120 +607,94 @@ function makeSoftBlobTexture(rgbaInner: string, rgbaOuter: string): THREE.Canvas
   return tex;
 }
 
-/** Fired-on enamel. The open space between the two inks reveals the beer. */
+/** The crown and wave share a single curved label. Keep the face readable at 36 px. */
 function makeBeerLabelTexture(): THREE.CanvasTexture {
   const c = makeCanvas(384, 480);
   const ctx = c.getContext('2d')!;
-  const navy = '#102e54';
-  const ivory = '#fffef1';
-  const gold = '#f2ae23';
+  const navy = '#15446a';
+  const cream = '#fff7d9';
   ctx.translate(192, 0);
+  ctx.lineCap = ctx.lineJoin = 'round';
   const stroke = (ink: string, weight: number) => {
     ctx.strokeStyle = ink;
     ctx.lineWidth = weight;
     ctx.stroke();
   };
-  const fill = (ink: string) => { ctx.fillStyle = ink; ctx.fill(); };
-  const bead = (x: number, y: number, r: number, ink: string) => {
+  const dot = (x: number, y: number, r: number, ink: string) => {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    fill(ink);
+    ctx.fillStyle = ink;
+    ctx.fill();
   };
 
-  // Cream arch with a fan of rays and a bold, legible house mark.
+  // Cut a rounded arch out of warm paper and dip the bottom in a rolling navy wave.
   ctx.beginPath();
-  ctx.moveTo(-191, 102);
-  ctx.quadraticCurveTo(0, -23, 191, 102);
-  ctx.lineTo(191, 213);
-  ctx.quadraticCurveTo(80, 197, 48, 222);
-  ctx.quadraticCurveTo(0, 243, -48, 222);
-  ctx.quadraticCurveTo(-80, 197, -191, 213);
+  ctx.moveTo(-192, 91);
+  ctx.quadraticCurveTo(0, -41, 192, 91);
+  ctx.lineTo(192, 425);
+  ctx.quadraticCurveTo(0, 484, -192, 425);
   ctx.closePath();
-  fill(ivory);
+  stroke(cream, 22);
+  ctx.fillStyle = cream;
+  ctx.fill();
+  ctx.clip();
   ctx.beginPath();
-  ctx.moveTo(-190, 87);
-  ctx.quadraticCurveTo(0, -40, 190, 87);
-  stroke(ivory, 7);
-  ctx.beginPath();
-  ctx.moveTo(-190, 99);
-  ctx.quadraticCurveTo(0, -27, 190, 99);
-  stroke(gold, 5);
-  for (let i = -4; i <= 4; i++) {
-    const a = i * .27;
-    ctx.beginPath();
-    ctx.moveTo(18 * Math.sin(a), 83 - 18 * Math.cos(a));
-    ctx.lineTo(32 * Math.sin(a), 83 - 32 * Math.cos(a));
-    stroke(gold, 5);
-  }
-  bead(0, 80, 12, gold);
-  ctx.save();
-  ctx.scale(.86, 1);
-  ctx.textAlign = 'center';
-  ctx.font = '900 118px Georgia, "Times New Roman", serif';
+  ctx.moveTo(-192, 281);
+  ctx.bezierCurveTo(-78, 227, -20, 313, 82, 270);
+  ctx.quadraticCurveTo(142, 245, 192, 268);
+  ctx.lineTo(192, 470);
+  ctx.lineTo(-192, 470);
+  ctx.closePath();
+  stroke('#42c7b9', 32);
   ctx.fillStyle = navy;
-  ctx.fillText('Breeze', 0, 171, 386);
-  ctx.restore();
-  ctx.lineCap = 'round';
+  ctx.fill();
+  setRoundedFont(ctx, 900, 98);
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = ctx.fillStyle = cream;
+  ctx.lineWidth = 4;
+  ctx.strokeText('Breeze', 0, 385, 320);
+  ctx.fillText('Breeze', 0, 385, 320);
+
+  // A chubby three-point crown with rosy cheeks and two little glints.
+  ctx.beginPath();
+  ctx.moveTo(-83, 203);
+  ctx.lineTo(-104, 112);
+  ctx.quadraticCurveTo(-109, 92, -91, 102);
+  ctx.lineTo(-47, 128);
+  ctx.quadraticCurveTo(-39, 134, -33, 124);
+  ctx.lineTo(-10, 78);
+  ctx.quadraticCurveTo(0, 60, 10, 78);
+  ctx.lineTo(33, 124);
+  ctx.quadraticCurveTo(39, 134, 47, 128);
+  ctx.lineTo(91, 102);
+  ctx.quadraticCurveTo(109, 92, 104, 112);
+  ctx.lineTo(83, 203);
+  ctx.quadraticCurveTo(80, 225, 57, 228);
+  ctx.quadraticCurveTo(0, 236, -57, 228);
+  ctx.quadraticCurveTo(-80, 225, -83, 203);
+  stroke('#bd651b', 18);
+  const gold = ctx.createLinearGradient(0, 100, 0, 218);
+  gold.addColorStop(0, '#ffdf4b');
+  gold.addColorStop(1, '#ffab22');
+  ctx.fillStyle = gold;
+  ctx.fill();
   for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.scale(side, 1);
+    dot(side * 57, 193, 13, '#ff774c');
+    dot(side * 38, 168, 11, '#57321c');
+    dot(side * 38 - 3, 164, 3.6, cream);
+    const x = 146 * side, y = side === 1 ? 141 : 182;
     ctx.beginPath();
-    ctx.moveTo(22, 203);
-    ctx.quadraticCurveTo(86, 183, 173, 194);
-    stroke(navy, 4);
-    for (let i = 0; i < 5; i++) {
-      const x = 70 + i * 18;
-      const y = 306 - i * 14;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x - 17, y - 13, x - 3, y - 36);
-      ctx.quadraticCurveTo(x + 7, y - 22, x, y);
-      fill(ivory);
-      ctx.beginPath();
-      ctx.moveTo(x, y + 5);
-      ctx.quadraticCurveTo(x + 19, y - 5, x + 36, y + 6);
-      ctx.quadraticCurveTo(x + 16, y + 15, x, y + 5);
-      fill(ivory);
-    }
-    ctx.restore();
+    ctx.moveTo(x, y - 30);
+    ctx.quadraticCurveTo(x + 4, y - 5, x + 26, y);
+    ctx.quadraticCurveTo(x + 4, y + 5, x, y + 30);
+    ctx.quadraticCurveTo(x - 4, y + 5, x - 26, y);
+    ctx.quadraticCurveTo(x - 4, y - 5, x, y - 30);
+    ctx.fillStyle = '#ffae21';
+    ctx.fill();
   }
-  // Crown above the tide. A deep-blue foot and two wave cuts carry the coastal colours.
   ctx.beginPath();
-  ctx.moveTo(-43, 295);
-  ctx.lineTo(-59, 244);
-  ctx.lineTo(-24, 267);
-  ctx.lineTo(0, 226);
-  ctx.lineTo(24, 267);
-  ctx.lineTo(59, 244);
-  ctx.lineTo(43, 295);
-  ctx.closePath();
-  ctx.lineJoin = 'round';
-  stroke(navy, 10);
-  fill(gold);
-  for (const i of [-1, 0, 1]) {
-    bead(i * 58, 218 + Math.abs(i) * 22, 9, navy);
-    bead(i * 58, 218 + Math.abs(i) * 22, 5, ivory);
-  }
-  bead(0, 273, 9, ivory);
-  ctx.fillStyle = navy;
-  ctx.fillRect(-46, 303, 92, 8);
-  ctx.beginPath();
-  ctx.moveTo(-192, 302);
-  ctx.quadraticCurveTo(0, 360, 192, 302);
-  ctx.lineTo(192, 430);
-  ctx.quadraticCurveTo(0, 459, -192, 430);
-  ctx.closePath();
-  stroke(ivory, 8);
-  fill(navy);
-  ctx.fillStyle = ivory;
-  ctx.font = 'bold 55px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('L A G E R', 0, 391, 279);
-  ctx.beginPath();
-  ctx.moveTo(-108, 412);
-  ctx.bezierCurveTo(-60, 392, -15, 431, 30, 413);
-  ctx.quadraticCurveTo(76, 398, 108, 413);
-  stroke(gold, 7);
+  ctx.arc(0, 176, 15, .22, Math.PI - .22);
+  stroke('#57321c', 9);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -1241,9 +1196,9 @@ export class BeachLobbyScene {
       new THREE.Vector2(0, .021),
       new THREE.Vector2(.194, .005),
       ...LAGER_PROFILE.map(([r, y]) => new THREE.Vector2(r, y)),
-      new THREE.Vector2(.077, 1.949),
-      new THREE.Vector2(.070, 1.941),
-      new THREE.Vector2(.070, 1.867),
+      new THREE.Vector2(.087, 1.949),
+      new THREE.Vector2(.080, 1.941),
+      new THREE.Vector2(.080, 1.867),
     ];
     const glassGeo = new THREE.LatheGeometry(glassPts, 40);
     const glassMat = new THREE.ShaderMaterial({
@@ -1261,22 +1216,20 @@ export class BeachLobbyScene {
     // Thick heavy sculpted refractive glass punt base cushion grounding the bottle onto the wood coaster
     const puntPts = [
       new THREE.Vector2(0, .024),
-      new THREE.Vector2(.211, .001),
-      new THREE.Vector2(.242, .019),
-      new THREE.Vector2(.247, .038),
-      new THREE.Vector2(.240, .082),
-      new THREE.Vector2(.205, .074),
+      new THREE.Vector2(.219, .001),
+      new THREE.Vector2(.254, .024),
+      new THREE.Vector2(.268, .044),
+      new THREE.Vector2(.263, .091),
+      new THREE.Vector2(.220, .080),
       new THREE.Vector2(0, .080),
     ];
     const baseRim = new THREE.Mesh(
       new THREE.LatheGeometry(puntPts, 32),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xe9cf88,
-        roughness: 0.14,
-        metalness: 0.02,
-        clearcoat: 0.9,
+      new THREE.MeshStandardMaterial({
+        color: 0xffdb8a,
+        roughness: .45,
         transparent: true,
-        opacity: 0.22,
+        opacity: .5,
         depthWrite: false,
       }),
     );
@@ -1287,7 +1240,7 @@ export class BeachLobbyScene {
     // 2. Luminous Backlit Golden-Honey Lager Liquid Core!
     const liqPts = [
       new THREE.Vector2(0, FILL_BASE),
-      new THREE.Vector2(.229, FILL_BASE),
+      new THREE.Vector2(.243, FILL_BASE),
       ...LAGER_PROFILE.filter(([, y]) => y > FILL_BASE && y < FILL_HEIGHT)
         .map(([r, y]) => new THREE.Vector2(r - WALL, y)),
       new THREE.Vector2(lagerRadius(FILL_HEIGHT) - WALL, FILL_HEIGHT),
@@ -1307,19 +1260,15 @@ export class BeachLobbyScene {
     liqMesh.renderOrder = 3;
     grp.add(liqMesh);
 
-    // 3. 90 Crisp Effervescent Fizzy Micro-Bubbles streaming gracefully upward inside the golden lager!
-    const bubGeo = new THREE.SphereGeometry(1.0, 5, 3);
-    const bubMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfff5d0,
-      emissive: 0xffde88,
-      emissiveIntensity: 0.35,
-      roughness: 0.08,
-      clearcoat: 1.0,
+    // A few large pearls travel through the honey instead of a noisy white fizz.
+    const bubGeo = new THREE.SphereGeometry(1, 8, 5);
+    const bubMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8cc,
       transparent: true,
-      opacity: 0.72,
+      opacity: .65,
       depthWrite: false,
     });
-    const bubCount = 90;
+    const bubCount = 16;
     this.beerBubbles = new THREE.InstancedMesh(bubGeo, bubMat, bubCount);
     this.beerBubbles.renderOrder = 4;
     this.beerBubbleSpecs.length = 0;
@@ -1331,10 +1280,10 @@ export class BeachLobbyScene {
     for (let i = 0; i < bubCount; i++) {
       this.beerBubbleSpecs.push({
         angle: rndB() * Math.PI * 2,
-        radialFrac: 0.14 + rndB() * 0.76,
+        radialFrac: .11 + rndB() * .59,
         y: .1 + rndB() * (FILL_HEIGHT - .12),
-        speed: .16 + rndB() * .26,
-        size: .002 + Math.pow(rndB(), 2) * .0054,
+        speed: .13 + rndB() * .16,
+        size: .008 + rndB() * .009,
         wobbleAmp: 0.005 + rndB() * 0.010,
         wobbleFreq: 2.2 + rndB() * 2.8,
         phase: rndB() * Math.PI * 2,
@@ -1348,7 +1297,7 @@ export class BeachLobbyScene {
       {
         map: foamTex.map,
         normalMap: foamTex.normalMap,
-        normalScale: new THREE.Vector2(0.9, 0.9),
+        normalScale: new THREE.Vector2(.34, .34),
         color: 0xffffff,
         emissive: 0xfff0cc,
         emissiveIntensity: 0.18,
@@ -1386,12 +1335,12 @@ export class BeachLobbyScene {
     grp.add(foamMesh);
 
     // The crest follows the cylindrical wall without covering the heel or shoulder.
-    const labelGeo = new THREE.CylinderGeometry(.255, .255, .795, 36, 1, true, -1.17, 2.34);
+    const labelGeo = new THREE.CylinderGeometry(BODY_RADIUS + .002, BODY_RADIUS + .002, .80, 36, 1, true, -1.17, 2.34);
     const labelMat = new THREE.MeshStandardMaterial({
       map: makeBeerLabelTexture(),
       transparent: true,
       depthWrite: false,
-      roughness: .46,
+      roughness: .72,
       metalness: 0.0,
     });
     const labelMesh = new THREE.Mesh(labelGeo, labelMat);
@@ -1399,65 +1348,43 @@ export class BeachLobbyScene {
     labelMesh.renderOrder = 5;
     grp.add(labelMesh);
 
-    // 6. 160 Glistening Flattened Chilled Condensation Micro-Droplets & Tiny Drip Trails clinging to glass!
-    const dropGeo = new THREE.SphereGeometry(0.0085, 5, 3);
-    const dropMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.02,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.66,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      depthWrite: false,
-    });
-    const dropCount = 160;
-    const drops = new THREE.InstancedMesh(dropGeo, dropMat, dropCount);
+    // Group the cool beads into a few pairs, leaving the face and lettering clear.
+    const beads = [
+      [.25, 1.124, .018], [.49, 1.098, .012],
+      [.86, 1.01, .016], [-.79, .956, .015], [-.81, .914, .010],
+      [.64, .169, .014], [.51, .14, .009],
+    ];
+    const drops = new THREE.InstancedMesh(bubGeo, bubMat, beads.length);
     const dummy = new THREE.Object3D();
-    let seed = 42421;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    for (let i = 0; i < dropCount; i++) {
-      let y = 0.12 + rnd() * 1.56;
-      const ang = .065 + rnd() * (Math.PI - .13);
-      if (y > .17 && y < .95 && Math.sin(ang) > .31) {
-        y = .964 + rnd() * .74;
-      }
-      const r = lagerRadius(y);
-      const isTeardrop = i % 7 === 0;
-      const sc = isTeardrop ? .60 + rnd() * .51 : .25 + rnd() * .52;
-      dummy.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
-      dummy.rotation.set(0, -ang, 0);
-      // Flattened hemispherical water beads hugging the curved glass surface!
-      dummy.scale.set(sc * 0.38, sc * (isTeardrop ? 1.55 : 1.15), sc * 0.86);
+    beads.forEach(([angle, y, r], i) => {
+      const radius = lagerRadius(y);
+      dummy.position.set(Math.sin(angle) * radius, y, Math.cos(angle) * radius);
+      dummy.rotation.y = angle;
+      dummy.scale.set(r, r * 1.18, r * .42);
       dummy.updateMatrix();
       drops.setMatrixAt(i, dummy.matrix);
-    }
-    drops.instanceMatrix.needsUpdate = true;
+    });
     drops.renderOrder = 7;
     grp.add(drops);
 
     // Cut tip inside the opening and rind resting on the right-hand lip.
-    const limeGrp = buildSculptedLimeWedge(.181, .71);
-    limeGrp.position.set(-.006, 2.089, -.007);
+    const limeGrp = buildSculptedLimeWedge(.208, .79);
+    limeGrp.position.set(.002, 2.100, -.007);
     limeGrp.rotation.set(.07, -.57, -.30);
     limeGrp.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.renderOrder = 5;
     });
     grp.add(limeGrp);
 
-    // Subtle crisp glass rim shadow collar right around the bottle neck opening so the glass mouth reads sharply!
+    // A milky rolled lip keeps the opening visible against the high clouds.
     const rimRing = new THREE.Mesh(
-      new THREE.TorusGeometry(.093, .014, 8, 36),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xdaf4ff,
-        roughness: 0.08,
-        metalness: 0.05,
-        clearcoat: 1.0,
+      new THREE.TorusGeometry(.107, .018, 8, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0xd3fff3,
+        roughness: .42,
         transparent: true,
-        opacity: 0.52,
+        opacity: .63,
+        depthWrite: false,
       }),
     );
     rimRing.rotation.x = Math.PI * 0.5;

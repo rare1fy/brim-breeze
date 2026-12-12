@@ -248,8 +248,8 @@ export class NarratorOverlayController {
     const avatarCx = stripLeft + avatarSz * 0.49;
     const avatarCy = topY + avatarSz * 0.50 + exitShiftY;
 
-    // Speech bubble sits strictly ABOVE the speaking avatar layer so its cream edge & tail cleanly overlap the medallion!
-    const bubbleX = stripLeft + avatarSz * 0.84 + 6 * s;
+    // The pointer ends at the portrait rim, outside the face even during a mood change.
+    const bubbleX = stripLeft + avatarSz + 12 * s;
     const bubbleW = Math.max(172, stripLeft + maxStripW - bubbleX);
     const bubbleH = Math.round((isShort ? 58 : 64) * s);
     const bubbleY = avatarCy - bubbleH * 0.46;
@@ -324,35 +324,37 @@ export class NarratorOverlayController {
 
     ctx.save();
     ctx.globalAlpha *= bubAlpha;
-    const anchorX = bubbleX - 4 * s;
+    const anchorX = bubbleX - 9 * s;
     const anchorY = bubbleY + bubbleH * 0.46;
     ctx.translate(anchorX, anchorY);
     ctx.scale(bubScaleX, bubScaleY);
     ctx.translate(-anchorX, -anchorY);
 
-    const r = Math.min(20 * s, bubbleH * 0.36);
-
-    // Soft warm drop shadow + matte cream body
+    // One closed contour casts one shadow. An overlapping triangle would leave
+    // a straight seam and a second shadow inside the cream during a fade.
+    const r = Math.min(20 * s, bubbleH * .30);
+    const right = bubbleX + bubbleW, bottom = bubbleY + bubbleH;
+    const cy = anchorY, tip = anchorX;
+    ctx.beginPath();
+    ctx.moveTo(bubbleX, cy - bubbleH * .15);
+    ctx.arcTo(bubbleX, bubbleY, right, bubbleY, r);
+    ctx.arcTo(right, bubbleY, right, bottom, r);
+    ctx.arcTo(right, bottom, bubbleX, bottom, r);
+    ctx.arcTo(bubbleX, bottom, bubbleX, bubbleY, r);
+    ctx.lineTo(bubbleX, cy + bubbleH * .16);
+    ctx.bezierCurveTo(bubbleX, cy + 5 * s, tip + 3 * s, cy + 4 * s, tip, cy + 1.5 * s);
+    ctx.quadraticCurveTo(tip - 2 * s, cy, tip, cy - 1.5 * s);
+    ctx.bezierCurveTo(tip + 3 * s, cy - 4 * s, bubbleX, cy - 5 * s, bubbleX, cy - bubbleH * .15);
+    ctx.closePath();
     ctx.save();
     ctx.shadowColor = 'rgba(42, 78, 102, 0.22)';
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 3.5;
-    roundRectPath(ctx, bubbleX, bubbleY, bubbleW, bubbleH, r);
     ctx.fillStyle = '#fffdf5';
-    ctx.fill();
-
-    // Cute left-pointing rounded speech tail sitting cleanly on top of the portrait rim!
-    ctx.beginPath();
-    ctx.moveTo(bubbleX + 4, bubbleY + bubbleH * 0.32);
-    ctx.quadraticCurveTo(bubbleX - 11 * s, bubbleY + bubbleH * 0.44, bubbleX - 12 * s, bubbleY + bubbleH * 0.47);
-    ctx.quadraticCurveTo(bubbleX - 10 * s, bubbleY + bubbleH * 0.54, bubbleX + 4, bubbleY + bubbleH * 0.63);
-    ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    // Clipped inner rolling coastal pastel wave along the bottom rim of the bubble
     ctx.save();
-    roundRectPath(ctx, bubbleX, bubbleY, bubbleW, bubbleH, r);
     ctx.clip();
     ctx.fillStyle = waveCss;
     ctx.beginPath();
@@ -392,7 +394,7 @@ export class NarratorOverlayController {
     }
 
     // Crisp live BrimBreezeRounded Rich-Text Chinese copy with colored keywords + subtle looping Q-弹 bounce!
-    const textPadL = 13 * s;
+    const textPadL = 11 * s;
     const textPadR = 14 * s;
     const maxTextW = Math.max(110, bubbleW - textPadL - textPadR);
     const fontSize = Math.max(11.4, Math.min(13.2, bubbleH * 0.205));
