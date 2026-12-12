@@ -721,7 +721,6 @@ export class SalonBoardView {
   /** Rebuilds the entire 3D Miami beach bar, coasters, trays, gift boxes, cloches, and bottom hand for a snapshot. */
   syncSnapshot(snap: GameSnapshot, animateHandEntry = false, keepParticles = false): void {
     this.clearRunningAnims();
-    this.clearGroup(this.envGroup);
     this.clearGroup(this.boardGroup);
     this.clearGroup(this.itemsGroup);
     this.clearGroup(this.handGroup);
@@ -733,6 +732,7 @@ export class SalonBoardView {
     this.selectedHandIndex = -1;
     this.dragHoverCell = null;
 
+    const rebuildBar = !this.barRig || this.rows !== snap.rows || this.cols !== snap.cols;
     this.rows = snap.rows;
     this.cols = snap.cols;
     this.boardW = this.cols * CELL_STEP_X;
@@ -740,14 +740,18 @@ export class SalonBoardView {
     this.dockZ = this.boardD * 0.5 + DOCK_OFFSET_Z;
 
     this.studio.positionBarLights(this.boardW, this.boardD);
-    this.barRig = this.propFactory.createCafeEnvironment(this.boardW, this.boardD);
-    this.envGroup.add(this.barRig.root);
+    // Keep the counter and its spinning turntable alive across moves and undo.
+    if (rebuildBar) {
+      this.barRig?.dispose();
+      this.clearGroup(this.envGroup);
+      this.barRig = this.propFactory.createCafeEnvironment(this.boardW, this.boardD);
+      this.envGroup.add(this.barRig.root);
+    }
     this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
     this.resize(this.viewW, this.viewH);
 
-    // Build board cells + single merged gold coaster rim mesh for the entire grid
+    // The pocket and its rolled rim share one instanced mesh.
     this.cells = [];
-    const rimPositions: Array<[number, number]> = [];
     for (let r = 0; r < snap.rows; r++) {
       const rowVis: (BoardCellVisual | null)[] = [];
       for (let c = 0; c < snap.cols; c++) {
@@ -757,7 +761,6 @@ export class SalonBoardView {
           continue;
         }
         const pos = this.cellWorldPos(r, c);
-        rimPositions.push([pos.x, pos.z]);
         const coaster = this.propFactory.createCoaster();
         coaster.root.position.copy(pos);
         this.boardGroup.add(coaster.root);
@@ -839,9 +842,6 @@ export class SalonBoardView {
         }
       }
     }
-
-    const mergedRims = this.propFactory.createMergedCoasterRims(rimPositions);
-    if (mergedRims) this.boardGroup.add(mergedRims);
 
     this.rebuildHandVisuals(snap, animateHandEntry);
   }
@@ -1930,7 +1930,7 @@ export class SalonBoardView {
           this.vfx.starBurst(cl.cloche.root.position, '#88e4c4', 2);
         }
         cl.t = Math.min(1, (this.animTimer - cl.delay) / 0.35);
-        cl.cloche.dome.position.y = 0.042 + cl.t * 1.4;
+        cl.cloche.dome.position.y = 0.066 + cl.t * 1.4;
         cl.cloche.root.scale.setScalar(Math.max(0.01, 1 - cl.t));
       }
 

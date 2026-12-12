@@ -512,7 +512,7 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
   // Draw once into each recess texture so it stays beneath trays and hover feedback.
   ctx.save();
   ctx.translate(size / 2, size / 2);
-  ctx.scale(1, -1.32);
+  ctx.scale(1, 1.32);
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   for (const dy of [2.7, 0]) {
@@ -531,7 +531,7 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
     ctx.stroke();
   }
   ctx.restore();
-  const edgeW = 56;
+  const edgeW = 46;
   const drawShadeEdge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number, a0: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
     g.addColorStop(0, `rgba(99, 51, 36, ${a0})`);
@@ -547,9 +547,9 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
     ctx.fillStyle = g;
     ctx.fillRect(rx, ry, rw, rh);
   };
-  drawShadeEdge(0, 0, 0, edgeW, 0, 0, size, edgeW, 0.77);
+  drawShadeEdge(0, 0, 0, edgeW, 0, 0, size, edgeW, 0.62);
   drawShadeEdge(0, 0, edgeW, 0, 0, 0, edgeW, size, 0.58);
-  drawLitEdge(0, size, 0, size - 28, 0, size - 28, size, 28, 0.48);
+  drawLitEdge(0, size, 0, size - 28, 0, size - 28, size, 28, 0.32);
   drawLitEdge(size, 0, size - 28, 0, size - 28, 0, 28, size, 0.38);
 
   const tex = new THREE.CanvasTexture(c);
@@ -620,6 +620,25 @@ export function enhanceSoftFoodPbr(
   };
 }
 
+/** Profiled dishes use a glaze mask in the surface geometry. Keep the map and the
+ * coloured rim in one draw, including when the player changes table finishes. */
+function applyCounterFinish(mat: THREE.MeshStandardMaterial, lip: THREE.Color) {
+  const compile = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => key + '_relief';
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer);
+    shader.uniforms.uLipTint = { value: lip };
+    shader.vertexShader = 'attribute vec2 finish; varying vec2 vFinish;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish = finish;');
+    shader.fragmentShader = 'varying vec2 vFinish; uniform vec3 uLipTint;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, uLipTint, vFinish.y) *
+          mix(vec3(0.91, 0.81, 0.78), vec3(1.0), clamp(vFinish.x, 0.0, 1.0)) * vFinish.x;
+      `);
+  };
+}
+
 /** Upgrades transparent glass into clean airy daylight crystal (shared uniform shader -> 1 compiled WebGL program!). */
 function enhanceCrystalGlass(
   mat: THREE.MeshPhysicalMaterial,
@@ -663,6 +682,14 @@ function enhanceCrystalGlass(
         gl_FragColor.a = max(gl_FragColor.a, 0.69 * crystal);
         // Paired softbox highlights on the top of the cloche, away from the number.
         float dome = smoothstep(0.33,0.48,vVessel.y);
+        // Cool edge refraction opposite a warm grazing glint. Leave a clear window over the numeral.
+        float radius = length(vVessel.xz);
+        float bell = smoothstep(0.20, 0.32, radius);
+        float rolled = (1.0 - smoothstep(0.004, 0.015, abs(vVessel.y-0.021))) * bell;
+        float strip = smoothstep(0.966, 0.998, dot(N,normalize(vec3(0.86,0.14,0.48)))) * bell;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.14,0.73,0.73), bell * wall * 0.54);
+        gl_FragColor.rgb += vec3(0.72,0.92,1.0) * (strip * 0.92 + rolled * 0.34);
+        gl_FragColor.a = max(gl_FragColor.a, max(strip * 0.58, rolled * 0.56));
         float sheen = smoothstep(0.979, 0.996, dot(N,normalize(vec3(-0.51,0.58,0.63))));
         sheen += 0.7 * smoothstep(0.995,0.999,dot(N,normalize(vec3(-0.28,0.61,0.74))));
         gl_FragColor.rgb += vec3(1.20,1.14,1.06) * sheen * dome;
@@ -1196,10 +1223,10 @@ function createThemeTrayTextures(theme: TableThemeId): {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     // Delicate warm biscuit inner glaze edge
-    ctx.strokeStyle = 'rgba(71, 156, 146, 0.72)';
+    ctx.strokeStyle = 'rgba(57, 150, 144, 0.80)';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.roundRect(30, 30, size - 60, size - 60, 72);
+    ctx.roundRect(32, 39, size - 64, size - 78, 67);
     ctx.stroke();
   } else if (theme === 'mosaic_tile') {
     // Clean warm cream-porcelain Mediterranean stoneware with crisp Aegean teal hand-painted rim stripe & corner dots!
@@ -1308,12 +1335,12 @@ function createThemeTrayTextures(theme: TableThemeId): {
     for (const fz of zs) {
       const cx = fx * size;
       const cy = fz * size;
-      const rx = 54;
-      const ry = 62;
+      const rx = 57;
+      const ry = 71;
       ctx.beginPath();
       const well = ctx.createLinearGradient(cx, cy-ry, cx, cy+ry);
-      well.addColorStop(0, 'rgba(124,77,45,0.22)');
-      well.addColorStop(.25, 'rgba(155,97,68,0.12)');
+      well.addColorStop(0, 'rgba(105,76,57,0.30)');
+      well.addColorStop(.25, 'rgba(167,118,89,0.16)');
       well.addColorStop(.84, 'rgba(190,148,87,0.04)');
       well.addColorStop(1, 'rgba(255,255,250,0.84)');
       ctx.fillStyle = well;
@@ -1326,7 +1353,7 @@ function createThemeTrayTextures(theme: TableThemeId): {
             ? 'rgba(104, 152, 164, 0.28)'
             : theme === 'rattan_linen'
               ? 'rgba(154, 108, 64, 0.28)'
-              : 'rgba(194, 174, 148, 0.52)';
+              : 'rgba(172, 151, 124, 0.5)';
       ctx.lineWidth = 3.5;
       ctx.stroke();
       ctxB.fillStyle = '#6c6c6c';
@@ -1920,7 +1947,7 @@ export function createSalonMaterials(): SalonMaterialBank {
     envMapIntensity: 0.80,
     depthWrite: false,
   });
-  enhanceCrystalGlass(clocheMat, 0.065, 0.46, 0.26);
+  enhanceCrystalGlass(clocheMat, 0.034, 0.58, 0.34);
 
   const trayPorcelainMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1947,7 +1974,7 @@ export function createSalonMaterials(): SalonMaterialBank {
   enhanceSoftFoodPbr(trayBodyMat, 0.06, 0.09);
 
   const trayRimMat = new THREE.MeshStandardMaterial({
-    color: 0xcce5d9,
+    color: 0x77cebd,
     roughness: 0.46,
     metalness: 0.0,
     envMapIntensity: 0.36,
@@ -2083,6 +2110,9 @@ export function createSalonMaterials(): SalonMaterialBank {
     };
   }
 
+  applyCounterFinish(coasterBaseMat, goldRimMat.color);
+  applyCounterFinish(trayBodyMat, trayRimMat.color);
+
   const coasterHoverMat = new THREE.MeshStandardMaterial({
     map: pocketTex,
     color: 0x9cf0dc,
@@ -2114,7 +2144,7 @@ export function createSalonMaterials(): SalonMaterialBank {
     trayBodyTint: 0xffffff,
     trayBodyRoughness: 0.44,
     trayBodyClearcoat: 0.10,
-    trayRimTint: 0xcce5d9,
+    trayRimTint: 0x77cebd,
     trayRimRoughness: 0.46,
   };
   const themePacks: Partial<Record<TableThemeId, TableThemePack>> = {

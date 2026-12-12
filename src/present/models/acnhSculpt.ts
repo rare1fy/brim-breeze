@@ -2606,3 +2606,63 @@ export function buildAcnhWildflower(petalColor = 0xffe458, centerColor = 0xff9f3
   grp.add(new THREE.Mesh(buildAcnhWildflowerGeo(petalColor, centerColor), mat));
   return grp;
 }
+
+/** Follow a turned profile around a rounded rectangle. The centre of each corner
+ * stays fixed as the rim rolls inward, so its width is constant even on the bends.
+ * A baked shade and a glaze mask let the clay body and lip share a single draw. */
+export function buildCounterRelief(
+  w: number, d: number, radius: number,
+  profile: readonly (readonly [inset: number, height: number, shade: number, glaze: number])[],
+  steps = 5,
+): THREE.BufferGeometry {
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], finish: number[] = [];
+  const indices: number[] = [];
+  const ring = (steps + 1) * 4;
+  const vertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number, shade: number, glaze: number) => {
+    positions.push(x, y, z);
+    normals.push(nx, ny, nz);
+    uvs.push(0.5 + x / w, 0.5 - z / d);
+    finish.push(shade, glaze);
+  };
+  for (let i = 0; i < profile.length; i++) {
+    const [inset, y, shade, glaze] = profile[i];
+    const lo = profile[Math.max(i - 1, 0)], hi = profile[Math.min(i + 1, profile.length - 1)];
+    const slope = (p: readonly number[], q: readonly number[]) => Math.atan2(q[0] - p[0], q[1] - p[1]);
+    const angle = i === 0 ? -Math.PI / 2 : i === profile.length - 1 ? Math.PI / 2 :
+      (slope(lo, profile[i]) + slope(profile[i], hi)) * 0.5;
+    for (let j = 0; j < ring; j++) {
+      const corner = Math.floor(j / (steps + 1));
+      const a = (corner + (j % (steps + 1)) / steps) * Math.PI / 2;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const x = (corner === 1 || corner === 2 ? -1 : 1) * (w / 2 - radius);
+      const z = (corner >= 2 ? -1 : 1) * (d / 2 - radius);
+      vertex(x + (radius - inset) * dx, y, z + (radius - inset) * dz,
+        dx * Math.cos(angle), Math.sin(angle), dz * Math.cos(angle), shade, glaze);
+      if (i > 0) {
+        const a = (i - 1) * ring + j, b = (i - 1) * ring + (j + 1) % ring;
+        indices.push(a, a + ring, b, b, a + ring, b + ring);
+      }
+    }
+  }
+  for (const i of [0, profile.length - 1]) {
+    const [, y, shade, glaze] = profile[i];
+    const centre = positions.length / 3;
+    vertex(0, y, 0, 0, i ? 1 : -1, 0, shade, glaze);
+    for (let j = 0; j < ring; j++) {
+      const a = i * ring + j, b = i * ring + (j + 1) % ring;
+      indices.push(centre, i ? b : a, i ? a : b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('finish', new THREE.Float32BufferAttribute(finish, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/** Lathed, rounded section for tiny glazed ceramics and turned wood. */
+export function turnCeramic(section: [number, number][], segments = 20): THREE.LatheGeometry {
+  return new THREE.LatheGeometry(section.map(([r, y]) => new THREE.Vector2(r, y)), segments);
+}

@@ -6,7 +6,7 @@
 //   and organic curved lacy shoreline surf foam
 // - Silky creamy-champagne beach sand with glossy sky-reflecting wet-sand tide strip & dappled palm frond shadow
 // - Rustic 3-plank weathered driftwood coaster + soft golden backlit caustic pool + studio-glass backlit golden beer
-//   bottle (72 rising micro-bubbles, 110 condensation drops, creamy foam meniscus, lime wedge, sunrise-wave label)
+//   bottle (90 rising micro-bubbles, 160 condensation drops, creamy foam meniscus, lime wedge, sunrise-wave label)
 //   flanked by a plump pink-ivory fluted scallop shell & cream starfish
 // - Miniature anatomically intact articulated coral crab patrolling the wet tide with mirror reflection & footprints
 // - Aspect-adaptive upper-left ringed palm trunk + feathered backlit botanical palm fronds on BOTH upper corners!
@@ -155,7 +155,7 @@ void main() {
   }
 
   // Sculpted volumetric ACNH cumulus clusters positioned cleanly like ref_3d_beach_lobby_v2!
-  float drift = mod(uTime * 0.0038, 1.8);
+  float drift = uTime * 0.0038;
   vec2 cp = vec2((uv.x - 0.5) * max(0.85, uAspect * 1.28), uv.y - hor);
   float cl = 0.0;
   float cShade = 1.0;
@@ -165,10 +165,10 @@ void main() {
   float c1 = puffCloud(cp, vec2(mod(-0.28 + drift * 0.35 + 0.9, 1.8) - 0.9, 0.36), 0.145, sh);
   if (c1 > cl) { cl = c1; cShade = sh; }
   // Lower-left airy puff gently above the distant green islet
-  float c2 = puffCloud(cp, vec2(mod(-0.22 + drift * 0.28 + 0.9, 1.8) - 0.9, 0.068), 0.085, sh);
+  float c2 = puffCloud(cp, vec2(mod(-0.19 + drift * 0.28 + 0.9, 1.8) - 0.9, 0.058), 0.060, sh);
   if (c2 > cl) { cl = c2; cShade = sh; }
   // Right-horizon billowing cloud bank rising behind the sailboat
-  float c3 = puffCloud(cp, vec2(mod(0.32 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.080), 0.118, sh);
+  float c3 = puffCloud(cp, vec2(mod(0.22 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.053), 0.081, sh);
   if (c3 > cl) { cl = c3; cShade = sh; }
   // Upper-right wispy puff near top-right fronds
   float c4 = puffCloud(cp, vec2(mod(0.34 + drift * 0.42 + 0.9, 1.8) - 0.9, 0.33), 0.100, sh);
@@ -338,7 +338,7 @@ void main() {
   // A thin scalloped lip, draining holes and a second broken wave.
   float laceNoise = fbm(vec2(wx * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
   float foamWave = seaDist + (laceNoise - 0.5) * 0.44 + sin(wx * 5.0 + uTime) * 0.065;
-  float mainLip = smoothstep(-0.04, 0.07, foamWave) * (1.0 - smoothstep(0.12, 0.61, foamWave));
+  float mainLip = smoothstep(-0.01, 0.04, foamWave) * (1.0 - smoothstep(0.10, 0.57, foamWave));
   float holes = noise(vec2(wx * 18.0, seaDist * 9.0 - uTime * 0.58));
   float lacyCut = mainLip * (1.0 - 0.79 * smoothstep(0.40, 0.67, holes) * smoothstep(0.1, 0.3, foamWave));
   float breaker = abs(foamWave - 0.98 + sin(wx*4.2 + uTime*0.7)*0.14);
@@ -347,7 +347,12 @@ void main() {
   float flecks = smoothstep(.63,.78,froth)*smoothstep(.35,.58,holes);
   foamAmt = clamp(foamAmt + .74*flecks*(1.-smoothstep(.24,1.08,foamWave))
        *smoothstep(-.09,.06,foamWave),0.,1.);
-  col = mix(col, uFoamColor * (1.03 + froth*.34), foamAmt);
+  // A warm, translucent film shows the bottom through the holes in the receding wave.
+  float bottom = (1.-smoothstep(.02,1.24,foamWave)) * (1.-uNightMix);
+  col = mix(col, vec3(.92,.65,.41)*uFoamColor, bottom*(.66+.18*holes));
+  float rim = 1.-smoothstep(.015,.05,abs(foamWave-.045));
+  float tuft = smoothstep(.27,.68,laceNoise+.3*froth) * (1.-smoothstep(.12,.47,foamWave));
+  col = mix(col, uFoamColor*(.87 + .34*froth + .33*tuft + .17*rim), foamAmt);
 
   // Soft atmospheric perspective blending cleanly into the sky horizon at z -> -45!
   float horFog = smoothstep(0.42, 1.0, clamp(seaDist / 41.0, 0.0, 1.0));
@@ -388,11 +393,11 @@ void main() {
   // Slightly wider reflective mirror tide pool on the right side (under our coral crab, like ref_3d_beach_lobby_v2!)
   float rightPool = smoothstep(-0.4, 0.55, wx) * 0.35 + 0.65;
   float sheen = smoothstep(0.0, 0.65, 1.0 - abs(shoreDist - 0.32) * 1.15);
-  float wash = .5+.5*sin(82.*wz + 3.4*sin(wx*8.0) + uTime * 1.4);
+  float wash = .5+.5*sin(52.*shoreDist + 3.4*sin(wx*8.0) + uTime * 1.4);
   float edge = exp(-abs(shoreDist+tide-.71)*72.);
-  vec3 col = mix(uWetSandBase, uSkyReflect, 0.19 + sheen * (0.21 + .085*wash));
-  col += uSkyReflect * (.18*edge + .08*pow(wash,12.)*sheen);
-  float alpha = band * rightPool * 0.86;
+  vec3 col = mix(uWetSandBase, uSkyReflect, 0.11 + sheen * (0.26 + .024*wash));
+  col += uSkyReflect * (.25*edge + .03*pow(wash,12.)*sheen);
+  float alpha = band * rightPool * 0.66;
 
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
@@ -437,9 +442,11 @@ void main() {
 
   vec3 baseCol = mix(honeyAmber, sunlitGold, smoothstep(0.0, 0.78, h));
   // Glowing sunlit translucent honey core where beach light pours through the center of the bottle!
-  vec3 col = mix(baseCol, brightCore, pow(ndv, 2.4) * 0.40);
+  vec3 col = mix(baseCol, brightCore, pow(ndv, 2.4) * 0.56);
   // Rich caramelized Beer-Lambert rim thickness along glass walls
-  col = mix(col, deepCaramel, fresnel * 0.76);
+  col = mix(col, deepCaramel, (1.-ndv*ndv)*0.70);
+  float foot = 1.-smoothstep(.07,.17,vLocalPos.y);
+  col += vec3(.45,.24,.028)*foot*pow(ndv,3.);
 
   // Subtle shimmering vertical internal sunlit caustic streak
   float shimmer = 0.5 + 0.5 * sin(vLocalPos.x * 16.0 + uTime * 1.4);
@@ -499,7 +506,12 @@ void main() {
   // Long window reflections taper at the shoulder and break around the rolled lip.
   float stripe = smoothstep(.953,.999,dot(N,normalize(vec3(-.62,.01,.78))));
   float thin = smoothstep(.995,.9997,dot(N,normalize(vec3(.77,.02,.64))));
-  float ribbon = (.37*stripe+.44*thin) * smoothstep(.06,.29,vLocalPos.y);
+  float ribbon = (.26*stripe+.48*thin) * smoothstep(.06,.29,vLocalPos.y);
+  float heel = 1.-smoothstep(.014,.035,abs(vLocalPos.y-.04));
+  float neck = smoothstep(.72,.91,abs(N.x)) * neckZone;
+  glassCol = mix(glassCol, vec3(.048,.23,.28),neck*.67);
+  glassCol = mix(glassCol, specWhite, heel*(1.-ndv*.79));
+  alpha = max(alpha, .47*heel + .52*neck);
   glassCol = mix(glassCol, specWhite, ribbon);
   alpha = max(alpha,ribbon);
   gl_FragColor = vec4(glassCol, alpha);
@@ -675,6 +687,52 @@ function makeBeerLabelTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Spiral, cupped petals. Close each cross section around a fine rolled edge. */
+function buildPlumeria(): THREE.BufferGeometry {
+  const xyz: number[] = [], color: number[] = [], triangles: number[] = [];
+  const rings = 10, sides = 10;
+  const heart = new THREE.Color(0xd96717);
+  const lemon = new THREE.Color(0xffcb42);
+  const ivory = new THREE.Color(0xfff8e4);
+  const blush = new THREE.Color(0xff8c75);
+  const pigment = new THREE.Color();
+  for (let k = 0; k < 5; k++) {
+    const a = k * 2 * Math.PI / 5 + .24;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const length = .092 + .004 * Math.sin(4*k);
+    for (let i = 0; i <= rings; i++) {
+      const t = .5 - .5*Math.cos(i*Math.PI/rings);
+      const body = Math.sqrt(t * (1-t)) * 2;
+      const width = (.019+.026*t) * body;
+      for (let j = 0; j < sides; j++) {
+        const v = Math.cos(j * Math.PI * 2 / sides);
+        const h = Math.sin(j * Math.PI * 2 / sides);
+        const x = length*t;
+        const z = width*v + .019*body*t;
+        const y = .018*body + .013*t + width*(.19*h + .35*v + .24*v*v);
+        xyz.push(x*ca - z*sa, y, x*sa + z*ca);
+        pigment.copy(heart).lerp(lemon, THREE.MathUtils.smoothstep(t, 0, .31))
+          .lerp(ivory, THREE.MathUtils.smoothstep(t + v*.09, .26, .66))
+          .lerp(blush, THREE.MathUtils.smoothstep(t-v*.13, .74, 1)*.85);
+        // The folded petal catches transmitted skylight even in the coaster's shadow.
+        pigment.multiplyScalar(1.02 + .42*h);
+        color.push(pigment.r,pigment.g,pigment.b);
+        if (i === rings) continue;
+        const p = (k*(rings+1)+i)*sides;
+        const b = p+j, c = p+(j+1)%sides;
+        if (i > 0) triangles.push(b,b+sides,c);
+        if (i < rings-1) triangles.push(c,b+sides,c+sides);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz,3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(color,3));
+  geo.setIndex(triangles);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface BeerBubbleSpec {
   angle: number;
   radialFrac: number;
@@ -725,7 +783,7 @@ export class BeachLobbyScene {
 
   constructor(envMap: THREE.Texture) {
     this.scene.environment = envMap;
-    this.scene.fog = new THREE.Fog(0xc7edff, 10, 81);
+    this.scene.fog = new THREE.Fog(0xc7edff, 10, 68);
 
     // 1. Live Procedural Sky + Volumetric ACNH Clouds + True Circular Sun/Moon/Stars
     this.bgUniforms = {
@@ -779,8 +837,14 @@ export class BeachLobbyScene {
     this.scene.add(this.hemiLight);
 
     // 3. REAL 3D PERSPECTIVE TURQUOISE LAGOON PLANE (y = 0, stretching seamlessly from shoreline z = -1.6 to horizon z = -46!)
-    const oceanGeo = new THREE.PlaneGeometry(66, 48, 2, 2);
+    const oceanGeo = new THREE.PlaneGeometry(66, 48, 1, 12);
     oceanGeo.rotateX(-Math.PI / 2);
+    // Let the thin advancing foam pass over the sloping sand even at high tide.
+    // Only lift the last strip. Island, keel and horizon remain at sea level.
+    const oceanPos = oceanGeo.getAttribute('position');
+    for (let i = 0; i < oceanPos.count; i++) {
+      oceanPos.setY(i, .053 * THREE.MathUtils.smoothstep(oceanPos.getZ(i), 16, 24));
+    }
     this.oceanUniforms = {
       uTime: { value: 0 },
       uSeaDeep: { value: new THREE.Color('#198be0') },
@@ -812,6 +876,9 @@ export class BeachLobbyScene {
     const sp = sandGeo.attributes.position;
     for (let i = 0; i < sp.count; i++) {
       const wx = sp.getX(i);
+      // A low camera can see past a short, steep beach at the trough of a wave.
+      // Extend only the last submerged row to keep dry-sand texel density intact.
+      if (sp.getZ(i) < -4.74) sp.setZ(i, -7.4);
       const wz = sp.getZ(i) + 1.85;
       sp.setY(i, this.getSandY(wx, wz));
     }
@@ -886,21 +953,21 @@ export class BeachLobbyScene {
     // 8. HERO SLENDER STUDIO-GLASS BACKLIT GOLDEN BEER BOTTLE + 90 FIZZY BUBBLES + SCULPTED JUICY LIME WEDGE!
     this.bottleGroup = this.buildBeerBottle();
     this.bottleGroup.scale.setScalar(0.50);
-    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.049, bottleZ + 0.01);
-    this.bottleGroup.rotation.set(0.02, 0.22, -0.105);
+    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.051, bottleZ + 0.01);
+    this.bottleGroup.rotation.set(0.02, 0.075, -0.136);
     this.scene.add(this.bottleGroup);
 
     // 9. SCULPTED PEARLESCENT FLUTED SCALLOP SHELL & PLUMP ORGANIC 5-ARM STARFISH tilted cleanly toward camera!
     this.scallop = this.buildScallopShell();
-    this.scallop.scale.setScalar(0.62);
-    this.scallop.position.set(bottleX + 0.27, this.getSandY(bottleX + 0.27, bottleZ + 0.18) + 0.046, bottleZ + 0.18);
-    this.scallop.rotation.set(0.74, 0.32, -0.14);
+    this.scallop.scale.setScalar(0.51);
+    this.scallop.rotation.set(0.82, 0.24, 0.23);
+    this.restOnSand(this.scallop, -0.095, 0.86);
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
-    this.starfish.scale.setScalar(0.56);
-    this.starfish.position.set(bottleX + 0.52, this.getSandY(bottleX + 0.52, bottleZ + 0.24) + 0.034, bottleZ + 0.24);
-    this.starfish.rotation.set(0.57, 0.19, 0.09);
+    this.starfish.scale.setScalar(0.48);
+    this.starfish.rotation.set(0.78, 0.315, 0);
+    this.restOnSand(this.starfish, 0.108, 0.715);
     this.scene.add(this.starfish);
 
     // Small fragments of shell and fallen blossoms clustered along the high-water line.
@@ -919,11 +986,10 @@ export class BeachLobbyScene {
         fragments.push(chip);
       }
     }
-    const blossom = buildAcnhWildflowerGeo(0xff8570, 0xffde68);
-    blossom.scale(0.54, 0.54, 0.54);
-    blossom.rotateX(0.39);
-    blossom.translate(0.227, this.getSandY(0.227, 0.47) + 0.012, 0.47);
-    fragments.push(blossom);
+    const flower = buildPlumeria();
+    flower.rotateX(0.41);
+    flower.translate(0.304, this.getSandY(0.304, 0.84) + 0.020, 0.84);
+    fragments.push(flower);
     this.beachScatter = new THREE.Mesh(mergeSculptedGeos(fragments), makeAcnhMat({ vertexColors: true, roughness: 0.84 }));
     this.beachScatter.castShadow = this.beachScatter.receiveShadow = true;
     this.scene.add(this.beachScatter);
@@ -936,8 +1002,8 @@ export class BeachLobbyScene {
 
     // 10. DISTANT ACNH TERRACED-CLIFF TROPICAL ISLET (left) & CRISP WHITE SAILBOAT (right) — SITTING DIRECTLY ON y = 0 OCEAN!!
     this.island = this.buildDistantIsland();
-    this.island.scale.setScalar(0.88);
-    this.island.position.set(-3.70, -0.02, -21.2);
+    this.island.scale.setScalar(0.78);
+    this.island.position.set(-3.84, -0.02, -21.2);
     this.scene.add(this.island);
 
     this.sailboat = this.buildSailboat();
@@ -1004,26 +1070,26 @@ export class BeachLobbyScene {
   private getSandY(x: number, worldZ: number): number {
     const shoreDist = worldZ - this.getShoreZ(x);
     if (shoreDist <= 0) {
-      return Math.max(-0.24, shoreDist * 0.14);
+      return Math.max(-0.11, shoreDist * 0.066);
     }
     const rise = Math.min(0.36, shoreDist * 0.056 + Math.pow(shoreDist, 1.35) * 0.007);
     const undulation = Math.sin(x * 1.15 + worldZ * 0.55) * 0.012 + Math.cos(x * 2.1 - worldZ * 1.2) * 0.006;
-    return rise + undulation;
+    return rise + undulation * THREE.MathUtils.smoothstep(shoreDist, 0, .45);
   }
 
   /** Positions left ringed trunk + upper-left & upper-right feathered fronds cleanly in the upper corners across ALL viewports! */
   private positionCornerPalms(aspect: number): void {
     // At z = 0.90 (dist 4.55 from cam z = 5.45), fov = 36 deg -> halfH = 4.55 * tan(18) = 1.478, halfW = halfH * aspect
     const halfW = 1.478 * Math.max(0.42, Math.min(0.75, aspect));
-    this.palmLeft.position.set(-halfW * 1.015, 2.51, 0.90);
-    this.palmRight.position.set(halfW * 1.10, 2.55, 0.90);
+    this.palmLeft.position.set(-halfW * .926, 2.52, 0.90);
+    this.palmRight.position.set(halfW * 1.21, 2.55, 0.90);
   }
 
   /** Builds a sculpted 3-plank weathered coastal driftwood coaster (organic rounded bevels, wood knots, normalMap, sand nestle & golden backlit glow)! */
   private buildDriftwoodCoaster(): THREE.Group {
     const grp = new THREE.Group();
     const wood = getDriftwoodTextures();
-    const plankTints = [0xd8c3a6, 0xceb596, 0xe0ccb2];
+    const plankTints = [0xf4dbc8, 0xe5c5b0, 0xf3decd];
 
     // Soft grounded shadow under the coaster so it sits heavily in the creamy sand
     const baseShad = new THREE.Mesh(
@@ -1047,49 +1113,35 @@ export class BeachLobbyScene {
     const yRot = [0.022, -0.015, 0.026];
     const xJit = [-0.014, 0.008, -0.006];
 
-    for (let i = 0; i < 3; i++) {
-      const mat = makeAcnhMat(
-        {
-          map: wood.map,
-          normalMap: wood.normalMap,
-          normalScale: new THREE.Vector2(0.68, 0.68),
-          color: plankTints[i],
-          vertexColors: true,
-          roughness: 0.84,
-        },
-        0.05,
-        0.08,
-      );
-      const geo = buildSculptedDriftwoodPlankGeo(lengths[i], widths[i], thicks[i], 11 + i * 7);
-      const plank = new THREE.Mesh(geo, mat);
-      plank.position.set(xJit[i], 0.008, zOffsets[i]);
-      plank.rotation.y = yRot[i];
-      plank.castShadow = true;
-      plank.receiveShadow = true;
-      grp.add(plank);
+    // One UV-preserving batch. Bake the warm contact ring at the foot of the bottle
+    // and darker ends into the same vertex colours as the individual wood stains.
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 5; i++) {
+      const plank = i < 3;
+      const geo = plank
+        ? buildSculptedDriftwoodPlankGeo(lengths[i], widths[i], thicks[i], 11 + i * 7)
+        : buildSculptedDriftwoodPlankGeo(.39, .062, .024, 41);
+      if (plank) geo.rotateY(yRot[i]).translate(xJit[i], .008, zOffsets[i]);
+      else geo.rotateY(Math.PI/2).translate(i === 3 ? -.19 : .19, 0, 0);
+      const tint = new THREE.Color(plank ? plankTints[i] : 0xa68968);
+      const col = geo.getAttribute('color'), pos = geo.getAttribute('position');
+      for (let j = 0; j < pos.count; j++) {
+        const r = Math.hypot(pos.getX(j) + .04, pos.getZ(j) + .031);
+        const occlusion = .48 + .52 * THREE.MathUtils.smoothstep(r, .112, .156);
+        const edge = 1 - .23 * THREE.MathUtils.smoothstep(Math.abs(pos.getX(j)), .297, .35);
+        const grain = .98 + .045 * Math.sin(pos.getZ(j)*196 + pos.getX(j)*13 + i);
+        const light = edge * occlusion * grain;
+        col.setXYZ(j, col.getX(j)*tint.r*light, col.getY(j)*tint.g*light, col.getZ(j)*tint.b*light);
+      }
+      parts.push(geo);
     }
-
-    // Sculpted weathered cross-battens tucked cleanly underneath the 3 planks
-    const battenMat = makeAcnhMat(
-      {
-        map: wood.map,
-        normalMap: wood.normalMap,
-        normalScale: new THREE.Vector2(0.65, 0.65),
-        color: 0xa68968,
-        vertexColors: true,
-        roughness: 0.88,
-      },
-      0.04,
-      0.08,
-    );
-    const battenGeo = buildSculptedDriftwoodPlankGeo(0.39, 0.062, 0.024, 41);
-    battenGeo.rotateY(Math.PI * 0.5);
-    for (const bx of [-0.19, 0.19]) {
-      const batten = new THREE.Mesh(battenGeo, battenMat);
-      batten.position.set(bx, 0.0, 0);
-      batten.castShadow = true;
-      grp.add(batten);
-    }
+    const woodMesh = new THREE.Mesh(mergeSculptedGeos(parts), makeAcnhMat({
+      map: wood.map, normalMap: wood.normalMap, normalScale: new THREE.Vector2(.8,.8),
+      vertexColors: true, roughness: .84,
+    }, .05,.08));
+    woodMesh.castShadow = woodMesh.receiveShadow = true;
+    grp.add(woodMesh);
+    for (const part of parts) part.dispose();
 
     // Soft wind-blown sand drift lip softly nestling the front-left plank edge into the beach!
     const sandDriftMat = makeAcnhMat({ color: 0xf4d7a4, roughness: 0.92 }, 0.03, 0.05);
@@ -1115,7 +1167,7 @@ export class BeachLobbyScene {
     });
     const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.44), glowMat);
     glowPlane.rotation.x = -Math.PI / 2;
-    glowPlane.position.set(0.067, 0.078, 0.018);
+    glowPlane.position.set(0.044, 0.082, -0.018);
     glowPlane.renderOrder = 3;
     grp.add(glowPlane);
 
@@ -1202,7 +1254,7 @@ export class BeachLobbyScene {
     grp.add(liqMesh);
 
     // 3. 90 Crisp Effervescent Fizzy Micro-Bubbles streaming gracefully upward inside the golden lager!
-    const bubGeo = new THREE.SphereGeometry(1.0, 8, 8);
+    const bubGeo = new THREE.SphereGeometry(1.0, 6, 4);
     const bubMat = new THREE.MeshPhysicalMaterial({
       color: 0xfff5d0,
       emissive: 0xffde88,
@@ -1280,7 +1332,7 @@ export class BeachLobbyScene {
     grp.add(foamMesh);
 
     // 5. Artisanal Deckle-Edged Cotton Paper Sunrise-Wave Label wrapped cleanly around the belly
-    const labelGeo = new THREE.CylinderGeometry(0.249, 0.249, 0.44, 32, 1, true, -0.78, 1.56);
+    const labelGeo = new THREE.CylinderGeometry(0.249, 0.249, 0.44, 32, 1, true, -1.04, 2.08);
     const labelMat = new THREE.MeshStandardMaterial({
       map: makeBeerLabelTexture(),
       transparent: true,
@@ -1293,7 +1345,7 @@ export class BeachLobbyScene {
     grp.add(labelMesh);
 
     // 6. 160 Glistening Flattened Chilled Condensation Micro-Droplets & Tiny Drip Trails clinging to glass!
-    const dropGeo = new THREE.SphereGeometry(0.0068, 8, 6);
+    const dropGeo = new THREE.SphereGeometry(0.0085, 6, 4);
     const dropMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: 0.02,
@@ -1342,9 +1394,9 @@ export class BeachLobbyScene {
 
     // 7. TRUE SCULPTED 3D JUICY CRESCENT LIME WEDGE wedged solidly HALFWAY DOWN INTO the glass bottle neck!
     // Lower citrus tip plunges right inside the R=0.095 mouth opening; curved green peel arches gracefully up-right!
-    const limeGrp = buildSculptedLimeWedge(0.205, 0.56);
-    limeGrp.position.set(0.012, 1.825, 0.008);
-    limeGrp.rotation.set(0.12, -0.20, 0.42);
+    const limeGrp = buildSculptedLimeWedge(0.198, 0.68);
+    limeGrp.position.set(-0.019, 1.924, 0.008);
+    limeGrp.rotation.set(0.06, -0.53, 0.13);
     limeGrp.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.renderOrder = 5;
     });
@@ -1370,22 +1422,40 @@ export class BeachLobbyScene {
     return grp;
   }
 
+  /** Settle actual tips on the grade after posing. Keep the contact shadow in beach space. */
+  private restOnSand(group: THREE.Group, x: number, z: number): void {
+    const geo = (group.children[0] as THREE.Mesh).geometry;
+    const pos = geo.getAttribute('position');
+    const v = new THREE.Vector3();
+    group.position.set(x, 0, z);
+    group.updateMatrix();
+    let lift = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(group.matrix);
+      lift = Math.max(lift, this.getSandY(v.x, v.z) - v.y);
+    }
+    group.position.y = lift - .004;
+
+    const shadow = new THREE.PlaneGeometry(.34, .238, 5, 4);
+    shadow.rotateX(-Math.PI/2);
+    const p = shadow.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i) + x, pz = p.getZ(i) + z + .03;
+      p.setXYZ(i, px, this.getSandY(px, pz) + .003, pz);
+    }
+    // Invert only once at construction so the shadow follows the lobby visibility switch.
+    group.updateMatrix();
+    shadow.applyMatrix4(group.matrix.clone().invert());
+    group.add(new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({
+      map: makeSoftBlobTexture('rgba(107,47,28,.58)', 'rgba(140,76,42,.21)'),
+      transparent: true, depthWrite: false,
+    })));
+  }
+
   /** Continuous Parametric Sculpted Fluted Rosy-Ivory Bivalve Scallop Shell (11 sinusoidal ribs, pearlescent sheen)! */
   private buildScallopShell(): THREE.Group {
     const grp = new THREE.Group();
     const tex = getScallopTextures();
-
-    const shad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.46, 0.42),
-      new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(128, 88, 50, 0.36)', 'rgba(128, 88, 50, 0.08)'),
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    shad.rotation.x = -Math.PI / 2 - 0.68;
-    shad.position.set(0.02, -0.042, 0.02);
-    grp.add(shad);
 
     const shellMat = new THREE.MeshPhysicalMaterial({
       map: tex.map,
@@ -1397,7 +1467,10 @@ export class BeachLobbyScene {
       clearcoat: 0.48,
       clearcoatRoughness: 0.24,
     });
-    const shellMesh = new THREE.Mesh(buildSculptedFlutedScallopGeo(0.24), shellMat);
+    const shellGeo = buildSculptedFlutedScallopGeo(0.24);
+    shellGeo.rotateY(Math.PI);
+    shellGeo.scale(.91,1,1.15);
+    const shellMesh = new THREE.Mesh(shellGeo, shellMat);
     shellMesh.castShadow = true;
     shellMesh.receiveShadow = true;
     grp.add(shellMesh);
@@ -1409,24 +1482,12 @@ export class BeachLobbyScene {
     const grp = new THREE.Group();
     const tex = getStarfishTextures();
 
-    const shad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.50, 0.50),
-      new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(128, 88, 50, 0.34)', 'rgba(128, 88, 50, 0.08)'),
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    shad.rotation.x = -Math.PI / 2 - 0.61;
-    shad.position.set(0.02, -0.054, 0.02);
-    grp.add(shad);
-
     const starMat = makeAcnhMat(
       {
         map: tex.map,
         normalMap: tex.normalMap,
         normalScale: new THREE.Vector2(0.82, 0.82),
-        color: 0xffaf7c,
+        color: 0xffdec2,
         vertexColors: true,
         roughness: 0.68,
       },
@@ -1829,7 +1890,7 @@ export class BeachLobbyScene {
     this.bgUniforms.uSeaHorizon.value.copy(this.oceanUniforms.uSeaDeep.value);
 
     this.wetSandUniforms.uSkyReflect.value.copy(this.bgUniforms.uSkyHorizon.value);
-    this.wetSandUniforms.uWetSandBase.value.set('#aa6c4d').lerp(wetShade, w.starStrength * 0.9);
+    this.wetSandUniforms.uWetSandBase.value.set('#c47e56').lerp(wetShade, w.starStrength * 0.9);
 
     this.keyLight.color.copy(w.vistaSunColor);
     this.keyLight.intensity = w.vistaSunInt * (1.08 - .28*w.starStrength);

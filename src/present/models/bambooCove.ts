@@ -88,6 +88,40 @@ function makeCamelliaRosetteGeo(outerR: number, innerR: number, thick: number): 
   return g;
 }
 
+/** Sweep the tiled roof around its four rising corners. The fascia folds back
+ * underneath the eaves, leaving a continuous silhouette between tile ridges. */
+function makePavilionRoof(): THREE.BufferGeometry {
+  // half width, depth, height and upward corner lift
+  const courses = [
+    [.80, .57, .196, .074], [.975, .717, .188, .173],
+    [1.01, .755, .242, .174], [.988, .744, .293, .171],
+    [.81, .567, .412, .099], [.544, .376, .641, .041],
+    [.347, .254, .864, .009], [.275, .172, 1.014, 0],
+  ];
+  const pos: number[] = [], idx: number[] = [], uv: number[] = [];
+  const n = 28;
+  const round = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), .40);
+  courses.forEach(([w,d,h,lift], i) => {
+    for (let j = 0; j < n; j++) {
+      const x = round(Math.cos(TAU*j/n)), z = round(Math.sin(TAU*j/n));
+      pos.push(x*w, h + lift*x*x + .025*lift*z*z, z*d);
+      uv.push(j/n, i/(courses.length-1));
+      if (i < courses.length-1) {
+        const p = i*n+j, q = i*n+(j+1)%n;
+        idx.push(p,p+n,q, q,p+n,q+n);
+      }
+    }
+  });
+  const last = n*(courses.length-1);
+  for (let j=1; j<n-1; j++) idx.push(0,j,j+1, last,last+j+1,last+j);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** A closed, rounded ribbon. Distance along the bend drives the moving foam
  * so the streaks flow continuously from the wheel to the foot of the cliff. */
 function createCascade() {
@@ -345,20 +379,7 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
     box(wood, [0.155 * i, -0.245, 0.517], [0.031, i === 0 ? 0.65 : 0.58, 0.035]);
     box(wood, [0, -0.245 + 0.155 * i, 0.517], [i === 0 ? 0.65 : 0.58, 0.031, 0.035]);
   }
-  // Upswept 6-course turquoise pagoda roof (1-segment bevel -> 5.5x fewer tris, crisp curved eaves!)
-  for (let i = 0; i < 6; i++) {
-    const w = 1.02 - 0.145 * i;
-    const y = 0.34 + 0.067 * i + 0.012 * i * i;
-    const roof = new RoundedBoxGeometry(2 * w, 0.185, 1.47 * w, 1, 0.072);
-    const p = roof.attributes.position;
-    for (let j = 0; j < p.count; j++) {
-      const rx = p.getX(j) / w;
-      const rz = p.getZ(j) / (0.735 * w);
-      p.setY(j, p.getY(j) + w * (0.18 * rx * rx * rz * rz - 0.094 * rz * rz - 0.042 * rx * rx));
-    }
-    roof.computeVertexNormals();
-    put(roof, i % 2 ? 0x248e87 : teal, [0, y, 0]);
-  }
+  put(makePavilionRoof(), 0x156d77, [0, 0, 0]);
   // Sculpted turquoise glazed ridge tiles & gilded eave bosses
   for (let k = -4; k <= 4; k++) {
     const x = k * 0.22;
@@ -369,8 +390,8 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
       new THREE.Vector3(x * 0.52, 0.654 + 0.04 * bend, 0.388),
       new THREE.Vector3(x * 0.277, 1.023, 0.18),
     ]);
-    const jade = k % 2 ? 0x289c94 : 0x278b86;
-    put(new THREE.TubeGeometry(tile, 5, 0.075, 5, false), jade, [0, 0, 0]);
+    const jade = k % 2 ? 0x3abaa9 : 0x2f9e9b;
+    put(new THREE.TubeGeometry(tile, 5, 0.061, 5, false), jade, [0, 0, 0]);
     oval(jade, [x, 0.265 + 0.167 * bend, 0.77], [0.075, 0.075, 0.075], 0, 6, 4);
     if (Math.abs(k) === 4 || k === 0) {
       oval(gold, [x, 0.265 + 0.167 * bend, 0.84], [0.036, 0.036, 0.024], 0, 5, 4);
@@ -390,7 +411,18 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
   const lanternHalos: THREE.Sprite[] = [];
   const lanterns = [-1, 1].map((s) => {
     box(wood, [0, -0.117, 0], [0.028, 0.23, 0.028]);
-    oval(0xff4e2d, [0, -0.297, 0], [0.135, 0.171, 0.135], 0, 8, 6);
+    const paper = new THREE.LatheGeometry([
+      new THREE.Vector2(0, -.16), new THREE.Vector2(.071, -.156),
+      new THREE.Vector2(.128, -.096), new THREE.Vector2(.141, 0),
+      new THREE.Vector2(.128, .096), new THREE.Vector2(.071, .156), new THREE.Vector2(0, .16),
+    ], 12);
+    const pos = paper.attributes.position;
+    for (let i=0; i<pos.count; i++) {
+      const rib = Math.floor(i/7)%2 ? .934 : 1;
+      pos.setXYZ(i, pos.getX(i)*rib, pos.getY(i), pos.getZ(i)*rib);
+    }
+    paper.computeVertexNormals();
+    put(paper, 0xff5033, [0,-.297,0]);
     for (const y of [-0.456, -0.139]) oval(gold, [0, y, 0], [0.079, 0.034, 0.079], 0, 7, 4);
     oval(0xffb32e, [0, -0.533, 0], [0.033, 0.09, 0.033], 0, 5, 4);
     const m = bake(right, silk);

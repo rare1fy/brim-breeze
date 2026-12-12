@@ -402,6 +402,7 @@ export class CoolerModelBank {
   private readonly mats: SalonMaterialBank;
 
   // Cooler articulated part geometries
+  private readonly closedShell: THREE.BufferGeometry;
   private readonly bodyGeo: THREE.BufferGeometry;
   private readonly lidGeo: THREE.BufferGeometry;
   private readonly latchGeo: THREE.BufferGeometry;
@@ -447,7 +448,7 @@ export class CoolerModelBank {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
         normalScale: new THREE.Vector2(0.42, 0.42),
-        color: 0xefcc93,
+        color: 0xeeb47a,
         roughness: 0.72,
       },
       0.08,
@@ -458,7 +459,7 @@ export class CoolerModelBank {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
         normalScale: new THREE.Vector2(0.45, 0.45),
-        color: 0xf5cc8c,
+        color: 0xf8cf88,
         roughness: 0.74,
       },
       0.08,
@@ -537,15 +538,15 @@ export class CoolerModelBank {
     sideStud.rotateZ(Math.PI / 2);
     const rearHingeBarrel = new THREE.CylinderGeometry(0.024, 0.024, 0.14, 12);
     rearHingeBarrel.rotateZ(Math.PI / 2);
-    const eyeletRing = new THREE.TorusGeometry(0.032, 0.012, 8, 16);
+    const eyeletRing = new THREE.TorusGeometry(0.032, 0.012, 5, 11);
     const eyeletPlate = new THREE.CylinderGeometry(0.042, 0.046, 0.022, 14);
     eyeletPlate.rotateX(Math.PI / 2);
     const frontEmblem = new THREE.CylinderGeometry(0.068, 0.072, 0.016, 18);
     frontEmblem.rotateX(Math.PI / 2);
-    const emblemDot = new THREE.SphereGeometry(0.026, 10, 8);
+    const emblemDot = new THREE.SphereGeometry(0.026, 8, 5);
 
     const bodyParts: BakePart[] = [
-      { geo: outerTub, color: 0x35c6b6, ao: [0.05, bh, 0.84, 1.0] },
+      { geo: outerTub, color: 0x2cbfae, ao: [0.05, bh, 0.65, 1.0] },
       { geo: innerCavity, color: 0xdcf7f5, ao: [0.08, bh, 0.86, 1.0] },
       { geo: birchBase, color: 0xedd0a0, ao: [0.0, 0.072, 0.84, 1.0] },
       // Front subtle sunlit coral-cream beach badge
@@ -566,6 +567,8 @@ export class CoolerModelBank {
       bodyParts.push({ geo: eyeletRing, color: 0xd9a85a, pos: [sx * 0.21, 0.175, hd + 0.022] });
     }
 
+    // A closed box needs no ice cavity or contact feet hidden by the plinth.
+    const closedBody = bakeAndMerge(bodyParts.filter(p => p.geo !== innerCavity && p.geo !== footGeo));
     this.bodyGeo = bakeAndMerge(bodyParts);
     outerTub.dispose();
     innerCavity.dispose();
@@ -641,7 +644,15 @@ export class CoolerModelBank {
       { geo: lidHingeTab, color: 0xe3c390, pos: [-0.24, 0.004, 0] },
       { geo: lidHingeTab, color: 0xe3c390, pos: [0.24, 0.004, 0] },
     ];
+    // Narrow glazed piping runs along the rounded shoulder, just below the lid inset.
+    const piping = buildLoftedRoundedShell([
+      { y: lh - .032, hw: hw * 1.004, hd: hd * 1.005, r: cr * .99 },
+      { y: lh - .017, hw: hw * .976, hd: hd * .974, r: cr * .94 },
+    ], 32, false, false);
+    lidParts.push({ geo: piping, color: 0x71bfb0, pos: [0, 0, hd] });
+    const closedLid = bakeAndMerge(lidParts.filter(p => p.geo !== lidInnerLiner));
     this.lidGeo = bakeAndMerge(lidParts);
+    piping.dispose();
     lidShell.dispose();
     lidInnerLiner.dispose();
     lidGasket.dispose();
@@ -669,6 +680,14 @@ export class CoolerModelBank {
       { geo: latchPin, color: 0xdda858, pos: [0, 0.016, 0.016] },
       { geo: latchLip, color: 0x258e85, pos: [0, -0.056, 0.026] },
     ]);
+    // The lid and clasp remain rigid until the very last rope comes off.
+    // Only the swinging handle needs a separate pivot during idle.
+    closedLid.translate(0, bh + .002, -hd);
+    const clasp = placeSculptedGeo(this.latchGeo, [0, bh + .012, hd + .012]);
+    this.closedShell = mergeSculptedGeos([closedBody, closedLid, clasp]);
+    closedBody.dispose();
+    closedLid.dispose();
+    clasp.dispose();
     latchPlate.dispose();
     latchPin.dispose();
     latchLip.dispose();
@@ -752,20 +771,20 @@ export class CoolerModelBank {
     // Crisp symmetric 100%-outward-normal procedural 3D bow sitting cleanly atop the center strap cross!
     const topY0 = lidTopY + strapTh + 0.004;
     const bowY = topY0 + 0.020;
-    const knotCore = new THREE.SphereGeometry(0.046, 12, 10);
+    const knotCore = new THREE.SphereGeometry(0.049, 9, 6);
     knotCore.scale(1.24, 0.72, 1.04);
     knotCore.translate(0, bowY, 0);
-    const knotLoopL = new THREE.TorusGeometry(0.066, 0.022, 10, 18);
+    const knotLoopL = new THREE.TorusGeometry(0.071, 0.024, 6, 14);
     knotLoopL.scale(1.12, 0.84, 0.88);
     knotLoopL.rotateX(Math.PI / 2);
     knotLoopL.rotateY(0.18);
-    knotLoopL.rotateZ(0.22);
+    knotLoopL.rotateZ(-0.32);
     knotLoopL.translate(-0.070, bowY + 0.004, -0.004);
-    const knotLoopR = new THREE.TorusGeometry(0.066, 0.022, 10, 18);
+    const knotLoopR = new THREE.TorusGeometry(0.071, 0.024, 6, 14);
     knotLoopR.scale(1.12, 0.84, 0.88);
     knotLoopR.rotateX(Math.PI / 2);
     knotLoopR.rotateY(-0.18);
-    knotLoopR.rotateZ(-0.22);
+    knotLoopR.rotateZ(0.32);
     knotLoopR.translate(0.070, bowY + 0.004, -0.004);
     const knotTailL = new RoundedBoxGeometry(0.038, 0.014, 0.124, 2, 0.006);
     knotTailL.rotateY(-0.52);
@@ -813,9 +832,9 @@ export class CoolerModelBank {
     this.layer2RopeClosedGeo = mergeSculptedGeos([this.layer2WaistLeftGeo, this.layer2WaistRightGeo]);
 
     const sealBase = new THREE.CylinderGeometry(0.102, 0.112, 0.032, 18);
-    const sealRim = new THREE.TorusGeometry(0.096, 0.014, 8, 20);
+    const sealRim = new THREE.TorusGeometry(0.096, 0.014, 5, 16);
     sealRim.rotateX(Math.PI / 2);
-    const sealStarArm = new THREE.SphereGeometry(0.022, 8, 8);
+    const sealStarArm = new THREE.SphereGeometry(0.022, 7, 5);
     const sealY = bowY + 0.038;
     const sealParts: BakePart[] = [
       { geo: sealBase, color: 0xf27d60, ao: [-0.016, 0.016, 0.88, 1.0], pos: [0, sealY, 0] },
@@ -973,6 +992,14 @@ export class CoolerModelBank {
     const latchMesh = new THREE.Mesh(this.latchGeo, this.mats.matteDessert);
     frontLatch.add(latchMesh);
     root.add(frontLatch);
+    const sealed = new THREE.Mesh(this.closedShell, this.mats.matteDessert);
+    sealed.castShadow = sealed.receiveShadow = true;
+    root.add(sealed);
+    const articulate = (open: boolean) => {
+      sealed.visible = !open;
+      body.visible = lidPivot.visible = frontLatch.visible = open;
+    };
+    articulate(false);
 
     // 5. ARTICULATED U-DRAPED 3D BRAIDED FRONT CARRY HANDLE (pivoted at front eyelets!)
     const frontHandle = new THREE.Group();
@@ -1046,7 +1073,9 @@ export class CoolerModelBank {
       { root: l2Root, closedGroup: l2Closed, splitGroup: l2Split, leftPart: l2Left, rightPart: l2Right, centerPart: l2Seal },
     ];
     for (const { closedGroup } of ropeLayers) {
-      for (const part of closedGroup.children) part.castShadow = true;
+      // Flush side straps are below the overhanging lid. Only the top bow/strap and seal cast.
+      for (const part of closedGroup.children) part.castShadow =
+        closedGroup === l0Closed || (part instanceof THREE.Mesh && part.geometry === this.layer2SealGeo);
     }
     const ribbonLayers = [l0Root, l1Root, l2Root];
 
@@ -1070,6 +1099,7 @@ export class CoolerModelBank {
     };
 
     const resetAnimPose = () => {
+      articulate(false);
       root.scale.set(1, 1, 1);
       root.rotation.set(0, 0, 0);
       lidPivot.rotation.set(0, 0, 0);
@@ -1144,6 +1174,7 @@ export class CoolerModelBank {
     };
 
     const animateOpen = (rawT: number) => {
+      articulate(true);
       const t = THREE.MathUtils.clamp(rawT, 0, 1);
       // 1. Final core rope (Layer 0) snaps & whips off immediately (0..0.42)
       if (t < 0.42) {

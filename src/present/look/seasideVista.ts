@@ -8,6 +8,7 @@
 //   Turquoise/Moonlit Ocean, Animated Raindrop Ripples & Live 3D Rain / Sakura Petals / Fireflies!
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeCanvas } from '../../platform/index';
 import {
   bakeAndMerge,
@@ -62,6 +63,112 @@ export function defaultVistaForLevel(levelId: number): VistaThemeId {
   return CHAPTER_VISTAS[ch % CHAPTER_VISTAS.length] ?? 'palm_cove';
 }
 
+/** Weld lighting across the duplicated seam and triangle vertices of the sculpted crown.
+ * Preserve the original per-lobe UVs so blossoms don't stretch at the seam. */
+function softenFoliage(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const { position, normal } = geo.attributes;
+  const sums = new Map<string, THREE.Vector3>();
+  const refs: THREE.Vector3[] = [];
+  for (let i = 0; i < position.count; i++) {
+    const key = [position.getX(i), position.getY(i), position.getZ(i)].map(v => Math.round(v * 1e5)).join(',');
+    let n = sums.get(key);
+    if (!n) sums.set(key, n = new THREE.Vector3());
+    n.x += normal.getX(i);
+    n.y += normal.getY(i);
+    n.z += normal.getZ(i);
+    refs.push(n);
+  }
+  sums.forEach(n => n.normalize());
+  refs.forEach((n, i) => normal.setXYZ(i, n.x, n.y, n.z));
+  return geo;
+}
+
+/** An eroded sandstone bridge. The tilted strata use the bluff's existing
+ * hand-painted albedo and normal maps, so the whole coastline draws together. */
+function sculptSeaArch(): THREE.BufferGeometry {
+  const pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [];
+  const rings = 26, sides = 10;
+  for (let i = 0; i <= rings; i++) {
+    const t = Math.PI * i / rings;
+    const c = Math.cos(t), s = Math.sin(t);
+    const foot = Math.pow(1 - s, 3);
+    const width = 0.243 + 0.121 * foot + 0.028 * Math.sin(t*7) + 0.025 * c;
+    for (let j = 0; j < sides; j++) {
+      const a = j * 2 * Math.PI / sides;
+      const r = width * (1 + 0.085*Math.sin(3*a + 8*t) + 0.04*Math.sin(5*a - 6*t));
+      const u = r * Math.cos(a);
+      const x = -0.34 + 0.92*c + 0.095*s*s + c*u;
+      const y = -1.40 + 1.29*s + 0.06*Math.sin(4*t) + s*u;
+      const z = 0.04 + Math.sin(a)*r*1.35 + 0.1*Math.sin(t*3);
+      pos.push(x, y, z);
+      uv.push(x*0.29, (y + 0.085*x + 0.022*Math.sin(x*6))*1.45);
+      const lit = 0.78 + 0.17*Math.cos(a) + 0.05*s - 0.12*foot;
+      colors.push(lit*1.09, lit*0.84, lit*0.79);
+      if (i < rings) {
+        const p = i*sides + j, q = i*sides + (j+1)%sides;
+        idx.push(p, p+sides, q, q, p+sides, q+sides);
+      }
+    }
+  }
+  const last = sides * rings;
+  for (let j = 1; j < sides-1; j++) idx.push(0,j,j+1, last,last+j+1,last+j);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** A stitched silk balloon with a gathered neck and four load lines to the wicker basket. */
+function sculptBalloon(): THREE.BufferGeometry {
+  const profile = [
+    [0, -.064], [.082, -.064], [.088, -.021], [.157, .046],
+    [.244, .135], [.289, .25], [.28, .357], [.221, .465],
+    [.128, .535], [.056, .554], [0, .558],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const segments = 32;
+  const skin = new THREE.LatheGeometry(profile, segments);
+  const p = skin.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const seam = Math.floor(i / profile.length) % 4 === 0;
+    const k = seam ? 0.928 : 1;
+    p.setXYZ(i, p.getX(i)*k, p.getY(i), p.getZ(i)*k);
+  }
+  skin.computeVertexNormals();
+  const fabric = skin.toNonIndexed();
+  skin.dispose();
+  const panels = [0xff7759, 0xffedb4, 0x2acdba, 0xffedb4].map(c => new THREE.Color(c));
+  const { position, uv } = fabric.attributes;
+  const rgb = new THREE.BufferAttribute(new Float32Array(position.count*3), 3);
+  for (let i = 0; i < position.count; i++) {
+    const panel = Math.floor(i / (6*(profile.length-1)*4));
+    const col = panels[panel%4];
+    const light = (0.84 + 0.19*uv.getY(i)) * (0.86 + 0.14*Math.abs(Math.sin(uv.getX(i)*8*Math.PI)));
+    rgb.setXYZ(i, col.r*light, col.g*light, col.b*light);
+  }
+  fabric.setAttribute('color', rgb);
+  const basket = new THREE.LatheGeometry([
+    new THREE.Vector2(0,-.244), new THREE.Vector2(.053,-.244), new THREE.Vector2(.062,-.23),
+    new THREE.Vector2(.076,-.149), new THREE.Vector2(0,-.149),
+  ], 10);
+  const rim = new THREE.TorusGeometry(.074, .012, 4, 10).rotateX(Math.PI/2);
+  const line = new THREE.CylinderGeometry(.007, .007, .168, 4, 1, true);
+  const parts: BakePart[] = [
+    { geo: basket, color: 0xda8f45, ao: [-.244, -.15, .72, 1] },
+    { geo: rim, color: 0xffdb7a, pos: [0, -.155, 0] },
+    { geo: rim, color: 0xad6035, pos: [0, -.061, 0] },
+  ];
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    parts.push({ geo: line, color: 0x944724, pos: [x*.064,-.086,z*.043], rot: [z*.08, 0, -x*.17] });
+  }
+  const rig = bakeAndMerge(parts);
+  const merged = mergeSculptedGeos([fabric, rig]);
+  for (const g of [fabric, rig, basket, rim, line]) g.dispose();
+  return merged;
+}
+
 interface IslandClusterRig {
   root: THREE.Group;
   palmCrown: THREE.Group;
@@ -73,9 +180,7 @@ interface IslandSharedMats {
   cliffMat: THREE.MeshStandardMaterial;
   turfMat: THREE.MeshStandardMaterial;
   palmBarkMat: THREE.MeshStandardMaterial;
-  palmLeafLowMat: THREE.MeshStandardMaterial;
   palmLeafHighMat: THREE.MeshStandardMaterial;
-  spineMat: THREE.MeshStandardMaterial;
 }
 
 /** Builds ONE rich multi-tier sculpted ACNH coastal cove cluster batched into just 9 draw calls (ZERO visual loss!):
@@ -125,9 +230,9 @@ function buildRichAcnhIslandCluster(
 
   // Water-worn coastal sandstone boulders & pebbles (merged directly into vertexSolidGeos -> 0 extra DC!)
   const boulderCfgs: Array<[number, number, number, number, [number, number, number]]> = [
-    [0.28, 0.16, 0.22, dir > 0 ? 3 : 9, [dir * 0.74, -1.52, 0.16]],
-    [0.18, 0.11, 0.15, dir > 0 ? 7 : 15, [dir * 0.96, -1.57, 0.24]],
-    [0.22, 0.13, 0.18, dir > 0 ? 12 : 4, [-dir * 0.08, -1.48, 0.42]],
+    [0.25, 0.18, 0.20, dir > 0 ? 3 : 9, [dir * 0.71, -1.655, 0.86]],
+    [0.18, 0.11, 0.15, dir > 0 ? 7 : 15, [dir * 0.97, -1.67, 0.76]],
+    [0.22, 0.13, 0.18, dir > 0 ? 12 : 4, [-dir * 0.08, -1.63, 1.09]],
   ];
   for (const [rx, ry, rz, sd, pos] of boulderCfgs) {
     const raw = buildSculptedCoastalBoulderGeo(rx, ry, rz, sd);
@@ -140,9 +245,9 @@ function buildRichAcnhIslandCluster(
     const postGeo = new THREE.CylinderGeometry(0.056, 0.068, 0.44, 9);
     const ropeCoil = new THREE.TorusGeometry(0.064, 0.017, 7, 14);
     ropeCoil.rotateX(Math.PI * 0.5);
-    solidParts.push({ geo: postGeo, color: 0xbc8856, ao: [-0.22, 0.22, 0.82, 1.0], pos: [1.14, -1.52, 0.24], rot: [0.06, 0, -0.10] });
-    solidParts.push({ geo: ropeCoil, color: 0xf0d6a8, pos: [1.13, -1.40, 0.24], rot: [0.06, 0, -0.10] });
-    solidParts.push({ geo: ropeCoil, color: 0xe2c28e, pos: [1.13, -1.44, 0.24], rot: [0.06, 0, -0.10] });
+    solidParts.push({ geo: postGeo, color: 0xbc8856, ao: [-0.22, 0.22, 0.82, 1.0], pos: [1.40, -1.52, 0.47], rot: [0.06, 0, -0.10] });
+    solidParts.push({ geo: ropeCoil, color: 0xf0d6a8, pos: [1.39, -1.40, 0.47], rot: [0.06, 0, -0.10] });
+    solidParts.push({ geo: ropeCoil, color: 0xe2c28e, pos: [1.39, -1.44, 0.47], rot: [0.06, 0, -0.10] });
     postGeo.dispose();
     ropeCoil.dispose();
   }
@@ -188,7 +293,7 @@ function buildRichAcnhIslandCluster(
   const crownY = crownPt.y + 0.06;
   const crownZ = crownPt.z;
 
-  // Independently swaying palm canopy crown batched into just 4 draw calls (coconuts + low blades + high blades + spines)!
+  // Each swaying palm crown uses two draws for leaves and midribs with coconuts.
   const palmCrown = new THREE.Group();
   palmCrown.position.set(crownX, crownY, crownZ);
   palmCrown.rotation.y = dir > 0 ? -0.18 : 0.48;
@@ -214,10 +319,7 @@ function buildRichAcnhIslandCluster(
   const sproutLeaf = buildSculptedLeafletGeo(0.32, 0.095, 0.06, 5);
   cocoParts.push({ geo: sproutLeaf, color: 0x90d658, pos: [0, 0.16, 0], rot: [0.1, 0.4, 1.18] });
   cocoParts.push({ geo: sproutLeaf, color: 0x7ac64c, pos: [0, 0.14, 0], rot: [-0.12, -1.8, 1.12] });
-  palmCrown.add(new THREE.Mesh(bakeAndMerge(cocoParts), shared.matteMat));
-  cocoGeo.dispose();
-  capGeo.dispose();
-  sproutLeaf.dispose();
+
 
   const lowBase = buildSculptedPalmFrondGeos(dir > 0 ? 1.27 : 1.39, 9, 1.16);
   const highBase = buildSculptedPalmFrondGeos(dir > 0 ? 1.18 : 1.28, 8, 1.12);
@@ -240,9 +342,23 @@ function buildRichAcnhIslandCluster(
   highBase.bladeGeo.dispose();
   highBase.spineGeo.dispose();
 
-  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(lowBladeGeos), shared.palmLeafLowMat));
-  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(highBladeGeos), shared.palmLeafHighMat));
-  palmCrown.add(new THREE.Mesh(mergeSculptedGeos(spineGeos), shared.spineMat));
+  // Bake the cooler underside into the leaf colours, leaving the two crowns
+  // free to rock independently. Midribs share the coconut material.
+  const low = new THREE.Color(0x87ccae);
+  const high = shared.palmLeafHighMat.color;
+  low.setRGB(low.r / high.r, low.g / high.g, low.b / high.b);
+  for (const geo of lowBladeGeos) {
+    const tint = geo.getAttribute('color');
+    if (tint) for (let j = 0; j < tint.count; ++j) {
+      tint.setXYZ(j, tint.getX(j)*low.r, tint.getY(j)*low.g, tint.getZ(j)*low.b);
+    }
+  }
+  for (const geo of spineGeos) cocoParts.push({ geo, color: 0xa2dc5e });
+  palmCrown.add(new THREE.Mesh(mergeSculptedGeos([...lowBladeGeos, ...highBladeGeos]), shared.palmLeafHighMat));
+  palmCrown.add(new THREE.Mesh(bakeAndMerge(cocoParts), shared.matteMat));
+  cocoGeo.dispose();
+  capGeo.dispose();
+  sproutLeaf.dispose();
   for (const g of lowBladeGeos) g.dispose();
   for (const g of highBladeGeos) g.dispose();
   for (const g of spineGeos) g.dispose();
@@ -259,7 +375,7 @@ function buildRichAcnhIslandCluster(
   palmTrunkGeo.dispose();
   placedHardwood.dispose();
 
-  const rawCrown = buildSculptedAcnhTreeCrownGeo(1.42, dir > 0 ? 3 : 9);
+  const rawCrown = softenFoliage(buildSculptedAcnhTreeCrownGeo(1.42, dir > 0 ? 3 : 9));
   foliageGeos.push(placeSculptedGeo(rawCrown, [pTreeX, -0.82, pTreeZ]));
   rawCrown.dispose();
   group.add(new THREE.Mesh(mergeSculptedGeos(foliageGeos), shared.canopyMat));
@@ -311,6 +427,42 @@ export class MiamiSeasideVista {
   private readonly palmCrownLeft: THREE.Group;
   private readonly palmCrownRight: THREE.Group;
   private readonly palmCoveGroup = new THREE.Group();
+  private readonly positionCoasts: Array<() => void> = [];
+
+  /** Two banks share turf, stone, bark, etc. Combine only the direct, static
+   * children. Boats, lights, mill sails and swaying crowns retain their pivots.
+   * Only horizontal spacing changes during layout, never in the render loop. */
+  private pairBanks(parent: THREE.Group, left: THREE.Group, right: THREE.Group) {
+    for (const a of [...left.children]) {
+      if (!(a instanceof THREE.Mesh) || a.material.transparent) continue;
+      const b = right.children.find(o => o instanceof THREE.Mesh && o.material === a.material);
+      if (!(b instanceof THREE.Mesh)) continue;
+      left.updateMatrix();
+      right.updateMatrix();
+      a.updateMatrix();
+      b.updateMatrix();
+      const first = a.geometry.clone().applyMatrix4(a.matrix).applyMatrix4(left.matrix);
+      const second = b.geometry.clone().applyMatrix4(b.matrix).applyMatrix4(right.matrix);
+      const split = first.index?.count ?? first.attributes.position.count;
+      const geo = mergeSculptedGeos([first, second]);
+      first.dispose();
+      second.dispose();
+      parent.add(new THREE.Mesh(geo, a.material));
+      left.remove(a);
+      right.remove(b);
+      const pos = geo.attributes.position;
+      let lx = left.position.x, rx = right.position.x;
+      this.positionCoasts.push(() => {
+        const dl = left.position.x - lx, dr = right.position.x - rx;
+        if (!dl && !dr) return;
+        for (let i = 0; i < pos.count; i++) pos.setX(i, pos.getX(i) + (i < split ? dl : dr));
+        pos.needsUpdate = true;
+        geo.computeBoundingSphere();
+        lx = left.position.x;
+        rx = right.position.x;
+      });
+    }
+  }
 
   // Vista Theme 2: Sakura Lighthouse Pier (灯塔樱花堤 — Hunyuan3D Coral-Cream Lighthouse + Pink Sakura + Wooden Pier!)
   private readonly sakuraGroup = new THREE.Group();
@@ -336,7 +488,9 @@ export class MiamiSeasideVista {
   private updateGarland?: (clock: number, glow: number) => void;
   private readonly glowTex: THREE.CanvasTexture;
   private readonly sailboat: THREE.Group;
-  private readonly gulls: Array<{ grp: THREE.Group; leftW: THREE.Mesh; rightW: THREE.Mesh; phase: number; baseY: number; speed: number }> = [];
+  private readonly gullBodies: THREE.InstancedMesh;
+  private readonly gullWings: THREE.InstancedMesh;
+  private readonly gullPose = new THREE.Object3D();
   private readonly skyQuad: THREE.Mesh;
   private readonly awningMat: THREE.MeshStandardMaterial;
 
@@ -482,7 +636,7 @@ export class MiamiSeasideVista {
               vec2 j = vec2(hash(sGrid + 13.7) - 0.5, hash(sGrid + 7.3) - 0.5) * 0.48;
               float dist = length(sCell - j);
               float tw = 0.55 + 0.45 * sin(uTime * (2.6 + rnd * 3.8) + rnd * 40.0);
-              float star = smoothstep(0.11, 0.012, dist) * tw * smoothstep(0.06, 0.35, skyT);
+              float star = (1.0 - smoothstep(0.012, 0.11, dist)) * tw * smoothstep(0.06, 0.35, skyT);
               sky += vec3(1.0, 0.96, 0.80) * star * uStarStrength * 1.15;
             }
             // Occasional gentle pastel shooting star gliding diagonally across the upper sky!
@@ -495,7 +649,7 @@ export class MiamiSeasideVista {
               float proj = dot(rel, dirM);
               float perp = length(rel - dirM * proj);
               float tail = smoothstep(-0.20, 0.0, proj) * (1.0 - smoothstep(0.0, 0.015, proj));
-              float streak = smoothstep(0.008, 0.001, perp) * tail * sin(mt * 3.14159);
+              float streak = (1.0 - smoothstep(0.001, 0.008, perp)) * tail * sin(mt * 3.14159);
               sky += vec3(1.0, 0.95, 0.74) * streak * uStarStrength * 1.5;
             }
           }
@@ -525,7 +679,7 @@ export class MiamiSeasideVista {
           }
 
           // ── SOFT FLAT-BOTTOMED CLOUDS (white crowns, grey-blue bellies, edges melt into the sky) ──
-          float drift = mod(uTime * (0.008 + uRainStrength * 0.008), 2.2);
+          float drift = uTime * (0.008 + uRainStrength * 0.008);
           float cScale = mix(0.92, 1.30, clamp((uCloudCover - 0.75) / 0.75, 0.0, 1.0));
           float cl = 0.0;
           float cShade = 1.0;
@@ -537,12 +691,14 @@ export class MiamiSeasideVista {
           float c5 = puffCloud(p, vec2(mod(0.05 + drift * 0.40, 2.2) - 1.1, 0.075), 0.09 * cScale, sh); if (c5 > cl) { cl = c5; cShade = sh; }
           if (uRainStrength > 0.05) {
             float c6 = puffCloud(p, vec2(mod(0.02 + drift * 0.65, 2.2) - 1.1, 0.31), 0.26, sh) * uRainStrength;
-            if (c6 > cl) { cl = c6; cShade = sh; }
+            if (c6 > cl) { cShade = mix(cShade, sh, smoothstep(0.0, 0.14, c6-cl)); cl = c6; }
           }
           vec3 cloudCol = mix(uCloudShade, uCloudTop, cShade);
           // Clouds near the horizon sink into the haze
           float cloudFade = smoothstep(0.0, 0.10, p.y);
-          sky = mix(sky, cloudCol, cl * cloudFade * mix(0.92, 0.96, uRainStrength));
+          float sunBreak = 1.0 - 0.48*uSunStrength*(1.0 - smoothstep(0.048, 0.14, dSun));
+          float moonBreak = 1.0 - 0.69*uMoonStrength*(1.0 - smoothstep(0.067, 0.15, length(pIso-moonIso)));
+          sky = mix(sky, cloudCol, cl * cloudFade * mix(0.90, 0.96, uRainStrength) * max(0.0, sunBreak*moonBreak));
 
           vec3 col = sky;
 
@@ -592,7 +748,7 @@ export class MiamiSeasideVista {
               vec2 rF = fract(rUv) - 0.5;
               float rPh = fract(uTime * 1.15 + hash(rId) * 6.28);
               float rDist = abs(length(rF * vec2(1.0, 2.2)) - rPh * 0.42);
-              float ripple = smoothstep(0.05, 0.008, rDist) * (1.0 - rPh) * (1.0 - depth * 0.4);
+              float ripple = (1.0 - smoothstep(0.008, 0.05, rDist)) * (1.0 - rPh) * (1.0 - depth * 0.4);
               sea = mix(sea, uFoamColor, ripple * 0.40 * uRainStrength);
             }
 
@@ -612,14 +768,6 @@ export class MiamiSeasideVista {
             vec3 sandCol = uSandColor * mix(1.0, 0.80, wet) * (0.97 + 0.05 * swell);
             col = mix(sea, sandCol, sandMask);
 
-            // Twin sandy coves under the left & right tree islands
-            float coveL = smoothstep(0.33, 0.07, uv.x + depth * 0.42) * smoothstep(0.26, 0.03, depth);
-            float coveR = smoothstep(0.67, 0.93, uv.x - depth * 0.42) * smoothstep(0.26, 0.03, depth);
-            float cove = clamp(coveL + coveR, 0.0, 1.0);
-            float grassCap = smoothstep(0.15, 0.02, depth) * cove;
-            vec3 grassCol = mix(vec3(0.13, 0.36, 0.08), vec3(0.05, 0.16, 0.12), uMoonStrength * 0.65);
-            vec3 penCol = mix(uSandColor, grassCol, grassCap * 0.80);
-            col = mix(col, penCol, smoothstep(0.28, 0.65, cove));
           }
 
           // Horizon haze: a soft bright band where sea meets sky
@@ -627,6 +775,7 @@ export class MiamiSeasideVista {
           col = mix(col, uSkyLow, haze * 0.28);
 
           gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -691,21 +840,6 @@ export class MiamiSeasideVista {
         0.06,
         0.08,
       ),
-      palmLeafLowMat: makeAcnhMat(
-        {
-          map: palmLeafTex.map,
-          normalMap: palmLeafTex.normalMap,
-          normalScale: new THREE.Vector2(0.72, 0.72),
-          color: 0x87ccae,
-          vertexColors: true,
-          emissive: new THREE.Color(0x2a620d),
-          emissiveIntensity: 0.07,
-          roughness: 0.48,
-          side: THREE.DoubleSide,
-        },
-        0.09,
-        0.06,
-      ),
       palmLeafHighMat: makeAcnhMat(
         {
           map: palmLeafTex.map,
@@ -721,7 +855,6 @@ export class MiamiSeasideVista {
         0.10,
         0.05,
       ),
-      spineMat: makeAcnhMat({ color: 0xa2dc5e, roughness: 0.52 }, 0.05, 0.05),
     };
     this.bambooSharedMats = {
       turfMat: sharedIslandMats.turfMat,
@@ -743,6 +876,7 @@ export class MiamiSeasideVista {
     this.islandRight.scale.setScalar(0.86);
 
     this.palmCoveGroup.add(this.islandLeft, this.islandRight);
+    this.pairBanks(this.palmCoveGroup, this.islandLeft, this.islandRight);
     this.scene.add(this.palmCoveGroup);
 
     // ── Vista Theme 2: Sakura Lighthouse Pier (灯塔樱花堤 — Hunyuan3D Lighthouse + Pink Sakura Bluff + Pier!) ──
@@ -756,14 +890,37 @@ export class MiamiSeasideVista {
     for (let i = 0; i < 240; i++) {
       const px = nextS() * 256;
       const py = nextS() * 256;
-      const rx = 9 + nextS() * 14;
-      const ry = 6 + nextS() * 10;
+      const rx = 5 + nextS() * 7;
+      const ry = 4 + nextS() * 6;
+      const angle = nextS() * Math.PI;
       sCtx.fillStyle = petalCols[i % petalCols.length];
       for (let ox = -256; ox <= 256; ox += 256) {
         for (let oy = -256; oy <= 256; oy += 256) {
           if (px + ox < -24 || px + ox > 280 || py + oy < -24 || py + oy > 280) continue;
           sCtx.beginPath();
-          sCtx.ellipse(px + ox, py + oy, rx, ry, nextS() * Math.PI, 0, Math.PI * 2);
+          sCtx.ellipse(px + ox, py + oy, rx, ry, angle, 0, Math.PI * 2);
+          sCtx.fill();
+        }
+      }
+    }
+    // Match the printed blooms to the seams of the repeated canopy texture.
+    for (let i = 0; i < 29; i++) {
+      const px = nextS()*256, py = nextS()*256;
+      const r = 6 + nextS()*6;
+      for (let ox = -256; ox <= 256; ox += 256) {
+        for (let oy = -256; oy <= 256; oy += 256) {
+          const x = px + ox, y = py + oy;
+          if (x < -24 || x > 280 || y < -24 || y > 280) continue;
+          sCtx.fillStyle = i % 2 ? '#fff1e6' : '#fff9ee';
+          for (let j = 0; j < 5; j++) {
+            const a = j * Math.PI*0.4 + i;
+            sCtx.beginPath();
+            sCtx.ellipse(x + r*Math.cos(a), y + r*Math.sin(a), r, r*0.62, a, 0, Math.PI*2);
+            sCtx.fill();
+          }
+          sCtx.fillStyle = '#ffad69';
+          sCtx.beginPath();
+          sCtx.arc(x, y, r*0.5, 0, Math.PI*2);
           sCtx.fill();
         }
       }
@@ -777,7 +934,7 @@ export class MiamiSeasideVista {
       {
         map: sakuraLeafMap,
         normalMap: leafTex.normalMap,
-        normalScale: new THREE.Vector2(0.55, 0.55),
+        normalScale: new THREE.Vector2(0.26, 0.26),
         color: 0xffffff,
         emissive: new THREE.Color(0xffb6d0),
         emissiveIntensity: 0.24,
@@ -811,7 +968,7 @@ export class MiamiSeasideVista {
         cols[i * 3 + 2] = tmp.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      return geo;
+      return softenFoliage(geo);
     };
 
     const buildSakuraHeadland = (dir: 1 | -1, withLighthouse: boolean): THREE.Group => {
@@ -863,14 +1020,14 @@ export class MiamiSeasideVista {
 
       // Left headland gets a cozy honey-wood seaside boardwalk pier jutting over the shallows!
       if (!withLighthouse) {
-        const plankG = new THREE.BoxGeometry(0.24, 0.055, 0.64);
-        const postG = new THREE.CylinderGeometry(0.048, 0.056, 0.52, 8);
+        const plankG = new RoundedBoxGeometry(0.24, 0.066, 0.64, 1, 0.023);
+        const postG = new THREE.CylinderGeometry(0.048, 0.056, 0.67, 8);
         for (let k = 0; k < 6; k++) {
-          const px = 0.28 + k * 0.27;
-          solid.push({ geo: plankG, color: k % 2 === 0 ? 0xdca066 : 0xd09258, pos: [px, -1.48, 0.28] });
+          const px = 0.34 + k * 0.248;
+          solid.push({ geo: plankG, color: k % 2 === 0 ? 0xdca066 : 0xd09258, pos: [px, -1.2, 0.66] });
           if (k === 1 || k === 5) {
-            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.62, 0.56] });
-            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.62, 0.00] });
+            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.35, 0.91] });
+            solid.push({ geo: postG, color: 0xa87142, pos: [px, -1.35, 0.41] });
           }
         }
         plankG.dispose();
@@ -880,8 +1037,8 @@ export class MiamiSeasideVista {
       // Sculpted coastal boulders & coral/pink wildflowers
       const vGeos: THREE.BufferGeometry[] = [];
       for (const [rx, ry, rz, sd, pos] of [
-        [0.26, 0.15, 0.20, 5, [dir * 0.68, -1.52, 0.18]],
-        [0.18, 0.11, 0.14, 11, [dir * 0.90, -1.56, 0.26]],
+        [0.26, 0.15, 0.20, 5, [dir * 0.56, -1.645, 0.93]],
+        [0.18, 0.11, 0.14, 11, [dir * 0.78, -1.66, 0.86]],
       ] as Array<[number, number, number, number, [number, number, number]]>) {
         const b = buildSculptedCoastalBoulderGeo(rx, ry, rz, sd);
         vGeos.push(placeSculptedGeo(b, pos));
@@ -958,7 +1115,7 @@ export class MiamiSeasideVista {
     this.sakuraRowboat = new THREE.Group();
     const hull = new THREE.SphereGeometry(0.32, 16, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
     hull.scale(1.35, 0.52, 0.68);
-    const seat = new THREE.BoxGeometry(0.10, 0.025, 0.34);
+    const seat = new RoundedBoxGeometry(0.10, 0.025, 0.34, 1, 0.009);
     const rimB = new THREE.TorusGeometry(0.30, 0.024, 7, 18);
     rimB.rotateX(Math.PI * 0.5);
     rimB.scale(1.35, 1.0, 0.68);
@@ -976,6 +1133,7 @@ export class MiamiSeasideVista {
     this.sakuraRowboat.position.set(0.45, -0.44, -9.0);
 
     this.sakuraGroup.add(this.sakuraLeft, this.sakuraRight, this.harborBuoy, this.sakuraRowboat);
+    this.pairBanks(this.sakuraGroup, this.sakuraLeft, this.sakuraRight);
     this.sakuraGroup.visible = false;
     this.scene.add(this.sakuraGroup);
 
@@ -986,7 +1144,10 @@ export class MiamiSeasideVista {
       const upperT = buildSculptedAcnhTerracePair(1.16, 0.88, 0.42, 8, dir > 0 ? 47 : 59);
       const cM = placeSculptedGeo(mainT.cliffGeo, [-dir * 0.55, -1.72, -0.35]);
       const cU = placeSculptedGeo(upperT.cliffGeo, [-dir * 1.18, -1.52, -0.96]);
-      grp.add(new THREE.Mesh(mergeSculptedGeos([cM, cU]), sharedIslandMats.cliffMat));
+      const rock = [cM, cU];
+      if (!withWindmill) rock.push(sculptSeaArch());
+      grp.add(new THREE.Mesh(mergeSculptedGeos(rock), sharedIslandMats.cliffMat));
+      rock[2]?.dispose();
       mainT.cliffGeo.dispose(); upperT.cliffGeo.dispose(); cM.dispose(); cU.dispose();
 
       const tM = placeSculptedGeo(mainT.turfGeo, [-dir * 0.55, -1.72, -0.35]);
@@ -1012,31 +1173,21 @@ export class MiamiSeasideVista {
 
         // Warm honey-wood seaside picket fence along the bluff edge
         const post = new THREE.CylinderGeometry(0.032, 0.036, 0.30, 7);
-        const rail = new THREE.BoxGeometry(0.86, 0.036, 0.036);
+        const rail = new RoundedBoxGeometry(0.86, 0.042, 0.042, 1, 0.012);
         for (let f = 0; f < 4; f++) {
-          solid.push({ geo: post, color: 0xe6b47a, pos: [0.32 + f * 0.24, -1.32, 0.28] });
+          solid.push({ geo: post, color: 0xe6b47a, pos: [0.36 + f * 0.24, -1.14, 0.56] });
         }
-        solid.push({ geo: rail, color: 0xf0c690, pos: [0.68, -1.25, 0.28] });
-        solid.push({ geo: rail, color: 0xe2ae72, pos: [0.68, -1.36, 0.28] });
+        solid.push({ geo: rail, color: 0xf0c690, pos: [0.72, -1.08, 0.56] });
+        solid.push({ geo: rail, color: 0xe2ae72, pos: [0.72, -1.19, 0.56] });
         post.dispose();
         rail.dispose();
       } else {
-        // Sculpted Warm Terracotta Coastal Sea-Arch jutting dramatically over the turquoise shallows (clear above turntable!)
-        const archPts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 16; i++) {
-          const a = (i / 16) * Math.PI;
-          archPts.push(new THREE.Vector3(Math.cos(a) * 0.94 - 0.34, Math.sin(a) * 1.24 - 1.34, 0.04));
-        }
-        const archGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 22, 0.25, 10, false);
-        solid.push({ geo: archGeo, color: 0xe69666, ao: [-1.34, -0.05, 0.78, 1.0] });
-        archGeo.dispose();
-
         // Lush bushes & vibrant coral/yellow hibiscus blooms perched atop the raised terracotta sea-arch!
         const bushes: THREE.BufferGeometry[] = [];
         for (const [bx, by, bz, br, sd] of [
-          [-0.36, -0.04, 0.05, 0.32, 8],
-          [0.06, -0.22, 0.08, 0.26, 14],
-          [-0.82, -0.28, 0.02, 0.28, 19],
+          [-0.34, 0.09, 0.10, 0.34, 8],
+          [0.12, -0.08, 0.12, 0.29, 14],
+          [-0.74, -0.09, 0.08, 0.26, 19],
           [-0.95, -1.04, -0.10, 0.36, 21],
         ] as Array<[number, number, number, number, number]>) {
           const b = buildSculptedTropicalBushGeo(br, sd);
@@ -1047,12 +1198,12 @@ export class MiamiSeasideVista {
         for (const g of bushes) g.dispose();
         // Bright island blossoms crowning the sea-arch
         for (const [fx, fy, fz, col] of [
-          [-0.22, 0.16, 0.22, 0xff7a96],
-          [-0.50, 0.12, 0.20, 0xffe45a],
-          [0.08, -0.04, 0.22, 0xfff8eb],
+          [-0.22, 0.24, 0.31, 0xff7a96],
+          [-0.50, 0.20, 0.29, 0xffe45a],
+          [0.08, 0.06, 0.29, 0xfff8eb],
         ] as Array<[number, number, number, number]>) {
           const fl = buildAcnhWildflowerGeo(col, 0xff9a34);
-          vGeos.push(placeSculptedGeo(fl, [fx, fy, fz], undefined, [1.15, 1.15, 1.15]));
+          vGeos.push(placeSculptedGeo(fl, [fx, fy, fz], [0.68, 0, fx], [1.15, 1.15, 1.15]));
           fl.dispose();
         }
       }
@@ -1084,60 +1235,44 @@ export class MiamiSeasideVista {
 
     // Cheerful pastel coral-yellow-mint striped Hot-Air Balloon drifting peacefully across the sky!
     this.hotAirBalloon = new THREE.Group();
-    const balParts: BakePart[] = [];
-    const envSphere = new THREE.SphereGeometry(0.28, 16, 12);
-    envSphere.scale(1.0, 1.18, 1.0);
-    const bandA = new THREE.TorusGeometry(0.265, 0.036, 8, 18);
-    bandA.rotateX(Math.PI * 0.5);
-    const bandB = new THREE.TorusGeometry(0.22, 0.032, 8, 18);
-    bandB.rotateX(Math.PI * 0.5);
-    const basket = new THREE.CylinderGeometry(0.065, 0.055, 0.095, 10);
-    balParts.push({ geo: envSphere, color: 0xff8a7a, ao: [-0.32, 0.32, 0.88, 1.0], pos: [0, 0.24, 0] });
-    balParts.push({ geo: bandA, color: 0xffe478, pos: [0, 0.24, 0] });
-    balParts.push({ geo: bandB, color: 0x6ae0cc, pos: [0, 0.11, 0] });
-    balParts.push({ geo: basket, color: 0xc88e54, pos: [0, -0.18, 0] });
-    this.hotAirBalloon.add(new THREE.Mesh(bakeAndMerge(balParts), sharedIslandMats.matteMat));
-    envSphere.dispose(); bandA.dispose(); bandB.dispose(); basket.dispose();
+    this.hotAirBalloon.add(new THREE.Mesh(sculptBalloon(), sharedIslandMats.matteMat));
+    this.hotAirBalloon.rotation.y = -0.20;
     this.hotAirBalloon.position.set(0.32, 0.62, -10.2);
 
     this.windmillGroup.add(this.windmillLeft, this.windmillRight, this.hotAirBalloon);
+    this.pairBanks(this.windmillGroup, this.windmillLeft, this.windmillRight);
     this.windmillGroup.visible = false;
     this.scene.add(this.windmillGroup);
 
     // 3.2. Soft Atmospheric Hazy Distant Tropical Atoll Silhouette on the far horizon (genuine 3-plane depth!)
-    const farIsletGrp = new THREE.Group();
-    this.farIsletMat = new THREE.MeshBasicMaterial({ color: 0x70c4d4, transparent: true, opacity: 0.42 });
-    const farDomeA = new THREE.SphereGeometry(1.15, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    farDomeA.scale(1.6, 0.24, 0.45);
-    const farDomeB = new THREE.SphereGeometry(0.75, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    farDomeB.scale(1.5, 0.22, 0.42);
-    const fma = new THREE.Mesh(farDomeA, this.farIsletMat);
-    const fmb = new THREE.Mesh(farDomeB, this.farIsletMat);
-    fmb.position.set(1.25, -0.02, 0);
-    farIsletGrp.add(fma, fmb);
-    farIsletGrp.position.set(0.35, -0.02, -13.5);
-    this.scene.add(farIsletGrp);
+    this.farIsletMat = new THREE.MeshBasicMaterial({ color: 0x70c4d4, transparent: true, opacity: 0.46 });
+    // Two saddles on one continuous hazy island. Keep the toe just below
+    // the horizon and render the overlapping slopes in one pass.
+    const atoll = new THREE.SphereGeometry(1, 32, 6, 0, Math.PI*2, 0, Math.PI/2);
+    const aPos = atoll.attributes.position;
+    for (let i = 0; i < aPos.count; i++) {
+      const x = aPos.getX(i), y = aPos.getY(i);
+      const crest = 0.18 + 0.12*Math.exp(-24*(x+0.35)**2) + 0.05*Math.sin(x*12.6) + 0.035*Math.cos(x*21);
+      aPos.setXYZ(i, x*2.45, y*crest, aPos.getZ(i)*0.54);
+    }
+    const distantIsland = new THREE.Mesh(atoll, this.farIsletMat);
+    distantIsland.position.set(0.33, 0.036, -13.5);
+    this.scene.add(distantIsland);
 
     // 3.5. Living Seaside Charm: Pastel Wooden Sailboat, Tapered Arched Seagulls & Cozy Awning Fairy Lights!
     this.sailboat = this.buildPastelSailboat(mats.matteDessert);
     this.sailboat.position.set(-1.1, -0.34, -9.2);
     this.palmCoveGroup.add(this.sailboat);
 
-    const gullMat = new THREE.MeshBasicMaterial({ color: 0xfffef8 });
-    const gullWingGeo = buildSculptedLeafletGeo(0.145, 0.044, 0.032);
-    const gullBodyGeo = new THREE.SphereGeometry(0.020, 8, 6);
-    gullBodyGeo.scale(0.8, 0.7, 2.2);
-    for (let i = 0; i < 3; i++) {
-      const grp = new THREE.Group();
-      grp.add(new THREE.Mesh(gullBodyGeo, gullMat));
-      const leftW = new THREE.Mesh(gullWingGeo, gullMat);
-      leftW.scale.x = -1;
-      const rightW = new THREE.Mesh(gullWingGeo, gullMat);
-      grp.add(leftW, rightW);
-      grp.position.set(-2.4 + i * 1.4, 0.62 + (i % 2) * 0.18, -8.8);
-      grp.scale.setScalar(0.84 - i * 0.12);
-      this.scene.add(grp);
-      this.gulls.push({ grp, leftW, rightW, phase: i * 1.9, baseY: 0.56 + i * 0.14, speed: 0.24 + i * 0.05 });
+    const gullMat = new THREE.MeshBasicMaterial({ color: 0xfffef8, side: THREE.DoubleSide });
+    const wing = buildSculptedLeafletGeo(0.145, 0.059, 0.036);
+    const body = new THREE.SphereGeometry(0.020, 6, 4).scale(0.84, 0.74, 2.2);
+    this.gullBodies = new THREE.InstancedMesh(body, gullMat, 3);
+    this.gullWings = new THREE.InstancedMesh(wing, gullMat, 6);
+    for (const batch of [this.gullBodies, this.gullWings]) {
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      batch.frustumCulled = false;
+      this.scene.add(batch);
     }
     this.scene.add(this.fairyGroup);
 
@@ -1393,6 +1528,7 @@ export class MiamiSeasideVista {
     this.sakuraRight.position.x = edgeX - 0.30;
     this.windmillLeft.position.x = -edgeX + 0.30;
     this.windmillRight.position.x = edgeX - 0.30;
+    for (const position of this.positionCoasts) position();
     this.bamboo?.layout(edgeX);
 
     if (Math.abs(edgeX - this.builtAwningSpan) > 0.35) {
@@ -1466,15 +1602,26 @@ export class MiamiSeasideVista {
 
     // Graceful tiny white seagulls gliding across the sunlit sky (tuck away during night/heavy rain)
     const gullVis = this.curFirefly < 0.45 && this.curRain < 0.55;
-    for (const g of this.gulls) {
-      g.grp.visible = gullVis;
-      if (!gullVis) continue;
-      const gx = ((this.clock * g.speed + g.phase * 1.8) % 8.4) - 4.2;
-      g.grp.position.x = gx;
-      g.grp.position.y = g.baseY + Math.sin(this.clock * 1.3 + g.phase) * 0.08;
-      const flap = Math.sin(this.clock * 5.4 + g.phase) * 0.42 + 0.16;
-      g.leftW.rotation.z = -flap;
-      g.rightW.rotation.z = flap;
+    this.gullBodies.visible = this.gullWings.visible = gullVis;
+    if (gullVis) {
+      const pose = this.gullPose;
+      for (let i = 0; i < this.gullBodies.count; i++) {
+        const phase = i * 1.9;
+        const x = ((this.clock * (0.24 + i*0.05) + phase*1.8) % 8.4) - 4.2;
+        pose.position.set(x, 0.56 + i*0.14 + Math.sin(this.clock*1.3 + phase)*0.08, -8.8);
+        pose.scale.setScalar(0.84 - i*0.12);
+        pose.rotation.set(0, 0, 0);
+        pose.updateMatrix();
+        this.gullBodies.setMatrixAt(i, pose.matrix);
+        const flap = Math.sin(this.clock * 5.4 + phase)*0.42 + 0.16;
+        for (let k = 0; k < 2; k++) {
+          // Mirror around Y by rotating, keeping positive instance determinants.
+          pose.rotation.set(0.16, k*Math.PI, flap, 'YZX');
+          pose.updateMatrix();
+          this.gullWings.setMatrixAt(i*2 + k, pose.matrix);
+        }
+      }
+      this.gullBodies.instanceMatrix.needsUpdate = this.gullWings.instanceMatrix.needsUpdate = true;
     }
 
     // Cozy glowing palm-to-palm cafe string lights blossom warmly during Sunset & Starry Night (Palm Cove only!)

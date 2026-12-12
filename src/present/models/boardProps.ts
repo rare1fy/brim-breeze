@@ -14,11 +14,10 @@ import {
   bakeAndMerge,
   type BakePart,
   mergePlainParts,
-  type PlainPart,
   type SalonMaterialBank,
   type TableThemeId,
 } from '../look/materials';
-import { buildSculptedLeafletGeo } from './acnhSculpt';
+import { buildSculptedLeafletGeo, buildCounterRelief, buildSculptedTaperedTubeGeo, turnCeramic } from './acnhSculpt';
 import { CoolerModelBank, type GiftBox3D, type PackBox3D } from './coolerBox3d';
 
 export type { GiftBox3D, PackBox3D };
@@ -123,6 +122,57 @@ function mergeShadowQuads(
   return geo;
 }
 
+/** Piped café awning below the shelf. The cloth turns over a narrow rail,
+ * flares towards the customer and curls back underneath the scalloped hem. */
+function addCounterValance(parts: BakePart[], width: number, front: number, accent: number) {
+  const bays = 11, pitch = width / bays;
+  const fabric = new THREE.BufferGeometry();
+  const xyz: number[] = [], indices: number[] = [];
+  const segments = 8;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments, wave = Math.sin(Math.PI * t);
+    const y = -.325 - .15 * Math.sqrt(wave);
+    const x = (t - .5) * pitch;
+    // Closed profile in the vertical plane, front side first.
+    const rows = [
+      [-.132, -.024], [-.176, .012], [-.249, .019 + wave * .016],
+      [y + .032, .044 + wave * .028], [y, .043 + wave * .021],
+      [y + .006, .019 + wave * .02], [-.245, -.015], [-.152, -.042],
+    ];
+    const n = rows.length;
+    for (let j = 0; j < n; j++) {
+      const [py, pz] = rows[j];
+      xyz.push(x, py, pz);
+      if (i > 0) {
+        const a = (i - 1) * n + j, b = (i - 1) * n + (j + 1) % n;
+        indices.push(a, b, a + n, b, b + n, a + n);
+      }
+    }
+    if (i === 0 || i === segments) {
+      for (let j = 1; j < n - 1; j++) {
+        const a = i * n;
+        if (i === segments) indices.push(a, a + j, a + j + 1);
+        else indices.push(a, a + j + 1, a + j);
+      }
+    }
+  }
+  fabric.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  fabric.setIndex(indices);
+  fabric.computeVertexNormals();
+  for (let i = 0; i < bays; i++) {
+    parts.push({
+      geo: fabric, color: i % 2 ? 0xfff0cc : accent, pos: [(i - 5) * pitch, 0, front],
+      ao: [-.48, -.13, 1.13, .88],
+    });
+  }
+  const rail = new RoundedBoxGeometry(width + .045, .052, .064, 1, .018);
+  parts.push({ geo: rail, color: 0xe8ac69, pos: [0, -.146, front + .003] });
+  const cap = turnCeramic([[.027, -.024], [.036, .005], [.031, .026], [0, .034]], 10);
+  for (const s of [-1, 1]) {
+    parts.push({ geo: cap, color: 0xfcce78, pos: [s*(width*.5-.051), -.138, front + .019], rot: [.78, 0, 0] });
+  }
+}
+
 /** Paints a cute matte Animal Crossing storybook musical note sprite (pastel peach ♪ or lavender ♫ with soft white halo!). */
 function createMusicNoteTexture(doubleNote: boolean): THREE.CanvasTexture {
   const size = 96;
@@ -193,14 +243,13 @@ export interface BarEnvironmentRig {
   turntablePos: THREE.Vector3;
   setTableTheme(theme: TableThemeId): void;
   update(dt: number, musicPlaying: boolean): void;
+  dispose(): void;
 }
 
 export class BoardPropFactory {
   private readonly mats: SalonMaterialBank;
   private readonly trayBodyGeo: THREE.BufferGeometry;
-  private readonly trayRimGeo: THREE.BufferGeometry;
   private readonly coasterGeo: THREE.BufferGeometry;
-  private readonly coasterRimGeo: THREE.BufferGeometry;
   private readonly clocheBaseMergedGeo: THREE.BufferGeometry;
   private readonly clocheGeo: THREE.BufferGeometry;
   private readonly clocheKnobGeo: THREE.BufferGeometry;
@@ -215,102 +264,56 @@ export class BoardPropFactory {
     this.noteSingleTex = createMusicNoteTexture(false);
     this.noteDoubleTex = createMusicNoteTexture(true);
 
-    // 1. Theme-Reactive 2-Part Sculpted Serving Tray (planar-UV base + separate raised rim -> switches live with tabletop theme!)
-    const trayShape = makeRoundedRectShape(TRAY_W, TRAY_D, 0.24);
-    const trayBase = new THREE.ExtrudeGeometry(trayShape, {
-      depth: 0.058,
-      bevelEnabled: true,
-      bevelThickness: 0.018,
-      bevelSize: 0.018,
-      bevelSegments: 2,
-      curveSegments: 6,
-    });
-    trayBase.rotateX(-Math.PI / 2);
-    // Clean normalized top-down planar UVs across the entire tray so porcelain / Azulejo / driftwood / gingham maps crisply!
-    const tPos = trayBase.attributes.position;
-    const tUv = new Float32Array(tPos.count * 2);
-    const fullW = TRAY_W + 0.036;
-    const fullD = TRAY_D + 0.036;
-    for (let i = 0; i < tPos.count; i++) {
-      const u = THREE.MathUtils.clamp((tPos.getX(i) + fullW * 0.5) / fullW, 0, 1);
-      const v = THREE.MathUtils.clamp((tPos.getZ(i) + fullD * 0.5) / fullD, 0, 1);
-      tUv[i * 2] = u;
-      tUv[i * 2 + 1] = 1 - v;
-    }
-    trayBase.setAttribute('uv', new THREE.BufferAttribute(tUv, 2));
-    this.trayBodyGeo = trayBase;
-
-    const rimShape = makeRoundedRectFrame(TRAY_W + 0.032, TRAY_D + 0.032, 0.255, 0.034);
-    const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
-      depth: 0.030,
-      bevelEnabled: true,
-      bevelThickness: 0.009,
-      bevelSize: 0.009,
-      bevelSegments: 2,
-      curveSegments: 5,
-    });
-    rimGeo.rotateX(-Math.PI / 2);
-    rimGeo.translate(0, 0.062, 0);
-    this.trayRimGeo = rimGeo;
-
-    // 2. Soft carved pale-birch wooden pocket inside the main wooden board
-    const cw = TRAY_W + 0.068;
-    const cd = TRAY_D + 0.068;
-    const cShape = makeRoundedRectShape(cw, cd, 0.16);
-    const cGeo = new THREE.ExtrudeGeometry(cShape, {
-      depth: 0.014,
-      bevelEnabled: true,
-      bevelThickness: 0.004,
-      bevelSize: 0.004,
-      bevelSegments: 1,
-      curveSegments: 5,
-    });
-    cGeo.rotateX(-Math.PI / 2);
-    const cPos = cGeo.attributes.position;
-    const cUv = cGeo.attributes.uv;
-    for (let i = 0; i < cPos.count; i++) {
-      const u = THREE.MathUtils.clamp((cPos.getX(i) + cw * 0.5) / cw, 0, 1);
-      const v = THREE.MathUtils.clamp((cPos.getZ(i) + cd * 0.5) / cd, 0, 1);
-      cUv.setXY(i, u, v);
-    }
-    cUv.needsUpdate = true;
-    this.coasterGeo = cGeo;
-
-    // Soft sculpted wooden pocket lip (matte birch-wood instead of shiny gold!)
-    const crShape = makeRoundedRectFrame(TRAY_W + 0.105, TRAY_D + 0.105, 0.175, 0.032);
-    const crGeo = new THREE.ExtrudeGeometry(crShape, {
-      depth: 0.026,
-      bevelEnabled: true,
-      bevelThickness: 0.007,
-      bevelSize: 0.007,
-      bevelSegments: 1,
-      curveSegments: 5,
-    });
-    crGeo.rotateX(-Math.PI / 2);
-    this.coasterRimGeo = crGeo;
-
-    // 3. Cute Natural Birch Cake-Stand Cloche Lock + Biscuit-Cream Wooden Number Token
-    const clocheBasePlate = new THREE.CylinderGeometry(0.44, 0.48, 0.056, 24);
-    const clocheWoodRing = new THREE.TorusGeometry(0.44, 0.018, 5, 22);
-    this.clocheBaseMergedGeo = bakeAndMerge([
-      { geo: clocheBasePlate, color: 0xe6c394, ao: [-0.028, 0.028, 0.84, 1.0], pos: [0, 0.028, 0] },
-      { geo: clocheWoodRing, color: 0xf4dcba, pos: [0, 0.056, 0], rot: [Math.PI / 2, 0, 0] },
+    // A flared foot, a rounded rolled lip and an inner cove. The eating
+    // surface still meets the dessert bases exactly at y = 0.077.
+    this.trayBodyGeo = buildCounterRelief(TRAY_W + 0.036, TRAY_D + 0.036, 0.224, [
+      [0.089, -0.017, 0.50, 0.10], [0.050, -0.013, 0.66, 0.12],
+      [0.018,  0.024, 0.84, 0.16], [0.004,  0.062, 0.91, 0.32],
+      [0.000,  0.089, 0.82, 1.00], [0.008,  0.108, 0.98, 1.00],
+      [0.025,  0.115, 1.13, 0.89], [0.041,  0.110, 1.05, 0.71],
+      [0.052,  0.094, 0.87, 0.05], [0.063,  0.080, 0.86, 0.00],
+      [0.080,  0.077, 1.00, 0.00],
     ]);
-    clocheBasePlate.dispose();
-    clocheWoodRing.dispose();
+    // Keep the empty seat noticeably darker than glazed, occupied trays.
+    this.coasterGeo = buildCounterRelief(TRAY_W + 0.108, TRAY_D + 0.108, 0.205, [
+      [0.036, 0.001, 0.52, 0.96], [0.009, 0.005, 0.60, 0.98],
+      [0.000, 0.026, 0.86, 1.00], [0.006, 0.038, 1.04, 1.00],
+      [0.020, 0.042, 1.08, 1.00], [0.035, 0.036, 0.96, 0.96],
+      [0.044, 0.021, 0.73, 0.53], [0.057, 0.012, 0.78, 0.00],
+      [0.097, 0.012, 1.00, 0.00],
+    ]);
 
-    const clochePts = [
-      new THREE.Vector2(0.425, 0.0),
-      new THREE.Vector2(0.425, 0.24),
-      new THREE.Vector2(0.400, 0.36),
-      new THREE.Vector2(0.320, 0.47),
-      new THREE.Vector2(0.19, 0.54),
-      new THREE.Vector2(0.058, 0.575),
-      new THREE.Vector2(0.001, 0.58),
-    ];
-    this.clocheGeo = new THREE.LatheGeometry(clochePts, 28);
-    this.clocheKnobGeo = new THREE.SphereGeometry(0.062, 10, 7);
-    this.clocheCoinGeo = new THREE.CylinderGeometry(0.195, 0.205, 0.048, 24);
+    // Silhouette first. One turned plinth with a sea-glass foot, inset
+    // porcelain saucer and sloped biscuit mount, all below the moving bell.
+    const saucer = turnCeramic([[0, .018], [.402, .018], [.462, .034], [.474, .055], [.457, .079], [.407, .069], [0, .069]], 24);
+    const band = turnCeramic([[.423, .013], [.46, .021], [.476, .047], [.475, .057]], 24);
+    // Shading beneath the medallion is part of the same sculpt, so that it
+    // contracts with the base as the bell lifts. No transparent overlay.
+    const recess = turnCeramic([[.363, .070], [.274, .071], [.19, .072], [0, .072]], 22);
+    const medallion = turnCeramic([[0, -.032], [.196, -.032], [.223, -.018], [.223, .012], [.207, .03], [0, .03]], 24);
+    const support = turnCeramic([[.117, .064], [.112, .098], [.066, .175]], 16);
+    this.clocheBaseMergedGeo = bakeAndMerge([
+      { geo: saucer, color: 0xf4c58b, ao: [.018, .079, .54, 1] },
+      { geo: recess, color: 0xf4c58b, ao: [.070, .072, 1.13, .46], pos: [.046, .001, .016] },
+      { geo: band, color: 0x48b8ad, ao: [.022, .045, .52, .97] },
+      { geo: support, color: 0xbb6a40, pos: [0, 0, -.054] },
+      { geo: medallion, color: 0xe89c50, ao: [-.03, .03, .53, 1], pos: [0, .197, .056], rot: [.44, 0, 0] },
+    ]);
+    for (const section of [saucer, recess, band, medallion, support]) section.dispose();
+    this.clocheGeo = turnCeramic([
+      [.422, 0], [.436, .012], [.435, .026], [.420, .038], [.414, .211],
+      [.392, .326], [.343, .415], [.262, .483], [.160, .528], [.066, .544], [0, .546],
+    ], 28);
+    const brass = turnCeramic([[0, 0], [.076, 0], [.079, .016], [.046, .042]], 14);
+    const handle = turnCeramic([[.034, .027], [.066, .045], [.073, .079], [.059, .103], [.032, .116], [0, .12]], 14);
+    this.clocheKnobGeo = bakeAndMerge([
+      { geo: brass, color: 0xe5a355, ao: [0, .042, .60, .98] },
+      { geo: handle, color: 0x55d5bf, ao: [.027, .12, .54, 1.05] },
+    ]);
+    brass.dispose();
+    handle.dispose();
+    this.clocheCoinGeo = new THREE.CircleGeometry(.207, 24);
+    this.clocheCoinGeo.rotateX(-Math.PI / 2);
 
     // 4. High-Craft Articulated 3D Beach Ice Cooler (hollow ice interior, rear hinge, flip clasp, braided ropes) & Pack Hamper
     this.coolerBank = new CoolerModelBank(mats);
@@ -333,16 +336,6 @@ export class BoardPropFactory {
     return { root, base };
   }
 
-  createMergedCoasterRims(positions: Array<[number, number]>): THREE.Mesh | null {
-    if (positions.length === 0) return null;
-    const parts: PlainPart[] = positions.map(([x, z]) => ({
-      geo: this.coasterRimGeo,
-      pos: [x, 0.002, z],
-    }));
-    const geo = mergePlainParts(parts);
-    return new THREE.Mesh(geo, this.mats.gold);
-  }
-
   createServingTray(): THREE.Group {
     const grp = new THREE.Group();
     const base = new THREE.Mesh(this.trayBodyGeo, this.mats.trayBody);
@@ -350,10 +343,6 @@ export class BoardPropFactory {
     base.castShadow = true;
     base.receiveShadow = true;
     grp.add(base);
-    const rim = new THREE.Mesh(this.trayRimGeo, this.mats.trayRim);
-    rim.userData.counterBatch = true; // The raised lip shares the base silhouette in the shadow map.
-    rim.receiveShadow = true;
-    grp.add(rim);
     return grp;
   }
 
@@ -367,6 +356,48 @@ export class BoardPropFactory {
     return box;
   }
 
+  // Reusable number tiles avoid a new canvas, material and texture per cell on every move.
+  private readonly badges = new Map<number, THREE.MeshBasicMaterial>();
+
+  private countBadge(remaining: number) {
+    const n = Math.max(0, remaining);
+    const cached = this.badges.get(n);
+    if (cached) return cached;
+    const canvas = makeCanvas(160, 160);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#85472c';
+    ctx.fillRect(0, 0, 160, 160);
+    const disc = (r: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(80, 80, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    disc(79, '#ffc372');
+    disc(75, '#fff3cf');
+    disc(71, '#358c82');
+    disc(60, '#ffe1ad');
+    disc(56, '#fff6db');
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12;
+      ctx.beginPath();
+      ctx.arc(80 + Math.cos(a) * 65, 80 + Math.sin(a) * 65, i % 6 ? 1.65 : 3.2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.font = '800 ' + (n < 10 ? 94 : 74) + 'px "BrimBreezeRounded", "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f5c183';
+    ctx.fillText(String(n), 80, 86);
+    ctx.fillStyle = '#573120';
+    ctx.fillText(String(n), 80, 82);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicMaterial({ map });
+    this.badges.set(n, material);
+    return material;
+  }
+
   createClocheLock(needPacks: number): ClocheLock3D {
     const root = new THREE.Group();
 
@@ -376,73 +407,27 @@ export class BoardPropFactory {
     basePlate.receiveShadow = true;
     root.add(basePlate);
 
-    // Cute chunky biscuit-cream wooden coin token inside cloche (replaces shiny casino gold coin!)
-    const coinGrp = new THREE.Group();
-    coinGrp.position.set(0, 0.17, 0.04);
-    coinGrp.rotation.x = 0.52;
-    const coinMesh = new THREE.Mesh(this.clocheCoinGeo, this.mats.gold);
-    coinMesh.userData.counterBatch = true;
-    coinMesh.castShadow = true;
-    coinMesh.receiveShadow = true;
-    coinGrp.add(coinMesh);
-
-    const badgeCanvas = makeCanvas(128, 128);
-    const badgeTex = new THREE.CanvasTexture(badgeCanvas);
-    badgeTex.colorSpace = THREE.SRGBColorSpace;
-    const badgeMat = new THREE.MeshStandardMaterial({
-      map: badgeTex,
-      transparent: true,
-      roughness: 0.58,
-      metalness: 0.0,
-      envMapIntensity: 0.35,
-    });
-    const badgeGeo = new THREE.CircleGeometry(0.184, 24);
-    badgeGeo.rotateX(-Math.PI / 2);
-    const badgeMesh = new THREE.Mesh(badgeGeo, badgeMat);
-    badgeMesh.position.y = 0.0255;
-    coinGrp.add(badgeMesh);
-    root.add(coinGrp);
+    const badgeMesh = new THREE.Mesh(this.clocheCoinGeo, this.countBadge(needPacks));
+    badgeMesh.position.set(0, .197 + .031 * Math.cos(.44), .056 + .031 * Math.sin(.44));
+    badgeMesh.rotation.x = .44;
+    badgeMesh.userData.counterBatch = true;
+    root.add(badgeMesh);
 
     const dome = new THREE.Group();
-    dome.position.y = 0.054;
+    dome.position.y = .066;
     const glassMesh = new THREE.Mesh(this.clocheGeo, this.mats.frostedCloche);
     glassMesh.userData.counterBatch = true;
     glassMesh.renderOrder = 3;
     dome.add(glassMesh);
 
-    const knob = new THREE.Mesh(this.clocheKnobGeo, this.mats.gold);
-    knob.position.y = 0.62;
+    const knob = new THREE.Mesh(this.clocheKnobGeo, this.mats.matteDessert);
+    knob.position.y = .538;
     knob.userData.counterBatch = true;
-    knob.castShadow = true;
+    knob.castShadow = false;
     dome.add(knob);
     root.add(dome);
 
-    const setRemaining = (rem: number) => {
-      const ctx = badgeCanvas.getContext('2d')!;
-      ctx.clearRect(0, 0, 128, 128);
-      const grad = ctx.createRadialGradient(54, 48, 8, 64, 64, 56);
-      grad.addColorStop(0, '#fffdf4');
-      grad.addColorStop(0.75, '#f7e9cc');
-      grad.addColorStop(1, '#e0c49a');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(64, 64, 58, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = '#8ad2bd';
-      ctx.beginPath();
-      ctx.arc(64, 64, 50, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = '#6b4c3b';
-      ctx.font = '800 66px "BrimBreezeRounded", "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(Math.max(0, rem)), 64, 67);
-      badgeTex.needsUpdate = true;
-    };
-    setRemaining(needPacks);
+    const setRemaining = (rem: number) => { badgeMesh.material = this.countBadge(rem); };
 
     return { root, dome, badgeMesh, setRemaining };
   }
@@ -485,7 +470,7 @@ export class BoardPropFactory {
     this.mats.tileCounter.normalMap?.repeat.set(repX, repZ);
     this.mats.tileCounter.roughnessMap?.repeat.set(repX, repZ);
 
-    const counterMesh = new THREE.Mesh(new THREE.BoxGeometry(counterW, 0.28, counterD), this.mats.tileCounter);
+    const counterMesh = new THREE.Mesh(new RoundedBoxGeometry(counterW, 0.28, counterD, 1, .042), this.mats.tileCounter);
     counterMesh.position.set(0, -0.14, counterCenterZ);
     counterMesh.receiveShadow = true;
     env.add(counterMesh);
@@ -494,7 +479,7 @@ export class BoardPropFactory {
     const wallH = 14.0;
     this.mats.tileWall.map?.repeat.set(counterW / 2.2, 1.0);
 
-    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(counterW, wallH, 0.52), this.mats.tileWall);
+    const frontWall = new THREE.Mesh(new RoundedBoxGeometry(counterW, wallH, 0.52, 1, .035), this.mats.tileWall);
     frontWall.position.set(0, -0.06 - wallH * 0.5, barFrontZ - 0.14);
     frontWall.receiveShadow = true;
     env.add(frontWall);
@@ -514,7 +499,7 @@ export class BoardPropFactory {
     };
 
     // 3A. Restored Classic Counter Lip + Spacious Non-Clipping Recessed Hand Tray Shelf (top flush at y = -0.092!)
-    const frontTrimGeo = new THREE.BoxGeometry(counterW, 0.11, 0.16);
+    const frontTrimGeo = new RoundedBoxGeometry(counterW, 0.11, 0.16, 1, .022);
     const shelfGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(dockW + 0.16, shelfD, 0.14), {
       depth: 0.072,
       bevelEnabled: true,
@@ -555,13 +540,13 @@ export class BoardPropFactory {
 
     const boardSlabMesh = new THREE.Mesh(boardSlabGeo, this.mats.boardMat);
     boardSlabMesh.receiveShadow = true;
-    boardSlabMesh.castShadow = true;
+    boardSlabMesh.castShadow = false;
     env.add(boardSlabMesh);
 
     // Restored Iconic Recessed Cubby Niche Back & Side Cheek Brackets (widened to ±2.22 so ZERO hand-tray clipping!)
-    const nicheBack = new THREE.BoxGeometry(dockW + 0.16, 0.56, 0.14);
-    const nicheSide = new THREE.BoxGeometry(0.14, 0.42, shelfD + 0.06);
-    const shelfUnder = new THREE.BoxGeometry(dockW + 0.08, 0.09, shelfD - 0.06);
+    const nicheBack = new RoundedBoxGeometry(dockW + 0.16, 0.56, 0.14, 1, .028);
+    const nicheSide = new RoundedBoxGeometry(0.14, 0.42, shelfD + 0.06, 1, .044);
+    const shelfUnder = new RoundedBoxGeometry(dockW + 0.08, 0.09, shelfD - 0.06, 1, .031);
     const darkWoodMerged = mergePlainParts([
       { geo: nicheBack, pos: [0, -0.24, barFrontZ - 0.01] },
       { geo: nicheSide, pos: [-dockW * 0.5 - 0.07, -0.18, dockZ - 0.02] },
@@ -574,14 +559,16 @@ export class BoardPropFactory {
     shelfUnder.dispose();
     const darkWoodMesh = new THREE.Mesh(darkWoodMerged, this.mats.honeyWoodDark);
     darkWoodMesh.receiveShadow = true;
-    darkWoodMesh.castShadow = true;
+    darkWoodMesh.castShadow = false;
     env.add(darkWoodMesh);
 
     // 3C. FOUR GENUINELY DISTINCT 3D ARCHITECTURAL THEME TRIM GROUPS (default honey_wood stays 100% pure classic ACNH!)
-    const buildThemeTrimGroup = (parts: BakePart[]): THREE.Group => {
+    const buildThemeTrimGroup = (parts: BakePart[], fabricColor: number): THREE.Group => {
+      addCounterValance(parts, dockW + .04, shelfFrontZ, fabricColor);
       const grp = new THREE.Group();
       const mesh = new THREE.Mesh(bakeAndMerge(parts), this.mats.matteDessert);
-      mesh.castShadow = true;
+      // These narrow inlays sit nearly flush. Their contact is baked into the profile.
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
       grp.add(mesh);
       return grp;
@@ -592,19 +579,22 @@ export class BoardPropFactory {
 
     // Theme 1: Honey Wood — 100% PURE original beloved 4 maple corner pegs (ZERO extraneous bars or studs!)
     const honeyParts: BakePart[] = [];
-    const pegGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.012, 12);
+    const pegGeo = turnCeramic([[.045, 0], [.044, .008], [.035, .014], [0, .014]], 12);
     const pegX = boardW * 0.5 + 0.075;
     const pegZ = boardD * 0.5 + 0.075;
     for (const [px, pz] of [[-pegX, -pegZ], [pegX, -pegZ], [-pegX, pegZ], [pegX, pegZ]]) {
       honeyParts.push({ geo: pegGeo, color: 0xd9a26e, pos: [px, 0.004, pz] });
     }
-    const honeyTrimGrp = buildThemeTrimGroup(honeyParts);
+    const honeyTrimGrp = buildThemeTrimGroup(honeyParts, 0x62c4ac);
     pegGeo.dispose();
 
     // Theme 2: Mosaic Tile — 3D Terracotta Bullnose Coping Bricks framing board + shelf + Cobalt Corner Medallions!
     const mosaicParts: BakePart[] = [];
-    const brickXGeo = new RoundedBoxGeometry(0.32, 0.056, 0.105, 1, 0.022);
-    const brickZGeo = new RoundedBoxGeometry(0.105, 0.056, 0.32, 2, 0.022);
+    // Small terracotta coping: a rounded bullnose, flat top and inset foot.
+    const brickXGeo = buildCounterRelief(.329, .111, .031, [
+      [.012, -.027, .64, 0], [0, .005, .88, 0], [.005, .021, 1, 0], [.017, .029, 1, 0],
+    ], 1);
+    const brickZGeo = brickXGeo.clone().rotateY(Math.PI / 2);
     const terracottaPalette = [0xc97859, 0xd48766, 0xbf6e50];
     const nBX = Math.max(8, Math.round(matW / 0.35));
     for (let i = 0; i < nBX; i++) {
@@ -639,7 +629,7 @@ export class BoardPropFactory {
     for (const sx of [-1.25, 0, 1.25]) {
       mosaicParts.push({ geo: placeFrameGeo, color: 0x48929c, pos: [sx, -0.091, dockZ] });
     }
-    const mosaicTrimGrp = buildThemeTrimGroup(mosaicParts);
+    const mosaicTrimGrp = buildThemeTrimGroup(mosaicParts, 0x5aafb5);
     brickXGeo.dispose();
     brickZGeo.dispose();
     medOuter.dispose();
@@ -648,22 +638,25 @@ export class BoardPropFactory {
 
     // Theme 3: White Driftwood — 3D Twisted Natural Hemp Rope Borders + Nautical Brass Corner Studs!
     const driftParts: BakePart[] = [];
-    const ropeCoilGeo = new THREE.TorusGeometry(0.044, 0.022, 7, 10);
+    // Interlocking strands terminate at the cleats. Keep each twist continuous
+    // across the plank instead of spacing separate rings along the edge.
     const addRopeRun = (x0: number, z0: number, x1: number, z1: number, y: number) => {
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const steps = Math.max(4, Math.round(len / 0.095));
-      const ang = Math.atan2(x1 - x0, z1 - z0);
-      for (let i = 0; i <= steps; i++) {
-        const u = i / steps;
-        const rx = x0 + (x1 - x0) * u;
-        const rz = z0 + (z1 - z0) * u;
-        driftParts.push({
-          geo: ropeCoilGeo,
-          color: i % 2 === 0 ? 0xc4a678 : 0xb29264,
-          pos: [rx, y, rz],
-          rot: [0.38, ang, 0.48 + (i % 2) * 0.25],
-          scale: [1.0, 0.85, 1.0],
+      const dx = x1 - x0, dz = z1 - z0, length = Math.hypot(dx, dz);
+      const turns = Math.round(length / .34);
+      const steps = turns * 7;
+      const centreY = y < -.05 ? y : -.002;
+      for (const sign of [-1, 1]) {
+        const path = Array.from({ length: steps + 1 }, (_, i) => {
+          const t = i / steps, angle = t * turns * Math.PI * 2;
+          const side = sign * .017 * Math.cos(angle);
+          return new THREE.Vector3(
+            x0 + dx * t + dz / length * side,
+            centreY + sign * .017 * Math.sin(angle),
+            z0 + dz * t - dx / length * side,
+          );
         });
+        const strand = buildSculptedTaperedTubeGeo(new THREE.CatmullRomCurve3(path), .023, .023, steps, 5);
+        driftParts.push({ geo: strand, color: sign > 0 ? 0xe6c392 : 0xc69962, ao: [y - .03, y + .037, .66, 1] });
       }
     };
     addRopeRun(-bxEdge - 0.03, bzEdge + 0.04, bxEdge + 0.03, bzEdge + 0.04, -0.016);
@@ -677,8 +670,7 @@ export class BoardPropFactory {
       driftParts.push({ geo: cleatGeo, color: 0x6c8d98, pos: [cx, -0.004, cz] });
       driftParts.push({ geo: cleatCap, color: 0xd4a65a, pos: [cx, 0.020, cz] });
     }
-    const driftTrimGrp = buildThemeTrimGroup(driftParts);
-    ropeCoilGeo.dispose();
+    const driftTrimGrp = buildThemeTrimGroup(driftParts, 0x80aec6);
     cleatGeo.dispose();
     cleatCap.dispose();
 
@@ -736,7 +728,7 @@ export class BoardPropFactory {
     }
     runnerStripGeo.dispose();
     scallopGeo.dispose();
-    const rattanTrimGrp = buildThemeTrimGroup(rattanParts);
+    const rattanTrimGrp = buildThemeTrimGroup(rattanParts, 0x97b882);
 
     const themeTrims: Record<TableThemeId, THREE.Group> = {
       honey_wood: honeyTrimGrp,
@@ -778,7 +770,7 @@ export class BoardPropFactory {
     mintParts.push({ geo: baseBox, color: 0x6cc2a6, ao: [-0.02, 0.24, 0.88, 1.0], pos: [0, 0.025, 0] });
 
     // Top deck inner cream panel
-    const deckPanel = new THREE.BoxGeometry(0.96, 0.02, 0.68);
+    const deckPanel = new RoundedBoxGeometry(0.96, 0.02, 0.68, 1, .008);
     mintParts.push({ geo: deckPanel, color: 0xfffcf2, pos: [0, 0.268, 0] });
 
     // Open upright hinged suitcase lid (leaning back slightly just like NB3 mockup!)
@@ -813,8 +805,17 @@ export class BoardPropFactory {
     mintParts.push({ geo: wave, color: 0x66c9b3, pos: [0, 0.534, -0.283], rot: [-0.12, 0, 0] });
 
     // Tiny top clasp & 4 rubber suitcase feet
-    const claspGeo = new THREE.BoxGeometry(0.14, 0.045, 0.055);
+    const claspGeo = new RoundedBoxGeometry(0.14, 0.045, 0.055, 1, .012);
     mintParts.push({ geo: claspGeo, color: 0xe6c38d, pos: [0, 1.02, -0.43] });
+    // Saddle leather corners, brass rivets, and a fine contrasting seam on the case.
+    const guard = new RoundedBoxGeometry(.093, .118, .047, 1, .02);
+    const tack = new THREE.SphereGeometry(.018, 7, 4);
+    for (const sign of [-1, 1]) {
+      mintParts.push({ geo: guard, color: 0xb77549, pos: [sign * .48, .11, .396], rot: [0, sign * .31, 0] });
+      mintParts.push({ geo: tack, color: 0xffd479, pos: [sign * .478, .12, .42] });
+    }
+    const seam = new RoundedBoxGeometry(.942, .016, .016, 1, .006);
+    mintParts.push({ geo: seam, color: 0x35897f, pos: [0, .214, .414] });
     const footGeo = new THREE.CylinderGeometry(0.045, 0.052, 0.036, 10);
     for (const [fx, fz] of [[-0.40, -0.28], [0.40, -0.28], [-0.40, 0.28], [0.40, 0.28]]) {
       mintParts.push({ geo: footGeo, color: 0x7a5c4a, pos: [fx, 0.018, fz] });
@@ -823,7 +824,7 @@ export class BoardPropFactory {
     // Adorable front milk-cream carry handle with warm birch brackets (iconic ACNH suitcase turntable detail!)
     const handleBar = new THREE.CylinderGeometry(0.024, 0.024, 0.34, 10);
     handleBar.rotateZ(Math.PI / 2);
-    const handlePost = new THREE.BoxGeometry(0.042, 0.045, 0.085);
+    const handlePost = new RoundedBoxGeometry(0.042, 0.045, 0.085, 1, .012);
     mintParts.push({ geo: handleBar, color: 0xfff7e6, pos: [0, 0.12, 0.46] });
     mintParts.push({ geo: handlePost, color: 0xdcb482, pos: [-0.16, 0.12, 0.42] });
     mintParts.push({ geo: handlePost, color: 0xdcb482, pos: [0.16, 0.12, 0.42] });
@@ -841,6 +842,9 @@ export class BoardPropFactory {
     caseMesh.castShadow = true;
     caseMesh.receiveShadow = true;
     turntableRoot.add(caseMesh);
+    guard.dispose();
+    tack.dispose();
+    seam.dispose();
     baseBox.dispose();
     deckPanel.dispose();
     lidOuter.dispose();
@@ -868,7 +872,7 @@ export class BoardPropFactory {
     vUv.needsUpdate = true;
     const vinylMesh = new THREE.Mesh(vinylGeo, this.mats.vinylDisc);
     vinylMesh.position.set(-0.11, 0.308, 0.0);
-    vinylMesh.castShadow = true;
+    vinylMesh.castShadow = false;
     turntableRoot.add(vinylMesh);
 
     // Articulated cute matte cocoa-and-ivory tonearm (tracks groove when playing & parks when muted!)
@@ -891,7 +895,7 @@ export class BoardPropFactory {
     );
     armTube.dispose();
     headShell.dispose();
-    armMesh.castShadow = true;
+    armMesh.castShadow = false;
     tonearmGrp.add(armMesh);
     turntableRoot.add(tonearmGrp);
 
@@ -963,8 +967,9 @@ export class BoardPropFactory {
     const standZ = ledgeZ + 0.03;
     const standFoot = new THREE.CylinderGeometry(0.11, 0.15, 0.09, 16);
     const standPlate = new THREE.CylinderGeometry(0.24, 0.22, 0.034, 20);
-    const macGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.036, 14);
-    const macCream = new THREE.CylinderGeometry(0.064, 0.064, 0.012, 14);
+    const macGeo = turnCeramic([[0, -.022], [.052, -.022], [.067, -.013], [.061, 0],
+      [.067, .012], [.052, .022], [0, .024]], 12);
+    const macCream = new THREE.CylinderGeometry(0.067, 0.067, 0.010, 12, 1, true);
     propParts.push({ geo: standFoot, color: 0xf4dec4, ao: [-0.045, 0.045, 0.86, 1.0], pos: [standX, 0.045, standZ] });
     propParts.push({ geo: standPlate, color: 0xfffdf6, ao: [-0.017, 0.017, 0.88, 1.0], pos: [standX, 0.102, standZ] });
     const macSpecs: Array<[number, number, number, number]> = [
@@ -983,10 +988,18 @@ export class BoardPropFactory {
     // 5C. Cute cream ceramic jar holding pastel cocktail paper umbrellas tucked beside the macaron stand
     const jarX = leftPropX + 0.96;
     const jarZ = ledgeZ - 0.06;
-    const jarGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.20, 14);
-    const umbConeGeo = new THREE.ConeGeometry(0.12, 0.056, 10);
+    const jarGeo = turnCeramic([[0, -.10], [.072, -.10], [.094, -.07], [.093, .061],
+      [.102, .09], [.095, .105], [.078, .101], [.072, .01], [0, .01]], 16);
+    const umbConeGeo = turnCeramic([[.122, -.027], [.095, 0], [.028, .033], [0, .048]], 16);
+    const skirt = umbConeGeo.attributes.position;
+    for (let i = 0; i < skirt.count; i++) {
+      if ((i % 17) % 2) skirt.setY(i, skirt.getY(i) - .011);
+    }
+    umbConeGeo.computeVertexNormals();
     const umbStickGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.28, 6);
     propParts.push({ geo: jarGeo, color: 0xfffaf0, ao: [-0.10, 0.10, 0.86, 1.0], pos: [jarX, 0.10, jarZ] });
+    const jarStripe = turnCeramic([[.095, -.018], [.095, .014]], 16);
+    propParts.push({ geo: jarStripe, color: 0x4dbca7, pos: [jarX, .12, jarZ] });
     const umbs = [
       { dx: -0.08, dy: 0.35, dz: 0.02, rx: 0.18, rz: 0.34, col: 0xffdf58 },
       { dx: 0.09, dy: 0.37, dz: -0.02, rx: -0.16, rz: -0.32, col: 0xff84aa },
@@ -1030,6 +1043,7 @@ export class BoardPropFactory {
     standPlate.dispose();
     macGeo.dispose();
     macCream.dispose();
+    jarStripe.dispose();
     jarGeo.dispose();
     umbConeGeo.dispose();
     umbStickGeo.dispose();
@@ -1041,8 +1055,8 @@ export class BoardPropFactory {
       { x: jarX + 0.03, y: 0.005, z: jarZ + 0.05, w: 0.30, d: 0.30 },
       { x: ttX + 0.06, y: 0.005, z: ttZ + 0.08, w: 1.38, d: 1.02 },
       // Soft grounding shadow strip under the raised chunky board slab!
-      { x: 0.06, y: -0.004, z: boardD * 0.5 + 0.21, w: boardW + 0.44, d: 0.28 },
-      { x: boardW * 0.5 + 0.21, y: -0.004, z: 0.05, w: 0.26, d: boardD + 0.38 },
+      { x: 0.06, y: 0.002, z: boardD * 0.5 + 0.21, w: boardW + 0.44, d: 0.28 },
+      { x: boardW * 0.5 + 0.21, y: 0.002, z: 0.05, w: 0.26, d: boardD + 0.38 },
       // Grounding contact pads directly beneath the 3 hand-tray seats on the widened cubby shelf!
       { x: -1.25, y: -0.088, z: dockZ + 0.03, w: 1.24, d: 0.98 },
       { x: 0.0, y: -0.088, z: dockZ + 0.03, w: 1.24, d: 0.98 },
@@ -1091,6 +1105,13 @@ export class BoardPropFactory {
       turntablePos: new THREE.Vector3(ttX, 0.28, ttZ),
       setTableTheme,
       update,
+      dispose() {
+        env.traverse(node => {
+          if (node instanceof THREE.Mesh) node.geometry.dispose();
+        });
+        ledMat.dispose();
+        for (const n of noteSprites) n.sp.material.dispose();
+      },
     };
   }
 }
