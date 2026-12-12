@@ -2,7 +2,7 @@
 // Docks neatly alongside the portrait phone viewport on desktop (or expands cleanly as a sheet on mobile),
 // letting designers & players tweak difficulty curves, level length, SKU count, assist bias & day-cycle speed live!
 
-import { TOTAL_LEVELS } from '../../core/levels';
+import { LEVELS, TOTAL_LEVELS } from '../../core/levels';
 import {
   DEFAULT_TUNING,
   DIFFICULTY_META,
@@ -245,12 +245,11 @@ export class DifficultyTuningPanel {
     const eff = this.cb.getEffectiveLevel();
     const metrics = summarizeLevelMetrics(eff);
     const meta = DIFFICULTY_META[base.difficulty];
-    const pos = base.id <= TOTAL_LEVELS ? (base.id - 1) % 5 : 2;
     const speed = this.cb.getTimeCycleSpeed();
 
     const $ = <T extends HTMLElement>(sel: string) => this.root!.querySelector<T>(sel)!;
 
-    // Level navigator & sawtooth cadence readout
+    // Level navigator & current chapter
     const lvInp = $<HTMLInputElement>('[data-el="lvInput"]');
     if (document.activeElement !== lvInp) {
       lvInp.value = String(base.id <= TOTAL_LEVELS ? base.id : 1);
@@ -261,9 +260,18 @@ export class DifficultyTuningPanel {
     badge.style.background = meta.bg;
     badge.style.borderColor = meta.border;
 
-    this.root.querySelectorAll<HTMLElement>('[data-cad]').forEach((el) => {
-      el.classList.toggle('active', Number(el.dataset.cad) === pos);
-    });
+    const cadence = $('.pp-cadence');
+    cadence.style.display = base.id <= TOTAL_LEVELS ? 'flex' : 'none';
+    if (base.id <= TOTAL_LEVELS) {
+      const first = Math.floor((base.id - 1) / 5) * 5;
+      cadence.querySelectorAll<HTMLElement>('.pp-cad-step').forEach((el, i) => {
+        const level = LEVELS[first + i];
+        const tier = DIFFICULTY_META[level.difficulty];
+        el.textContent = `${level.id}·${tier.short}`;
+        el.style.color = tier.color;
+        el.classList.toggle('active', level.id === base.id);
+      });
+    }
 
     // Presets active state
     this.root.querySelectorAll<HTMLElement>('[data-preset]').forEach((el) => {
@@ -344,11 +352,7 @@ export class DifficultyTuningPanel {
           <span class="pp-badge" data-el="diffBadge">简单</span>
         </div>
         <div class="pp-cadence">
-          <span class="pp-cad-step" data-cad="0" style="color:#2d936c">1·简</span>
-          <span class="pp-cad-step" data-cad="1" style="color:#2d936c">2·简</span>
-          <span class="pp-cad-step" data-cad="2" style="color:#b8721a">3·中</span>
-          <span class="pp-cad-step" data-cad="3" style="color:#c84b36">4·难</span>
-          <span class="pp-cad-step" data-cad="4" style="color:#8f3985">5·极难</span>
+          ${'<span class="pp-cad-step"></span>'.repeat(5)}
         </div>
       </div>
 

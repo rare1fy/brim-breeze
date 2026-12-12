@@ -9,8 +9,9 @@ import { starChest } from '../../core/lobbyRewards';
 import { drawChestCloud, drawDockBadge, drawLobbyMotif, stitchAwning } from './lobbyArt';
 import { dailyProgress, daysInMonth } from './dailyCalendar';
 import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
+import { DIFFICULTY_META } from '../../core/tuning';
 import { CLASSIC_MENU, NEW_MENU, SKU_BY_ID, SKU_LIST, type NewDish, type SkuId } from '../../core/skus';
-import type { GameSnapshot, LevelDef } from '../../core/types';
+import type { DifficultyTier, GameSnapshot, LevelDef } from '../../core/types';
 import type { SafeArea } from '../../platform/index';
 import type { TableThemeId } from '../look/materials';
 import type { VistaThemeId } from '../look/seasideVista';
@@ -869,6 +870,14 @@ function drawCloudModalShell(
 }
 
 // ── U07: 海岛百关 (100-Level Map) ──
+const LEVEL_CARDS: Record<DifficultyTier, BrimSpriteId> = {
+  easy: 'card_wave_mint',
+  medium: 'card_wave_yellow',
+  hard: 'card_wave_peach',
+  super_hard: 'card_wave_sky',
+};
+const MAP_TIERS = Object.keys(LEVEL_CARDS) as DifficultyTier[];
+
 function drawU07LevelMap(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -951,31 +960,24 @@ function drawU07LevelMap(
     hits.push({ id: 'levels_page', x: sx, y: tabY - 4, w: segW, h: tabH + 8, payload: i });
   }
 
-  // Sawtooth difficulty column headers
+  // A shared legend works even when a chapter has its difficulty peak mid-row.
   const gridX = m.x + m.w * 0.055;
   const gridW = m.w * 0.89;
   const colGap = 6;
   const cardW = (gridW - colGap * 4) / 5;
-  const colHdrY = tabY + tabH + 20;
-  const diffCols: Array<{ label: string; icon: BrimSpriteId; card: BrimSpriteId }> = [
-    { label: '简单', icon: 'icon_leaf_mint', card: 'card_wave_mint' },
-    { label: '简单', icon: 'icon_leaf_mint', card: 'card_wave_mint' },
-    { label: '中等', icon: 'icon_leaf_mint', card: 'card_wave_yellow' },
-    { label: '困难', icon: 'icon_leaf_mint', card: 'card_wave_peach' },
-    { label: '极难', icon: 'icon_crown_gold', card: 'card_wave_sky' },
-  ];
-  for (let c = 0; c < 5; c++) {
-    const cx = gridX + c * (cardW + colGap) + cardW * 0.5;
-    kit.drawContain(ctx, diffCols[c].icon, cx, colHdrY - 10, 18, 16);
-    drawRoundedText(ctx, diffCols[c].label, cx, colHdrY + 6, {
+  const legendY = tabY + tabH + 20;
+  for (const [i, tier] of MAP_TIERS.entries()) {
+    const cx = gridX + (i + 0.5) * gridW / MAP_TIERS.length;
+    kit.drawContain(ctx, LEVEL_CARDS[tier], cx - 14, legendY, 20, 20);
+    drawRoundedText(ctx, DIFFICULTY_META[tier].label, cx + 10, legendY, {
       weight: 800,
       size: 11,
-      color: c === 4 ? '#9b5c22' : '#6c4d37',
+      color: '#6c4d37',
     });
   }
 
   // 4×5 Level Card Grid (every card strictly aspect-locked near 1:1 square so wave tiles NEVER squash!)
-  const gridTop = colHdrY + 18;
+  const gridTop = legendY + 18;
   const botBarH = Math.max(40, m.h * 0.072);
   const botBarY = m.y + m.h - botBarH - m.h * 0.040;
   const availGridH = botBarY - gridTop - 14;
@@ -995,16 +997,16 @@ function drawU07LevelMap(
     const cy = gridTop + r * (cardH + rowGap);
 
     const isDone = st.completedIds.has(lvId);
-    const isCurrent = lvId === curUnlocked || lvId === st.level.id;
+    const isCurrent = lvId === curUnlocked;
     const stars = st.levelStars[lvId] ?? 0;
 
-    const cardSprite: BrimSpriteId = isCurrent ? 'card_current_yellow_stripe' : diffCols[c].card;
-    kit.draw(ctx, cardSprite, cx, cy, drawCardW, cardH);
+    const tier = lvDef?.difficulty ?? 'easy';
+    kit.drawContain(ctx, LEVEL_CARDS[tier], cx + drawCardW * 0.5, cy + cardH * 0.5, drawCardW, cardH);
 
     // Top-right status badge (green check / boss crown / star)
     if (isDone) {
       kit.drawContain(ctx, 'icon_check_green', cx + drawCardW - 6, cy + 7, 16, 16);
-    } else if (c === 4) {
+    } else if (tier === 'super_hard') {
       kit.drawContain(ctx, isCurrent ? 'icon_crown_gold' : 'icon_star_filled', cx + drawCardW - 7, cy + 6, 17, 15);
     }
 
@@ -1036,8 +1038,7 @@ function drawU07LevelMap(
         });
       }
     } else {
-      const modeTag = lvDef?.archetype === 'order' ? '点单' : '打包';
-      drawRoundedText(ctx, modeTag, cx + drawCardW * 0.5, cy + cardH * 0.68, {
+      drawRoundedText(ctx, DIFFICULTY_META[tier].label, cx + drawCardW * 0.5, cy + cardH * 0.68, {
         weight: 700,
         size: Math.max(9.5, drawCardW * 0.19),
         color: '#7a5c44',

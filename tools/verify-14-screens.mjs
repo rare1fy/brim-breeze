@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const distDir = path.join(root, 'dist');
-const baseOutDir = path.join(root, 'out', 'qa-brim-breeze');
+const baseOutDir = process.env.BRIM_QA_DIR || path.join(root, 'out', 'qa-brim-breeze');
 fs.mkdirSync(baseOutDir, { recursive: true });
 
 const MIME = {
@@ -54,9 +54,13 @@ async function runCap(subDir, size, dpr, actions) {
   );
   const code = await new Promise((resolve) => child.on('close', (c) => resolve(c ?? 1)));
   if (code !== 0) throw new Error(`cap failed for ${subDir} with exit ${code}`);
-  return fs.readFileSync(path.join(outDir, 'log.txt'), 'utf8');
+  const log = fs.readFileSync(path.join(outDir, 'log.txt'), 'utf8');
+  if (!/waitFor .*ready\(\) => true/.test(log) || /HARNESS ERROR|EVAL ERROR|EXCEPTION|console\.error/.test(log)) {
+    throw new Error(`Game did not load cleanly for ${subDir}. See ${outDir}/log.txt`);
+  }
 }
 
+const waitForGame = { waitFor: 'window.__dh && window.__dh.ready()', ms: 45000 };
 const ALL_14 = [
   'U01', 'U02', 'U03A', 'U04', 'U05', 'U06',
   'U07', 'U08', 'U09', 'U10', 'U11', 'U13', 'U14', 'U15',
@@ -65,7 +69,7 @@ const ALL_14 = [
 try {
   // 1. Primary Mobile Viewport (390x844 iPhone 15): ALL 14 screens + REAL TOUCH DRAG-AND-DROP E2E TEST!
   const mobileActions = [
-    { waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 },
+    waitForGame,
     { wait: 350 },
   ];
   for (const sc of ALL_14) {
@@ -105,7 +109,7 @@ try {
     file: 'e2e_touch_drag.json',
   });
 
-  const log390 = await runCap('iphone15_390x844', '390x844', 2, mobileActions);
+  await runCap('iphone15_390x844', '390x844', 2, mobileActions);
 
   // Assert REAL touch drag succeeded!
   const e2eResult = JSON.parse(fs.readFileSync(path.join(baseOutDir, 'iphone15_390x844', 'e2e_touch_drag.json'), 'utf8'));
@@ -116,17 +120,22 @@ try {
 
   // 2. Short Mobile Viewport (375x667 iPhone SE): verify zero overlap / zero squash on short phones + touch drag!
   const seScreens = ['U02', 'U03A', 'U04', 'U05', 'U06', 'U07', 'U08', 'U09', 'U13', 'U14', 'U15'];
-  const seActions = [{ waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 }, { wait: 350 }];
+  const seActions = [waitForGame, { wait: 350 }];
   for (const sc of seScreens) {
     seActions.push({ eval: `window.__dh.screen('${sc}')` });
     seActions.push({ wait: 280 });
     seActions.push({ shot: sc });
   }
+  for (const level of [3, 7]) {
+    seActions.push({ eval: `window.__dh.previewIntro(${level}, 'showcase', 'auto')` });
+    seActions.push({ wait: 150 });
+    seActions.push({ shot: `L${level}_intro` });
+  }
   await runCap('iphonese_375x667', '375x667', 2, seActions);
 
   // 3. Tall Android Viewport (412x915): verify zero squash on tall modern phones!
   const tallScreens = ['U02', 'U04', 'U06', 'U10', 'U11', 'U14'];
-  const tallActions = [{ waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 }, { wait: 350 }];
+  const tallActions = [waitForGame, { wait: 350 }];
   for (const sc of tallScreens) {
     tallActions.push({ eval: `window.__dh.screen('${sc}')` });
     tallActions.push({ wait: 280 });
@@ -136,7 +145,7 @@ try {
 
   // 4. Desktop Viewport (1280x720): verify centered phone stage + mouse drag!
   const deskActions = [
-    { waitFor: 'window.__dh && window.__dh.ready()', ms: 15000 },
+    waitForGame,
     { wait: 350 },
     { eval: `window.__dh.screen('U02')` },
     { wait: 280 },
@@ -174,11 +183,6 @@ try {
   console.log('[QA] REAL DESKTOP MOUSE DRAG E2E RESULT:', deskE2e);
   if (deskE2e.moves < 1) {
     throw new Error(`DESKTOP MOUSE DRAG FAILED! Expected moves >= 1, got ${JSON.stringify(deskE2e)}`);
-  }
-
-  // Check for console errors or exceptions in logs
-  if (log390.includes('EXCEPTION') || log390.includes('console.error')) {
-    throw new Error('Console error or exception detected in mobile QA log!');
   }
 
   console.log('\n[QA] ALL MULTI-VIEWPORT VISUAL + REAL TOUCH/MOUSE DRAG E2E CHECKS PASSED!');

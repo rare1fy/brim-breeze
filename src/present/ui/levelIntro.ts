@@ -218,7 +218,7 @@ export class LevelIntroController {
     this.tier = diff === 'super_hard' ? 'super_hard' : diff === 'hard' ? 'hard' : 'normal';
     this.levelId = level.id;
     this.chapter = level.chapter ?? Math.max(1, Math.ceil(level.id / 5));
-    this.subtitle = this.pickSubtitle(level);
+    this.subtitle = this.pickSubtitle(level, initialBoxes);
     if (level.strictScript && level.scriptedDeals) {
       let totalTrays = 0;
       for (const deal of level.scriptedDeals) {
@@ -350,14 +350,20 @@ export class LevelIntroController {
     this.spawnInitialEntranceParticles(viewW, viewH);
   }
 
-  private pickSubtitle(level: LevelDef): string {
+  // The seventh opening borrows the coral banner while retaining normal goals, sound and timing.
+  private get isDifficultyPreview(): boolean {
+    return this.levelId === 7 && this.tier === 'normal';
+  }
+
+  private pickSubtitle(level: LevelDef, initialBoxes: number): string {
+    if (this.isDifficultyPreview) return '首盘放中间，一次打包两盒！';
     const ch = level.chapter ?? Math.max(1, Math.ceil(level.id / 5));
     if (level.difficulty === 'super_hard') {
       return `第${ch}章 · 旺季挑战`;
     }
     if (level.difficulty === 'hard') {
-      if (level.archetype === 'cloche_expand') return '玻璃罩局 · 巧思破局';
-      if (level.archetype === 'ribbon_sweep') return '双层冰桶 · 挑战升级';
+      if (level.archetype === 'cloche_expand' && level.layout.some(row => row.some(v => v > 0))) return '玻璃罩局 · 巧思破局';
+      if (level.archetype === 'ribbon_sweep' && initialBoxes > 0) return '在冰桶旁凑满 6 份，解开绑带！';
       return `${level.title} · 挑战升级`;
     }
     return level.title;
@@ -803,7 +809,7 @@ export class LevelIntroController {
       let promptAnchorY = H * 0.72;
       if (this.tier === 'super_hard') {
         promptAnchorY = this.drawSuperHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
-      } else if (this.tier === 'hard') {
+      } else if (this.tier === 'hard' || this.isDifficultyPreview) {
         promptAnchorY = this.drawHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
       } else {
         promptAnchorY = this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
@@ -1264,7 +1270,7 @@ export class LevelIntroController {
     ctx.globalAlpha *= Math.min(1, textU / 0.35);
 
     const headSize = bandH * 0.275;
-    drawRoundedText(ctx, '困难关卡', 0, -bandH * 0.11, {
+    drawRoundedText(ctx, this.isDifficultyPreview ? '难度暴涨？' : '困难关卡', 0, -bandH * 0.11, {
       weight: 900,
       size: headSize,
       color: '#fffef8',
@@ -1288,7 +1294,7 @@ export class LevelIntroController {
 
     // Flanking ACNH diamond sparkles anchored strictly to bandH (never drifts on wide/narrow screens!)
     const tw = 0.72 + 0.28 * Math.sin(this.clock * 6.0);
-    const spX = Math.max(pillW * 0.56, headSize * 2.45);
+    const spX = Math.max(pillW * 0.56, headSize * (this.isDifficultyPreview ? 2.95 : 2.45));
     drawFourPointDiamond(ctx, -spX, bandH * 0.12, 10.5 * s * tw, '#fffdf5', 0, 0.95);
     drawFourPointDiamond(ctx, -spX - 18 * s, -bandH * 0.18, 7.2 * s, '#ffe16b', 0, 0.92);
     drawFourPointDiamond(ctx, spX, -bandH * 0.15, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
@@ -1320,7 +1326,7 @@ export class LevelIntroController {
       ctx.translate(sealW * 0.42, -sealH * 0.34);
       ctx.rotate(0.11);
       kit.drawPill(ctx, 'intro_tag_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.32);
-      drawRoundedText(ctx, '难度提升', 0, (0.494 - 0.5) * tagH, {
+      drawRoundedText(ctx, this.isDifficultyPreview ? '海风预告' : '难度提升', 0, (0.494 - 0.5) * tagH, {
         weight: 900,
         size: tagH * 0.48,
         color: '#fffef8',

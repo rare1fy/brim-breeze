@@ -25,7 +25,7 @@ export const TUNING_PRESETS: readonly TuningPreset[] = [
   {
     id: 'standard',
     label: '标准原版',
-    desc: '2简1中1难1极难经典曲线',
+    desc: '第3关初考 · 第8关起逐步加难',
     tuning: { ...DEFAULT_TUNING },
   },
   {

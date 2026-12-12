@@ -1,6 +1,34 @@
+import { PuzzleEngine } from '../src/core/engine';
+import { LEVELS } from '../src/core/levels';
+import { LevelIntroController } from '../src/present/ui/levelIntro';
+import type { BrimSpriteKit } from '../src/present/ui/spriteKit';
 import { BrimVfxOverlay } from '../src/present/ui/vfxOverlay';
 import { UiMotionController } from '../src/present/ui/uiMotion';
 import { dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from '../src/present/ui/dailyCalendar';
+
+describe('difficulty preview', () => {
+  it('teases level 7 on the usual goal screen and shows a working opening move', () => {
+    const intro = new LevelIntroController();
+    const level = LEVELS[6];
+    const labels: string[] = [];
+    const noop = () => {};
+    const ctx = new Proxy({
+      measureText: (text: string) => ({ width: text.length * 14 }),
+      fillText: (text: string) => labels.push(text),
+    }, { get: (target, key) => Reflect.get(target, key) ?? noop }) as unknown as CanvasRenderingContext2D;
+    const kit = { aspect: () => 1, draw: noop, drawPill: noop, get: noop } as unknown as BrimSpriteKit;
+    intro.start(level, 0, true, 375, 667);
+    intro.jumpForQa('showcase', () => [0, 0], 375, 667);
+    intro.draw(ctx, 375, 667, kit, null);
+    expect(intro.tier).toBe('normal');
+    expect(labels).toContain('难度暴涨？');
+    expect(labels).toContain('首盘放中间，一次打包两盒！');
+    expect(labels).not.toContain('困难关卡');
+    expect(new PuzzleEngine(level).previewPlace(0, 1, 1).willPack).toHaveLength(2);
+    expect(intro.accelerateToFly(() => [0, 0], 375, 667)).toBe(true);
+    expect(intro.isBlockingBoardInput()).toBe(false);
+  });
+});
 
 describe('delivery feedback', () => {
   it('counts a delivery only once, aligned with the gift box, even alongside a bonus', () => {

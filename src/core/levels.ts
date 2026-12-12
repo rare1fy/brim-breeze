@@ -1,6 +1,6 @@
 // 100-Level Commercial Puzzle Campaign (《满杯海风》 / Brim & Breeze).
 // Engineered with the puzzle-level-design methodology (Trefry / Adams & Kim / King & Playrix GDC / Thinky Puzzles):
-//   - Strict 2-Easy -> 1-Medium -> 1-Hard -> 1-Super Hard sawtooth rhythm across 20 themed 5-level chapters
+//   - First 20 levels: early challenge, recovery, then a gradual ramp. Lv.21+ retain the original five-level chapters.
 //   - Handcrafted Golden Lv.1-15 onboarding (single-variable introductions, deterministic scripted openers, unified beach-bar copy)
 //   - 6 Back-Designed Zero-RNG Set-Piece Brain-Teasers (Lv.12 / 27 / 42 / 57 / 72 / 87) verified by Exact Solver
 //   - 32 curated single-component board silhouettes (Cross Hubs, Chokepoint Bridges, Onion-Peel Cooler Islands, Cocoon Cloches, Diagonal Corridors)
@@ -15,8 +15,10 @@ import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, Q
 
 export const TOTAL_LEVELS = 100;
 
-/** Classic 2-Easy, 1-Medium, 1-Hard, 1-Super Hard sawtooth rhythm. */
+/** Keep the pilot confined to the first 20 levels. Chapters are still five levels long. */
 export function getDifficultyForLevel(id: number): DifficultyTier {
+  if (id >= 1 && id <= HANDCRAFTED_FIRST_15.length) return HANDCRAFTED_FIRST_15[id - 1].difficulty;
+  if (id >= 16 && id <= 19) return 'hard';
   const pos = (id - 1) % 5;
   if (pos === 0 || pos === 1) return 'easy';
   if (pos === 2) return 'medium';
@@ -177,14 +179,13 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     seed: 202,
   },
 
-  // Lv.3 (Ch.1 Pos 3 — Medium, Pure Single-Variable Hemp-Rope Cooler Debut + Deterministic Scripted Opener!)
+  // Lv.3: the two guaranteed packs open a narrow waist before mixed trays arrive.
   {
     id: 3,
     chapter: 1,
-    difficulty: 'medium',
+    difficulty: 'hard',
     archetype: 'ribbon_sweep',
-    parMoves: 14,
-    assistBias: 0.70,
+    assistBias: 0.45,
     title: '初解绑带桶',
     subtitle: '新机制 · 贴邻满六打包震开绑带冰桶',
     tip: '在绑带冰桶上下左右任意一格凑满 6 份打包，即可震开 1 层绑带腾出空位！',
@@ -192,8 +193,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     cols: 3,
     layout: [
       [0, 0, 0],
-      [0, -2, 0],
-      [0, -2, 0],
+      [0, -2, -9],
+      [0, -2, -9],
       [0, 0, 0],
     ],
     presets: [
@@ -202,8 +203,9 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'caramel_pudding', need: 3 },
-      { sku: 'rose_martini', need: 2 },
+      { sku: 'rose_martini', need: 3 },
       { sku: 'berry_cake', need: 2 },
+      { sku: 'blue_mojito', need: 2 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -214,20 +216,20 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.68, rate2: 0.76 },
+      { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 303,
+    seed: 770,
   },
 
-  // Lv.4 (Ch.1 Pos 4 — Hard, Cooler Reinforce: First 2-Layer Cooler + 4 SKUs, Friendly Ch.1 Tuning!)
+  // Lv.4: an extra working space and one fewer order ease the first double-layer cooler.
   {
     id: 4,
     chapter: 1,
-    difficulty: 'hard',
+    difficulty: 'medium',
     archetype: 'ribbon_sweep',
-    parMoves: 19,
-    assistBias: 0.56,
+    assistBias: 0.48,
     title: '双层冰桶塔',
     subtitle: '进阶演练 · 围拆双层绑带冰桶',
     tip: '中央双层冰桶需贴邻打包两次解扣，先破下方冰桶打开南北通道！',
@@ -236,7 +238,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     layout: [
       [0, 0, 0],
       [0, -3, 0],
-      [0, -2, 0],
+      [0, -2, -9],
       [0, 0, 0],
     ],
     presets: [
@@ -258,29 +260,28 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.58, rate2: 0.68 },
-      { fromPacks: 5, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.46, rate2: 0.58 },
+      { fromPacks: 0, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
-    seed: 404,
+    seed: 523,
   },
 
-  // Lv.5 (Ch.1 Pos 5 — Welcoming Ch.1 Boss! Preserves 3 beach coolers for U04/U06 QA screens, thrilling yet fair!)
+  // Lv.5: keep the three signature coolers, now all single-layer.
   {
     id: 5,
     chapter: 1,
-    difficulty: 'super_hard',
-    archetype: 'boss',
-    parMoves: 23,
-    assistBias: 0.48,
-    title: '海滩小铺初考',
-    subtitle: '第 1 章旺季 Boss · 三桶连破大爽局',
-    tip: '第一章压轴大考！贴着中央三座冰桶连续打包，体验一举震开的解压快感！',
+    difficulty: 'easy',
+    archetype: 'ribbon_sweep',
+    assistBias: 0.62,
+    title: '海滩小铺连消',
+    subtitle: '三座单层冰桶 · 连续打包',
+    tip: '贴着冰桶打包，解开中间的绑带，就能连通两边的托盘！',
     rows: 4,
     cols: 3,
     layout: [
       [0, -2, 0],
-      [0, -3, 0],
+      [0, -2, 0],
       [0, -2, 0],
       [0, 0, 0],
     ],
@@ -289,8 +290,8 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { row: 3, col: 1, items: ['caramel_pudding', 'caramel_pudding', 'caramel_pudding', 'caramel_pudding'] },
     ],
     quotas: [
-      { sku: 'peach_bellini', need: 3 },
-      { sku: 'caramel_pudding', need: 3 },
+      { sku: 'peach_bellini', need: 2 },
+      { sku: 'caramel_pudding', need: 2 },
       { sku: 'rose_martini', need: 2 },
       { sku: 'matcha_mousse', need: 2 },
     ],
@@ -307,7 +308,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 5, skus: ['peach_bellini', 'caramel_pudding', 'rose_martini', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.42, rate2: 0.54 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 505,
+    seed: 506,
   },
 
   // Lv.6 (Ch.2 Pos 1 — Easy Relief Dip + Pure Single-Variable Glass Cloche Debut, ZERO coolers!)
@@ -352,14 +353,13 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     seed: 606,
   },
 
-  // Lv.7 (Ch.2 Pos 2 — Easy Void-Silhouette Cross Hub Debut! Zero blockers, crisp geometric double-pop!)
+  // Lv.7: a dramatic preview with an easy double-pack and no blockers.
   {
     id: 7,
     chapter: 2,
     difficulty: 'easy',
     archetype: 'domino',
-    parMoves: 15,
-    assistBias: 0.78,
+    assistBias: 0.88,
     title: '贝壳十字岛',
     subtitle: '异形桌面 · 四向中心畅快连消',
     tip: '四角镂空的十字海景桌！把双色盘放正中枢纽格，轻松引爆连续打包！',
@@ -376,7 +376,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { row: 1, col: 2, items: ['choco_cupcake', 'choco_cupcake', 'choco_cupcake', 'choco_cupcake'] },
     ],
     quotas: [
-      { sku: 'blue_mojito', need: 3 },
+      { sku: 'blue_mojito', need: 2 },
       { sku: 'choco_cupcake', need: 2 },
       { sku: 'caramel_pudding', need: 2 },
     ],
@@ -384,11 +384,11 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       [
         ['blue_mojito', 'blue_mojito', 'choco_cupcake', 'choco_cupcake'],
         ['caramel_pudding', 'caramel_pudding', 'caramel_pudding'],
-        ['blue_mojito', 'choco_cupcake', 'caramel_pudding'],
+        ['caramel_pudding', 'caramel_pudding', 'caramel_pudding'],
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['blue_mojito', 'choco_cupcake', 'caramel_pudding'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.70, rate2: 0.78 },
+      { fromPacks: 0, skus: ['blue_mojito', 'choco_cupcake', 'caramel_pudding'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.80, rate2: 0.86 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
     seed: 707,
@@ -400,8 +400,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 2,
     difficulty: 'medium',
     archetype: 'ribbon_sweep',
-    parMoves: 20,
-    assistBias: 0.56,
+    assistBias: 0.76,
     title: '海湾独木桥',
     subtitle: '咽喉拓扑 · 破桥旁冰桶拓宽双岛通道',
     tip: '上下海岛仅靠中央木桥相连，贴桥打包震碎两翼冰桶即可立刻拓宽通道！',
@@ -420,7 +419,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     quotas: [
       { sku: 'violet_fizz', need: 3 },
       { sku: 'berry_cake', need: 3 },
-      { sku: 'blue_mojito', need: 3 },
+      { sku: 'blue_mojito', need: 2 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -431,18 +430,18 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.64 },
-      { fromPacks: 4, skus: ['violet_fizz', 'berry_cake', 'blue_mojito', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.56 },
+      { fromPacks: 0, skus: ['violet_fizz', 'berry_cake', 'blue_mojito'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.68, rate2: 0.78 },
+      { fromPacks: 4, skus: ['violet_fizz', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 808,
+    seed: 813,
   },
 
-  // Lv.9 (Ch.2 Pos 4 — Hard, First Orthogonal Combination: Coolers + Two-Stage Cloches!)
+  // Lv.9: first combination of coolers and two-stage cloches.
   {
     id: 9,
     chapter: 2,
-    difficulty: 'hard',
+    difficulty: 'medium',
     archetype: 'cloche_expand',
     parMoves: 23,
     assistBias: 0.40,
@@ -480,19 +479,18 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.34, rate2: 0.48 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 909,
+    seed: 919,
   },
 
-  // Lv.10 (Ch.2 Pos 5 — Ch.2 Boss! Debut of 3-Layer Heavy Cooler (-4) + Twin-Stage Cloches!)
+  // Lv.10: introduce the three-layer cooler with two opening packs.
   {
     id: 10,
     chapter: 2,
-    difficulty: 'super_hard',
-    archetype: 'boss',
-    parMoves: 28,
-    assistBias: 0.32,
+    difficulty: 'medium',
+    archetype: 'cloche_expand',
+    assistBias: 0.60,
     title: '落日美食大满贯',
-    subtitle: '第 2 章极难 Boss · 玻璃罩 × 三层重冰桶',
+    subtitle: '玻璃罩与三层冰桶',
     tip: '首座三层重冰桶登场！先打包 3 盒揭顶角玻璃罩，再集中火力围拆中央重桶！',
     rows: 4,
     cols: 3,
@@ -509,44 +507,42 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     quotas: [
       { sku: 'rose_martini', need: 3 },
       { sku: 'blue_mojito', need: 3 },
-      { sku: 'peach_bellini', need: 3 },
-      { sku: 'choco_cupcake', need: 3 },
+      { sku: 'peach_bellini', need: 2 },
+      { sku: 'choco_cupcake', need: 2 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
       [
         ['rose_martini', 'rose_martini', 'blue_mojito'],
-        ['blue_mojito', 'blue_mojito', 'peach_bellini'],
+        ['blue_mojito', 'blue_mojito', 'blue_mojito'],
         ['choco_cupcake', 'choco_cupcake', 'peach_bellini'],
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
-      { fromPacks: 4, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.30, rate2: 0.44 },
-      { fromPacks: 8, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 12], outputMax: 5, outputKind: [1, 3], rate1: 0.24, rate2: 0.40 },
+      { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.42, rate2: 0.56 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1010,
+    seed: 1044,
   },
 
-  // Lv.11 (Ch.3 Pos 1 — Easy Relief Dip! Breezy post-Boss recovery with open terrace & single thin cooler)
+  // Lv.11: let the two new recipes shine on the opening tray, then defend the narrow center.
   {
     id: 11,
     chapter: 3,
-    difficulty: 'easy',
-    archetype: 'order',
-    parMoves: 15,
-    assistBias: 0.80,
-    title: '樱风解压茶歇',
-    subtitle: '第 3 章轻松开场 · 满盘丝滑连消回血',
-    tip: 'Boss 后的轻松茶歇局！顺手破开中央小冰桶，尽享一连串丝滑打包！',
+    difficulty: 'medium',
+    archetype: 'domino',
+    assistBias: 0.48,
+    title: '樱花茶会双响',
+    subtitle: '新品登场 · 中央连消',
+    tip: '先把双色盘放在正中，留出中间一列给混色盘。',
     rows: 4,
     cols: 3,
     layout: [
-      [0, 0, 0],
+      [-9, 0, -9],
       [0, 0, 0],
       [0, -2, 0],
-      [0, 0, 0],
+      [0, 0, -9],
     ],
     presets: [
       { row: 1, col: 0, items: ['rose_martini', 'rose_martini', 'rose_martini', 'rose_martini'] },
@@ -554,8 +550,9 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'rose_martini', need: 3 },
-      { sku: 'berry_cake', need: 2 },
+      { sku: 'berry_cake', need: 3 },
       { sku: 'matcha_mousse', need: 2 },
+      { sku: 'peach_bellini', need: 2 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -566,10 +563,11 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['rose_martini', 'berry_cake', 'matcha_mousse', 'peach_bellini'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.72, rate2: 0.80 },
+      { fromPacks: 0, skus: ['rose_martini', 'berry_cake', 'matcha_mousse', 'peach_bellini'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['rose_martini', 'berry_cake', 'matcha_mousse', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 1111,
+    seed: 1260,
   },
 
   // Lv.12 (Ch.3 Pos 2 — Easy ZERO-RNG SET-PIECE #1! Exact 6-move brain-teaser verified by Exact Solver!)
@@ -626,8 +624,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 3,
     difficulty: 'medium',
     archetype: 'ribbon_sweep',
-    parMoves: 21,
-    assistBias: 0.50,
+    assistBias: 0.38,
     title: '樱花冰桶环岛',
     subtitle: '外环剥洋葱 · 围攻中央冰桶岛',
     tip: '绕着中央三座冰桶外环贴边打包，打通中心后立刻释放大片连消空地！',
@@ -637,7 +634,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       [0, 0, 0],
       [0, -2, 0],
       [0, -3, 0],
-      [0, -2, 0],
+      [0, -2, -9],
     ],
     presets: [
       { row: 0, col: 1, items: ['caramel_pudding', 'caramel_pudding', 'caramel_pudding', 'caramel_pudding'] },
@@ -647,6 +644,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { sku: 'caramel_pudding', need: 3 },
       { sku: 'violet_fizz', need: 3 },
       { sku: 'berry_cake', need: 3 },
+      { sku: 'matcha_mousse', need: 2 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -658,10 +656,10 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     waves: [
       { fromPacks: 0, skus: ['caramel_pudding', 'violet_fizz', 'berry_cake', 'matcha_mousse'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
-      { fromPacks: 4, skus: ['caramel_pudding', 'violet_fizz', 'berry_cake', 'matcha_mousse', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.40, rate2: 0.52 },
+      { fromPacks: 4, skus: ['caramel_pudding', 'violet_fizz', 'berry_cake', 'matcha_mousse', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.20, rate2: 0.34 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 1313,
+    seed: 1335,
   },
 
   // Lv.14 (Ch.3 Pos 4 — Hard, Asymmetric Diagonal Corridor + Twin Cloches!)
@@ -670,8 +668,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 3,
     difficulty: 'hard',
     archetype: 'cloche_expand',
-    parMoves: 25,
-    assistBias: 0.34,
+    assistBias: 0.30,
     title: '斜廊玻璃秘阶',
     subtitle: '困难关 · 不对称斜廊与双档扩桌',
     tip: '对角镂空压缩中段通道，尽快完成前 3 杯揭开斜角玻璃罩破局！',
@@ -702,25 +699,23 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.46, rate2: 0.56 },
-      { fromPacks: 4, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini', 'matcha_mousse'], outputNum: [8, 11], outputMax: 5, outputKind: [1, 3], rate1: 0.30, rate2: 0.44 },
-      { fromPacks: 7, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini', 'matcha_mousse'], outputNum: [8, 12], outputMax: 5, outputKind: [1, 3], rate1: 0.24, rate2: 0.40 },
+      { fromPacks: 0, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.20, rate2: 0.34 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1414,
+    seed: 1417,
   },
 
-  // Lv.15 (Ch.3 Pos 5 — Ch.3 Super Hard Boss! Full 3-wave escalation + twin cloches + 3-layer core cooler)
+  // Lv.15: the heavy center cooler returns, with an extra opening pack.
   {
     id: 15,
     chapter: 3,
-    difficulty: 'super_hard',
-    archetype: 'boss',
-    parMoves: 30,
-    assistBias: 0.28,
-    title: '樱花露台终极考',
-    subtitle: '第 3 章极难 Boss · 三波递增 × 重冰桶堡垒',
-    tip: '三波次逐步加压！先借开局连消解顶角罩，中段保护好底部中转格！',
+    difficulty: 'hard',
+    archetype: 'cloche_expand',
+    assistBias: 0.45,
+    title: '樱花露台挑战',
+    subtitle: '三层冰桶与双档玻璃罩',
+    tip: '先借开局连消揭开顶角的玻璃罩，给底部留一个中转格！',
     rows: 4,
     cols: 3,
     layout: [
@@ -734,7 +729,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { row: 2, col: 1, items: ['violet_fizz', 'violet_fizz', 'violet_fizz'] },
     ],
     quotas: [
-      { sku: 'berry_cake', need: 4 },
+      { sku: 'berry_cake', need: 3 },
       { sku: 'violet_fizz', need: 3 },
       { sku: 'caramel_pudding', need: 3 },
       { sku: 'matcha_mousse', need: 3 },
@@ -743,17 +738,16 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     scriptedDeals: [
       [
         ['berry_cake', 'berry_cake', 'violet_fizz'],
-        ['violet_fizz', 'violet_fizz', 'caramel_pudding'],
+        ['violet_fizz', 'violet_fizz', 'violet_fizz'],
         ['matcha_mousse', 'matcha_mousse', 'caramel_pudding'],
       ],
     ],
     waves: [
-      { fromPacks: 0, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.44, rate2: 0.54 },
-      { fromPacks: 4, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse', 'rose_martini'], outputNum: [8, 11], outputMax: 5, outputKind: [1, 3], rate1: 0.26, rate2: 0.42 },
-      { fromPacks: 8, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse', 'rose_martini'], outputNum: [9, 12], outputMax: 5, outputKind: [1, 3], rate1: 0.20, rate2: 0.36 },
+      { fromPacks: 0, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
+      { fromPacks: 4, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse', 'rose_martini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.36, rate2: 0.50 },
     ],
     tools: { smash: 2, reroll: 3, clearCol: 2 },
-    seed: 1515,
+    seed: 1614,
   },
 ];
 
@@ -1353,6 +1347,36 @@ const GRAND_4X4_TEMPLATES: readonly LayoutTemplate[] = [
   },
 ];
 
+// The last five boards of the pilot share a wave schedule. Keep their deal seeds
+// independent of recipe sampling so balancing a hand doesn't change the menu.
+const CHAPTER_FOUR: readonly (LayoutTemplate & { targets: number; assist: number; dealSeed: number })[] = [
+  {
+    name: '双塔冰桶', targets: 12, assist: 0.28, dealSeed: 10214,
+    grid: [[3, 0, 3], [0, 0, 0], [0, -3, 0], [6, -4, 0]],
+    presetSpots: [[1, 1], [2, 2]],
+  },
+  {
+    name: '海湾木桥', targets: 12, assist: 0.26, dealSeed: 10408,
+    grid: [[0, 0, 3], [-9, 0, -2], [0, 0, 0], [6, -3, 0]],
+    presetSpots: [[0, 1], [2, 1]],
+  },
+  {
+    name: '回廊巧思', targets: 13, assist: 0.24, dealSeed: 10491,
+    grid: [[3, -3, 0], [0, -3, 0], [0, 0, 0], [0, -3, 6]],
+    presetSpots: [[1, 0], [2, 1]],
+  },
+  {
+    name: '多层冰桶', targets: 13, assist: 0.22, dealSeed: 10645,
+    grid: [[3, 0, 0], [0, 0, 0], [0, -4, 0], [6, -3, -2]],
+    presetSpots: [[1, 1], [2, 0]],
+  },
+  {
+    name: '黄金满贯', targets: 14, assist: 0.20, dealSeed: 10795,
+    grid: [[3, 0, 7], [0, 0, 0], [0, -4, 0], [-3, -4, 0]],
+    presetSpots: [[1, 1], [2, 2]],
+  },
+];
+
 function buildCuratedLevel(id: number): LevelDef {
   // Handcrafted Zero-RNG Set-Piece Brain-Teasers at Lv.27, 42, 57, 72, 87
   if (EXTRA_SET_PIECES[id]) {
@@ -1360,7 +1384,8 @@ function buildCuratedLevel(id: number): LevelDef {
   }
 
   const chapter = Math.floor((id - 1) / 5) + 1; // 4..20
-  const pos = (id - 1) % 5; // 0,1=easy, 2=medium, 3=hard, 4=super_hard
+  const pos = (id - 1) % 5;
+  const pilot = chapter === 4 ? CHAPTER_FOUR[pos] : undefined;
   const difficulty = getDifficultyForLevel(id);
   const t = (chapter - 1) / 19; // 0..1 macro progression across 20 chapters
   const seed = id * 131 + chapter * 977 + 4201;
@@ -1408,7 +1433,9 @@ function buildCuratedLevel(id: number): LevelDef {
 
   // Compact, cleanly-separated sawtooth box targets (strictly Easy < Medium < Hard < Super Hard, 60-165s!):
   let totalTarget: number;
-  if (difficulty === 'easy') {
+  if (pilot) {
+    totalTarget = pilot.targets;
+  } else if (difficulty === 'easy') {
     totalTarget = Math.round(7 + t * 2) + (pos === 1 ? 1 : 0); // 7..10 boxes
   } else if (difficulty === 'medium') {
     totalTarget = Math.round(9 + t * 2.5); // 9..11..12 boxes
@@ -1450,12 +1477,12 @@ function buildCuratedLevel(id: number): LevelDef {
           : SUPER_HARD_TEMPLATES;
 
   const dominoBank = EASY_TEMPLATES.filter((e) => Boolean(e.dominoCenter));
-  const tmpl =
+  const tmpl = pilot ?? (
     id === 100
       ? GRAND_4X4_TEMPLATES[5]
       : archetype === 'domino' && !useGrand4x4
         ? dominoBank[(chapter + pos) % dominoBank.length]
-        : bank[(chapter * 3 + pos) % bank.length];
+        : bank[(chapter * 3 + pos) % bank.length]);
   const rows = tmpl.grid.length;
   const cols = tmpl.grid[0].length;
 
@@ -1533,7 +1560,15 @@ function buildCuratedLevel(id: number): LevelDef {
   //   Act 2 (~34-38%): smooth mid-game tension buildup
   //   Act 3 (~56-62%): high-stakes endgame pushing Hard/Boss failures into Close-Fail zone (>=75% progress)!
   const waves: LevelWave[] = [];
-  if (difficulty === 'easy') {
+  if (pilot) {
+    // Give the last board a gentler first wave while the two corner locks are closed.
+    const finale = id === 20;
+    waves.push(
+      { fromPacks: 0, skus: pool.slice(0, 4), outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: finale ? 0.64 : 0.42, rate2: finale ? 0.74 : 0.52 },
+      { fromPacks: finale ? 5 : 4, skus: pool, outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.16, rate2: 0.30 },
+      { fromPacks: finale ? 8 : 7, skus: pool, outputNum: [9, 12], outputMax: 5, outputKind: [2, 3], rate1: 0.10, rate2: 0.22 },
+    );
+  } else if (difficulty === 'easy') {
     const w1Skus = pool.slice(0, Math.min(3, pool.length));
     waves.push({
       fromPacks: 0,
@@ -1679,8 +1714,8 @@ function buildCuratedLevel(id: number): LevelDef {
     difficulty,
     archetype,
     parMoves,
-    assistBias,
-    title: `${chapterName} · ${suffix}`,
+    assistBias: pilot?.assist ?? assistBias,
+    title: `${chapterName} · ${pilot?.name ?? suffix}`,
     subtitle:
       difficulty === 'super_hard'
         ? `第 ${chapter} 章极难 Boss · ${poolSize} 口味 ${totalTarget} 盒挑战`
@@ -1695,15 +1730,15 @@ function buildCuratedLevel(id: number): LevelDef {
     scriptedDeals,
     waves,
     tools,
-    seed,
+    seed: pilot?.dealSeed ?? seed,
   };
 }
 
-// Tactical-Bot 20-seed percentile-calibrated 3-Star parMoves for Lv.1–100
-// (Easy: P50, Medium: P40, Hard/Boss: P35, Set-Pieces: exact optimal moves -> golden ~2.35–2.55 avg stars!)
+// Three-star thresholds. Recalibrate the first 20 with the opening audit,
+// leaving the later chapters and six exact puzzles on their existing thresholds.
 const CALIBRATED_PAR_MOVES: readonly number[] = [
-  7, 11, 15, 21, 23, 14, 15, 20, 23, 26,
-  14, 6, 21, 23, 30, 14, 16, 21, 23, 31,
+  7, 11, 23, 22, 20, 14, 12, 18, 23, 25,
+  22, 6, 26, 26, 28, 28, 27, 29, 31, 33,
   15, 16, 22, 24, 30, 16, 6, 24, 26, 32,
   17, 19, 23, 26, 32, 16, 19, 24, 27, 30,
   17, 6, 22, 26, 30, 16, 19, 23, 29, 29,

@@ -139,24 +139,44 @@ function checkLayoutTopology(lv: LevelDef): string | null {
 }
 
 describe('Patisserie Pack — 100-Level Commercial Puzzle Engine, Pacing & Tuning', () => {
-  it('Contains exactly 100 levels strictly following 2-Easy, 1-Medium, 1-Hard, 1-Super Hard cadence + single-component topology', () => {
+  it('keeps all boards connected and preserves the original chapter cadence after the 20-level pilot', () => {
     expect(LEVELS.length).toBe(TOTAL_LEVELS);
     expect(TOTAL_LEVELS).toBe(100);
-    const counts = { easy: 0, medium: 0, hard: 0, super_hard: 0 };
+    const pilot = [
+      'easy', 'easy', 'hard', 'medium', 'easy',
+      'easy', 'easy', 'medium', 'medium', 'medium',
+      'medium', 'easy', 'medium', 'hard', 'hard',
+      'hard', 'hard', 'hard', 'hard', 'super_hard',
+    ];
     const expectedPattern = ['easy', 'easy', 'medium', 'hard', 'super_hard'] as const;
 
     for (let i = 0; i < LEVELS.length; i++) {
       const lv = LEVELS[i];
       expect(lv.id).toBe(i + 1);
-      expect(lv.difficulty).toBe(expectedPattern[i % 5]);
+      expect(lv.difficulty).toBe(pilot[i] ?? expectedPattern[i % 5]);
       expect(getDifficultyForLevel(lv.id)).toBe(lv.difficulty);
-      counts[lv.difficulty]++;
+      expect(lv.chapter).toBe(Math.floor(i / 5) + 1);
       const totalNeed = lv.quotas.reduce((s, q) => s + q.need, 0);
       expect(totalNeed).toBeGreaterThanOrEqual(lv.id === 1 ? 4 : 6);
       const topoErr = checkLayoutTopology(lv);
       expect(topoErr).toBeNull();
     }
-    expect(counts).toEqual({ easy: 40, medium: 20, hard: 20, super_hard: 20 });
+  });
+
+  it('steps down after the first challenge and builds back up around the six-move puzzle', () => {
+    const targets = LEVELS.slice(0, 20).map(l => l.quotas.reduce((sum, q) => sum + q.need, 0));
+    expect(targets.slice(0, 7)).toEqual([4, 6, 10, 9, 8, 7, 6]);
+    expect(targets[11]).toBe(6);
+    const ramp = targets.slice(6, 11).concat(targets.slice(12));
+    expect(ramp).toEqual([...ramp].sort((a, b) => a - b));
+    expect(ramp[ramp.length - 1]).toBe(14);
+    const first = new PuzzleEngine(LEVELS[2]);
+    expect(first.countEmptySlots()).toBeLessThan(new PuzzleEngine(LEVELS[3]).countEmptySlots());
+    expect(first.placeTray(0, 0, 0)?.unwrappedBoxes).toHaveLength(1);
+    expect(first.placeTray(1, 3, 0)?.unwrappedBoxes).toHaveLength(1);
+    expect(first.getState().boxesLeft).toBe(0);
+    expect(LEVELS[2].waves![1].outputKind[1]).toBeGreaterThan(LEVELS[2].waves![0].outputKind[1]);
+    expect(LEVELS[6].layout.flat().every(code => code === 0 || code === -9)).toBe(true);
   });
 
   it('L1 tutorial: step 1 packs rose martinis, step 2 packs berry cakes, bot finishes cleanly with 3 stars', () => {
@@ -204,7 +224,7 @@ describe('Patisserie Pack — 100-Level Commercial Puzzle Engine, Pacing & Tunin
   });
 
   it('Tools (smash, reroll, clearCol) mutate board cleanly and decrement charges', () => {
-    const eng = new PuzzleEngine(LEVELS[4]); // L5 Boss
+    const eng = new PuzzleEngine(LEVELS[4]); // Three single-layer coolers
     expect(eng.getState().tools).toEqual({ smash: 2, reroll: 2, clearCol: 1 });
 
     const rSmash = eng.useToolSmash(0, 1);

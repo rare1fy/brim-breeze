@@ -3,12 +3,15 @@
 //   1) Casual Bot  (novice greedy heuristic)
 //   2) Tactical Bot (hand-aware + adjacency-degree + quota-focused lookahead)
 //   3) Exact Solver (deterministic DFS/beam proof for strictScript / isPuzzleSetPiece levels)
+// --first20: restrict the audit to the pilot. For these boards also test the fixed
+// deal seed with varied casual choices, then measure a single free rescue separately.
 // Reports: No-tool win rates, Close-Fail rate (>=75% progress), Early-Dead rate (<=6 moves),
 //          Dead-Time Tail (moves after all obstacles cleared), Move percentiles (P30/P50/P90),
 //          Star calibration, Free Buffer F vs K, and Sawtooth inversion flags.
 
 import { PuzzleEngine } from '../src/core/engine';
 import { computeLevelStars, LEVELS } from '../src/core/levels';
+import { Rng } from '../src/core/rng';
 import type { BoardCell, DifficultyTier, GameSnapshot, LevelDef } from '../src/core/types';
 import { isAllEmpty } from '../src/core/upgrade';
 
@@ -71,7 +74,7 @@ function hasSharedNeighborSku(s: Readonly<GameSnapshot>, r: number, c: number, t
  * - Prefers playing trays left-to-right (mild positional habit) instead of brute-forcing deep multi-plate cascades
  * - Doesn't optimize center-hub adjacency degree or multi-step stack purity
  */
-function pickCasualMove(eng: PuzzleEngine): { trayIndex: number; row: number; col: number } | null {
+function pickCasualMove(eng: PuzzleEngine, choices?: Rng): { trayIndex: number; row: number; col: number } | null {
   const s = eng.getState();
   if (s.status !== 'playing') return null;
   let best: { trayIndex: number; row: number; col: number; score: number } | null = null;
@@ -110,6 +113,8 @@ function pickCasualMove(eng: PuzzleEngine): { trayIndex: number; row: number; co
         // Mild novice habit: slight preference for left tray & top-to-bottom scanning
         score -= ti * 6;
         score -= (r * 0.5 + c * 0.2);
+        // Perturb only similar placements, never the engine's deal RNG.
+        if (choices) score += choices.next() * 12;
 
         if (!best || score > best.score) {
           best = { trayIndex: ti, row: r, col: c, score };
@@ -140,7 +145,7 @@ function evalBoardPurity(s: Readonly<GameSnapshot>, unmetSkus: Set<string>): num
   return score;
 }
 
-/** Tactical Experienced Player Bot: unified exact 1-ply evaluation + topology discipline (always >= Casual Bot). */
+/** Tactical Experienced Player Bot: unified exact 1-ply evaluation + topology discipline. */
 function pickTacticalMove(eng: PuzzleEngine): { trayIndex: number; row: number; col: number } | null {
   let s = eng.getState();
   const lvl = eng.getLevel();
@@ -265,19 +270,20 @@ interface RunOutcome {
   earlyDead: boolean;
 }
 
-function runSingleSim(baseLvl: LevelDef, seed: number, bot: 'casual' | 'tactical', maxSteps = 220): RunOutcome {
-  const lvl: LevelDef = { ...baseLvl, seed };
-  const eng = new PuzzleEngine(lvl);
+function runSingleSim(baseLvl: LevelDef, seed: number, bot: 'casual' | 'tactical'): RunOutcome {
+  return playToOutcome(new PuzzleEngine({ ...baseLvl, seed }), bot);
+}
+
+function playToOutcome(eng: PuzzleEngine, bot: 'casual' | 'tactical', choices?: Rng): RunOutcome {
+  const lvl = eng.getLevel();
   const hadObstacles = countRemainingObstacles(eng.getState()) > 0;
   let obsClearMove: number | null = hadObstacles ? null : 0;
   let minEmpty = eng.countEmptySlots();
 
-  let steps = 0;
-  while (eng.getState().status === 'playing' && steps < maxSteps) {
-    const mv = bot === 'casual' ? pickCasualMove(eng) : pickTacticalMove(eng);
+  while (eng.getState().status === 'playing' && eng.getState().moves < 220) {
+    const mv = bot === 'casual' ? pickCasualMove(eng, choices) : pickTacticalMove(eng);
     if (!mv) break;
     eng.placeTray(mv.trayIndex, mv.row, mv.col);
-    steps++;
     const s = eng.getState();
     minEmpty = Math.min(minEmpty, eng.countEmptySlots());
     if (hadObstacles && obsClearMove === null && countRemainingObstacles(s) === 0) {
@@ -393,6 +399,52 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
+// Replay only the losing branch, using the existing inventory. No bonus supply
+// or ad is assumed. Choose the column that frees the most usable spaces.
+function tryColumnRescue(eng: PuzzleEngine, choices: Rng): boolean {
+  const lost = eng.getState();
+  if (lost.lossReason !== 'full' || !lost.tools.clearCol || !eng.undo()) return false;
+  const { cols, grid } = eng.getState();
+  let bestCol = 0;
+  let bestCount = 0;
+  for (let c = 0; c < cols; c++) {
+    const count = grid.filter(row => row[c].kind !== 'empty' && row[c].kind !== 'void').length;
+    if (count > bestCount) {
+      bestCount = count;
+      bestCol = c;
+    }
+  }
+  return !!eng.useToolClearCol(bestCol) && playToOutcome(eng, 'casual', choices).won;
+}
+
+function auditDefaultSeed(lvl: LevelDef, runs: number) {
+  let losses = 0;
+  let lateLosses = 0;
+  let rescued = 0;
+  let winningMoves = 0;
+  for (let i = 0; i < runs; i++) {
+    const eng = new PuzzleEngine(lvl);
+    const choices = new Rng(i + 1);
+    const result = playToOutcome(eng, 'casual', choices);
+    if (result.won) {
+      winningMoves += result.moves;
+      continue;
+    }
+    losses++;
+    if (result.progress >= 0.75) lateLosses++;
+    if (tryColumnRescue(eng, choices)) rescued++;
+  }
+  return {
+    winPct: Math.round(100 * (runs - losses) / runs),
+    avgWinMoves: runs > losses ? winningMoves / (runs - losses) : null,
+    withRescuePct: Math.round(100 * (runs - losses + rescued) / runs),
+    rescued,
+    lateLossPct: losses ? Math.round(100 * lateLosses / losses) : null,
+    losses,
+    lateLosses,
+  };
+}
+
 interface LevelAuditRow {
   id: number;
   chapter: number;
@@ -406,6 +458,9 @@ interface LevelAuditRow {
   parMoves: number;
   casualWinPct: number;
   tacticalWinPct: number;
+  defaultCasualWon: boolean;
+  defaultTacticalWon: boolean;
+  variedChoices?: ReturnType<typeof auditDefaultSeed>;
   closeFailPct: number;
   earlyDeadPct: number;
   avgMoves: number;
@@ -417,10 +472,37 @@ interface LevelAuditRow {
   flags: string[];
 }
 
+// L12 is a deterministic six-move interlude. Judge the surrounding ramp by phase,
+// not by the fixed five-level chapter cadence still used from L21 onward.
+function auditOpening(rows: LevelAuditRow[], runs: number): string[] {
+  const phases = [[1, 2], [3, 3], [4, 7], [8, 11], [13, 15], [16, 19], [20, 20]];
+  let lastCasual = 0;
+  let lastFixed = 0;
+  return phases.map(([start, end]) => {
+    const group = rows.slice(start - 1, end);
+    const casual = group.reduce((sum, row) => sum + row.casualWinPct, 0) / group.length;
+    const losses = group.reduce((sum, row) => sum + row.variedChoices!.losses, 0);
+    const late = group.reduce((sum, row) => sum + row.variedChoices!.lateLosses, 0);
+    const rescued = group.reduce((sum, row) => sum + row.variedChoices!.rescued, 0);
+    const fixed = 100 * (1 - losses / (runs * group.length));
+    if (start > 1) {
+      // Only L4–7 should be easier than the preceding phase.
+      const inverted = (curr: number, prev: number) => start === 4 ? curr <= prev : curr >= prev;
+      if (inverted(casual, lastCasual)) group[0].flags.push('PHASE_CASUAL_INV');
+      if (inverted(fixed, lastFixed)) group[0].flags.push('PHASE_FIXED_INV');
+    }
+    lastCasual = casual;
+    lastFixed = fixed;
+    const label = start === end ? `L${start}` : `L${start}-${end}`;
+    return `${label.padEnd(7)} Cas ${casual.toFixed(1)}% | Fixed ${fixed.toFixed(1)}% | Late ${losses ? Math.round(100 * late / losses) + '%' : '-'} (${late}/${losses}) | Rescued ${rescued}/${losses}`;
+  });
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   const seedsArg = args.find((a) => a.startsWith('--seeds='));
-  const seedsPerLevel = seedsArg ? Math.max(5, parseInt(seedsArg.split('=')[1], 10)) : 25;
+  const seedsPerLevel = Math.max(5, parseInt(seedsArg?.split('=')[1] ?? '', 10) || 25);
+  const levels = args.includes('--first20') ? LEVELS.slice(0, 20) : LEVELS;
   const verbose = args.includes('--verbose');
   const jsonOut = args.includes('--json');
 
@@ -434,12 +516,13 @@ function main(): void {
     super_hard: [22, 42],
   };
 
-  for (const lvl of LEVELS) {
+  for (const lvl of levels) {
     const openCount = lvl.layout.flat().filter((v) => v === 0).length;
     const presetCount = lvl.presets?.length ?? 0;
     const F = Math.max(0, openCount - presetCount);
     const K = lvl.waves?.[0]?.skus.length ?? new Set(lvl.quotas.map((q) => q.sku)).size;
     const targetBoxes = lvl.quotas.reduce((acc, q) => acc + q.need, 0);
+    const variedChoices = lvl.id <= 20 ? auditDefaultSeed(lvl, seedsPerLevel) : undefined;
 
     if (lvl.strictScript) {
       const exact = solveSetPieceExact(lvl);
@@ -460,6 +543,9 @@ function main(): void {
         parMoves: lvl.parMoves ?? 0,
         casualWinPct: cas.won ? 100 : 0,
         tacticalWinPct: exact.solvable ? 100 : 0,
+        defaultCasualWon: cas.won,
+        defaultTacticalWon: tac.won,
+        variedChoices,
         closeFailPct: 100,
         earlyDeadPct: 0,
         avgMoves: exact.solvable ? exact.minMoves : tac.moves,
@@ -475,6 +561,8 @@ function main(): void {
 
     let casWins = 0;
     let tacWins = 0;
+    let defaultCasualWon = false;
+    let defaultTacticalWon = false;
     let tacLosses = 0;
     let closeFails = 0;
     let earlyDeads = 0;
@@ -488,6 +576,10 @@ function main(): void {
       if (cas.won) casWins++;
 
       const tac = runSingleSim(lvl, seed, 'tactical');
+      if (sIdx === 0) {
+        defaultCasualWon = cas.won;
+        defaultTacticalWon = tac.won;
+      }
       if (tac.won) {
         tacWins++;
         winMoves.push(tac.moves);
@@ -511,10 +603,8 @@ function main(): void {
 
     const flags: string[] = [];
     const [lo, hi] = targetBands[lvl.difficulty];
-    // Golden Lv.1-10 are intentionally welcoming (even Lv.5/Lv.10 bosses)
-    const adjLo = lvl.id <= 5 ? Math.max(lo, 70) : lvl.id <= 10 ? Math.max(lo, 45) : lo;
-    if (tacticalWinPct < adjLo) flags.push('TOO_HARD');
-    if (lvl.id > 10 && tacticalWinPct > hi && lvl.difficulty !== 'easy') flags.push('TOO_EASY');
+    if (lvl.id > 20 && tacticalWinPct < lo) flags.push('TOO_HARD');
+    if (lvl.id > 20 && tacticalWinPct > hi && lvl.difficulty !== 'easy') flags.push('TOO_EASY');
     if (earlyDeadPct > 4) flags.push('EARLY_DEAD');
     if (tacLosses >= 3 && closeFailPct < 40) flags.push('LOW_CLOSE_FAIL');
     if (avgTail > 14) flags.push('TAIL_GRIND');
@@ -535,6 +625,9 @@ function main(): void {
       parMoves: lvl.parMoves ?? 0,
       casualWinPct,
       tacticalWinPct,
+      defaultCasualWon,
+      defaultTacticalWon,
+      variedChoices,
       closeFailPct,
       earlyDeadPct,
       avgMoves,
@@ -547,9 +640,10 @@ function main(): void {
     });
   }
 
-  // Check per-chapter sawtooth inversions
+  const opening = auditOpening(rows, seedsPerLevel);
+  // Check per-chapter sawtooth inversions after the first 20 levels.
   let sawtoothInversions = 0;
-  for (let ch = 1; ch <= 20; ch++) {
+  for (let ch = 5; ch <= 20; ch++) {
     const grp = rows.filter((r) => r.chapter === ch && !r.isSetPiece);
     const eAvg = grp.filter((r) => r.difficulty === 'easy').reduce((s, r) => s + r.tacticalWinPct, 0) / Math.max(1, grp.filter((r) => r.difficulty === 'easy').length);
     const hRow = grp.find((r) => r.difficulty === 'hard');
@@ -571,7 +665,7 @@ function main(): void {
 
   // Tier summary table
   const tiers: DifficultyTier[] = ['easy', 'medium', 'hard', 'super_hard'];
-  console.log(`\n=== PATISSERIE PACK 100-LEVEL X-RAY AUDIT (${seedsPerLevel} seeds/level, 0 tools) ===\n`);
+  console.log(`\n=== PATISSERIE PACK ${rows.length}-LEVEL X-RAY AUDIT (${seedsPerLevel} seeds/level, 0 tools) ===\n`);
   console.log('Tier       | Count | CasWin% | TacWin% | CloseFail% | EarlyDead% | AvgMoves | AvgTail | AvgStars');
   console.log('-----------|-------|---------|---------|------------|------------|----------|---------|---------');
   for (const t of tiers) {
@@ -596,17 +690,24 @@ function main(): void {
     console.log(`  - ${f.padEnd(22)}: ${cnt} levels`);
   }
 
-  console.log('\nGolden Lv.1-15 Detail:');
-  console.log('Lv  | Tier       | Arch          | F/K | Box | CasW% | TacW% | CF% | ED% | Moves(P30/Avg) | Tail | Par | Stars | Flags');
-  for (const r of rows.slice(0, 15)) {
+  console.log('\nOpening phases (L12 interlude excluded). Cas = varied deal seeds. Fixed = default seed, varied casual choices.');
+  console.log('Late = share of Fixed losses at >=75% progress. C/T = default seed, unmodified casual/tactical bots.');
+  console.log('Rescued = extra wins among Fixed losses after one undo and one stocked column clear. +Tool = resulting win rate.');
+  console.log(opening.join('\n'));
+  console.log('\nLv  | Tier       | Arch          | F/K | Box | CasW% | TacW% | C/T | Fixed | +Tool | Late | CF% | ED% | Moves(P30/Avg) | Tail | Par | Stars | Flags');
+  for (const r of rows.slice(0, 20)) {
+    const ct = `${r.defaultCasualWon ? 'W' : 'L'}/${r.defaultTacticalWon ? 'W' : 'L'}`;
+    const { winPct, withRescuePct, lateLossPct: late } = r.variedChoices!;
+    const fixed = `${String(winPct).padStart(4)}% | ${String(withRescuePct).padStart(4)}% | ${(late === null ? '-' : late + '%').padStart(4)}`;
     console.log(
-      `L${String(r.id).padEnd(2)} | ${r.difficulty.padEnd(10)} | ${r.archetype.padEnd(13)} | ${r.F}/${r.K} | ${String(r.targetBoxes).padStart(3)} | ${String(r.casualWinPct).padStart(4)}% | ${String(r.tacticalWinPct).padStart(4)}% | ${String(r.closeFailPct).padStart(3)} | ${String(r.earlyDeadPct).padStart(3)} | ${String(r.p30Moves).padStart(3)}/${String(r.avgMoves).padStart(5)}      | ${String(r.avgTail).padStart(4)} | ${String(r.parMoves).padStart(3)} | ${r.avgStars.toFixed(2).padStart(5)} | ${r.flags.join(',')}`,
+      `L${String(r.id).padEnd(2)} | ${r.difficulty.padEnd(10)} | ${r.archetype.padEnd(13)} | ${r.F}/${r.K} | ${String(r.targetBoxes).padStart(3)} | ${String(r.casualWinPct).padStart(4)}% | ${String(r.tacticalWinPct).padStart(4)}% | ${ct} | ${fixed} | ${String(r.closeFailPct).padStart(3)} | ${String(r.earlyDeadPct).padStart(3)} | ${String(r.p30Moves).padStart(3)}/${String(r.avgMoves).padStart(5)}      | ${String(r.avgTail).padStart(4)} | ${String(r.parMoves).padStart(3)} | ${r.avgStars.toFixed(2).padStart(5)} | ${r.flags.join(',')}`,
     );
   }
 
+  if (rows.length <= 20) return;
   if (verbose) {
-    console.log('\nAll Flagged Levels (Lv.16-100):');
-    for (const r of rows.slice(15)) {
+    console.log('\nAll Flagged Levels (Lv.21-100):');
+    for (const r of rows.slice(20)) {
       if (r.flags.length === 0) continue;
       console.log(
         `L${String(r.id).padEnd(3)} | ${r.difficulty.padEnd(10)} | ${r.archetype.padEnd(13)} | F${r.F}/K${r.K} | Box:${String(r.targetBoxes).padStart(2)} | Cas:${String(r.casualWinPct).padStart(3)}% | Tac:${String(r.tacticalWinPct).padStart(3)}% | CF:${String(r.closeFailPct).padStart(3)}% | Mv:${String(r.avgMoves).padStart(4)} | Tail:${String(r.avgTail).padStart(4)} | Par:${String(r.parMoves).padStart(2)} | ★${r.avgStars.toFixed(2)} | ${r.flags.join(',')}`,
@@ -614,10 +715,10 @@ function main(): void {
     }
   } else {
     const worst = rows
-      .slice(15)
+      .slice(20)
       .filter((r) => r.flags.length > 0)
       .slice(0, 25);
-    console.log(`\nSample Flagged Levels (Lv.16-100, showing ${worst.length} of ${rows.slice(15).filter((r) => r.flags.length > 0).length}):`);
+    console.log(`\nSample Flagged Levels (Lv.21-100, showing ${worst.length} of ${rows.slice(20).filter((r) => r.flags.length > 0).length}):`);
     for (const r of worst) {
       console.log(
         `L${String(r.id).padEnd(3)} | ${r.difficulty.padEnd(10)} | ${r.archetype.padEnd(13)} | F${r.F}/K${r.K} | Box:${String(r.targetBoxes).padStart(2)} | Cas:${String(r.casualWinPct).padStart(3)}% | Tac:${String(r.tacticalWinPct).padStart(3)}% | CF:${String(r.closeFailPct).padStart(3)}% | Mv:${String(r.avgMoves).padStart(4)} | Tail:${String(r.avgTail).padStart(4)} | Par:${String(r.parMoves).padStart(2)} | ★${r.avgStars.toFixed(2)} | ${r.flags.join(',')}`,

@@ -91,7 +91,7 @@ export interface LevelDef {
   subtitle: string;
   /** Short 1-line puzzle hint shown cleanly in header/intro */
   tip: string;
-  /** Classic 2-easy / 1-medium / 1-hard / 1-super_hard puzzle cadence tier */
+  /** Actual challenge tier used by the campaign map and level intro. */
   difficulty: DifficultyTier;
   /** Pacing archetype for rhythmic variety across the 100-level campaign */
   archetype?: LevelArchetype;
