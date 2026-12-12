@@ -38,23 +38,28 @@ import {
 } from '../models/acnhSculpt';
 import { createSpinningWindmillRig, createVistaLandmarkMesh } from '../models/vistaLandmarks3d';
 
-export type VistaThemeId = 'palm_cove' | 'sakura_lighthouse' | 'coral_windmill';
+import { buildBambooCove } from '../models/bambooCove';
 
-export const VISTA_THEME_ORDER: readonly VistaThemeId[] = [
+export type VistaThemeId = 'palm_cove' | 'sakura_lighthouse' | 'coral_windmill' | 'bamboo_cove';
+
+const CHAPTER_VISTAS: readonly VistaThemeId[] = [
   'palm_cove',
   'sakura_lighthouse',
   'coral_windmill',
 ];
+export const VISTA_THEME_ORDER: readonly VistaThemeId[] = [...CHAPTER_VISTAS, 'bamboo_cove'];
 
 export const VISTA_THEME_LABELS: Record<VistaThemeId, string> = {
   palm_cove: '椰林帆影湾',
   sakura_lighthouse: '灯塔樱花堤',
   coral_windmill: '珊瑚风车礁',
+  bamboo_cove: '竹影茶湾',
 };
 
 export function defaultVistaForLevel(levelId: number): VistaThemeId {
+  if (levelId > 0 && levelId % 6 === 0) return 'bamboo_cove';
   const ch = Math.floor((Math.max(1, levelId) - 1) / 5);
-  return VISTA_THEME_ORDER[ch % VISTA_THEME_ORDER.length] ?? 'palm_cove';
+  return CHAPTER_VISTAS[ch % CHAPTER_VISTAS.length] ?? 'palm_cove';
 }
 
 interface IslandClusterRig {
@@ -322,6 +327,7 @@ export class MiamiSeasideVista {
   private windmillRotor: THREE.Group | null = null;
   private readonly hotAirBalloon: THREE.Group;
 
+  private bamboo?: ReturnType<typeof buildBambooCove>;
   private vistaTheme: VistaThemeId = 'palm_cove';
   private readonly farIsletMat: THREE.MeshBasicMaterial;
   private readonly awningGroup = new THREE.Group();
@@ -1377,6 +1383,7 @@ export class MiamiSeasideVista {
     this.sakuraRight.position.x = edgeX - 0.30;
     this.windmillLeft.position.x = -edgeX + 0.30;
     this.windmillRight.position.x = edgeX - 0.30;
+    this.bamboo?.layout(edgeX);
 
     if (Math.abs(edgeX - this.builtAwningSpan) > 0.35) {
       this.builtAwningSpan = edgeX;
@@ -1389,6 +1396,12 @@ export class MiamiSeasideVista {
     this.palmCoveGroup.visible = id === 'palm_cove';
     this.sakuraGroup.visible = id === 'sakura_lighthouse';
     this.windmillGroup.visible = id === 'coral_windmill';
+    if (id === 'bamboo_cove' && !this.bamboo) {
+      this.bamboo = buildBambooCove();
+      this.bamboo.layout(this.islandRight.position.x + 0.30);
+      this.scene.add(this.bamboo.root);
+    }
+    if (this.bamboo) this.bamboo.root.visible = id === 'bamboo_cove';
   }
 
   getTheme(): VistaThemeId {
@@ -1398,6 +1411,7 @@ export class MiamiSeasideVista {
   update(dt: number): void {
     this.clock += dt;
     this.oceanUniforms.uTime.value = this.clock;
+    if (this.bamboo?.root.visible) this.bamboo.update(this.clock, this.curRain, this.curFirefly);
 
     // Gentle living tropical sea breeze swaying ONLY the palm frond crowns (keeps solid terraced cliffs firmly rooted!)
     const sway = 0.042 + this.curRain * 0.030;

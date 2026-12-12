@@ -1,15 +1,25 @@
 // @ts-expect-error Node built-in available in Vitest node test environment
 import zlib from 'node:zlib';
 import { ANIMAL_MODELS, CAFE_GUEST_IDS, type AnimalModelId } from '../src/assets/animalModelsData';
-import { createRiggedAnimal, decodePackedAnimalGeometry } from '../src/present/models/animalActors3d';
+import { CafeGuestActor, createRiggedAnimal, decodePackedAnimalGeometry } from '../src/present/models/animalActors3d';
 import { decodeBase64, inflateRaw } from '../src/present/models/tinyInflate';
 
 describe('Packed 3D Skinned Animal Assets & tinyInflate', () => {
-  const ALL_IDS: AnimalModelId[] = ['crab', 'fox', 'cat', 'puppy', 'bunny', 'bear'];
+  const ALL_IDS: AnimalModelId[] = ['crab', 'fox', 'cat', 'puppy', 'bunny', 'bear', 'red_panda'];
 
-  it('excludes Shiba from in-game café guest rotation (5 non-Shiba guests)', () => {
-    expect(CAFE_GUEST_IDS).toEqual(['fox', 'cat', 'puppy', 'bunny', 'bear']);
+  it('excludes Shiba from in-game café guest rotation (6 non-Shiba guests)', () => {
+    expect(CAFE_GUEST_IDS).toEqual(['fox', 'cat', 'puppy', 'bunny', 'bear', 'red_panda']);
     expect(Object.keys(ANIMAL_MODELS).sort()).toEqual([...ALL_IDS].sort());
+  });
+
+  it('welcomes the red panda on every sixth visit with an articulated tail and smiling eyes', () => {
+    const actor = new CafeGuestActor();
+    expect(actor.setGuestForLevel(6)).toBe('red_panda');
+    expect(actor.setGuestForLevel(7)).toBe('fox');
+    expect(actor.setGuestForLevel(12)).toBe('red_panda');
+    const { bones } = createRiggedAnimal('red_panda');
+    expect(bones.get('TailTip')?.bone.parent?.name).toBe('TailCurl');
+    for (const name of ['Eye_L', 'Eye_R']) expect(bones.get(name)?.bone.parent?.name).toBe('Head');
   });
 
   it('inflateRaw matches Node zlib.inflateRawSync bit-for-bit on every packed animal', () => {

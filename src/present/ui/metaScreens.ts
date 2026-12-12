@@ -118,6 +118,7 @@ const WEATHER_SHORT: Record<WeatherId, string> = {
 const VISTA_CARDS: ReadonlyArray<{ id: VistaThemeId; sprite: BrimSpriteId; label: string; sub: string }> = [
   { id: 'palm_cove', sprite: 'vista_card_palm_cove', label: '椰林帆影湾', sub: '碧海白帆 · 椰树蜜桃岛' },
   { id: 'sakura_lighthouse', sprite: 'vista_card_lighthouse', label: '灯塔樱花堤', sub: '红白灯塔 · 樱瓣木栈桥' },
+  { id: 'bamboo_cove', sprite: 'vista_card_bamboo', label: '竹影茶湾', sub: '竹林水车 · 小熊猫阿栗' },
   { id: 'coral_windmill', sprite: 'vista_card_windmill', label: '珊瑚风车礁', sub: '蓝顶风车 · 珊瑚拱门热气球' },
 ];
 
@@ -1635,7 +1636,7 @@ function drawCustomWeatherPostcard(
   ctx.restore();
 }
 
-/** Paints crisp miniature preview thumbnails for our 3 Seaside Vistas in U11 Tab 2! */
+/** Paints crisp miniature preview thumbnails for our Seaside Vistas in U11 Tab 2! */
 function drawVistaMiniPreview(
   ctx: CanvasRenderingContext2D,
   id: VistaThemeId,
@@ -1738,6 +1739,44 @@ function drawVistaMiniPreview(
     ctx.fillStyle = 'rgba(255, 240, 150, 0.85)';
     ctx.beginPath();
     ctx.arc(lx, ly - 22, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (id === 'bamboo_cove') {
+    ctx.translate(x, y);
+    ctx.scale(w / 100, h / 58);
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      ctx.strokeStyle = '#639e42';
+      ctx.beginPath();
+      ctx.moveTo(6+i*6,34);
+      ctx.lineTo(i*8+2,4+i*3);
+      ctx.stroke();
+      ctx.fillStyle = '#75b842';
+      for (const s of [-1,1]) {
+        ctx.beginPath();
+        ctx.ellipse(i*8+2+4*s,8+i*3,7,2.7,s*.45,0,2*Math.PI);
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = '#9c572f';
+    ctx.beginPath();
+    ctx.arc(22,31,12,0,2*Math.PI);
+    for (let i=0; i<8; i++) {
+      ctx.moveTo(22,31);
+      ctx.lineTo(22+12*Math.sin(i*Math.PI/4),31+12*Math.cos(i*Math.PI/4));
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#bc4822';
+    ctx.fillRect(63,22,26,16);
+    ctx.fillStyle = '#ffdf84';
+    ctx.beginPath();
+    ctx.arc(76,30,6,0,2*Math.PI);
+    ctx.fill();
+    ctx.fillStyle = '#167973';
+    ctx.beginPath();
+    ctx.moveTo(54,21);
+    ctx.quadraticCurveTo(67,20,76,6);
+    ctx.quadraticCurveTo(85,20,98,21);
+    ctx.quadraticCurveTo(75,27,54,21);
     ctx.fill();
   } else {
     // Coral Windmill Cottage on left + terracotta sea-arch on right + hot-air balloon!
@@ -1999,10 +2038,10 @@ function drawU11Jukebox(
       hits.push({ id: 'set_weather', x: cx, y: cy, w: cardW, h: cardH, payload: wc.id });
     }
   } else if (st.jukeboxTab === 'vista') {
-    // ── Tab 2: 3 Seaside Vista Horizontal Cards (Palm Cove / Sakura Lighthouse / Coral Windmill) ──
-    const gapY = Math.max(7, m.h * 0.014);
-    const cardH = Math.min((contentH - gapY * 2) / 3, 74);
-    const totalH = cardH * 3 + gapY * 2;
+    const count = VISTA_CARDS.length;
+    const gapY = Math.max(5, m.h * 0.012);
+    const cardH = Math.min((contentH - gapY * (count - 1)) / count, 74);
+    const totalH = cardH * count + gapY * (count - 1);
     const startY = contentTop + Math.max(0, (contentH - totalH) * 0.5);
 
     for (let i = 0; i < VISTA_CARDS.length; i++) {

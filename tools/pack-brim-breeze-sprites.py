@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Packs the 106 verified Google AI Studio Nano Banana 3 (gemini-nano-banana-3)
-reusable RGBA sprites into a crisp @2x inline WebP TypeScript module:
+Packs the reusable UI kit and the later weather and vista cards from the
+art directory into a crisp @2x inline WebP TypeScript module:
   src/assets/brimBreezeSprites.ts
 Compatible with BOTH Vite single-file HTML (`dist/index.html`) AND
 WeChat/Douyin Mini-Game (`dist-wx/game.bundle.js`, < 4 MB budget).
@@ -65,6 +65,14 @@ def main() -> None:
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     sprites = data["sprites"]
 
+    # New jukebox cards live alongside the originals, outside the first kit manifest.
+    existing = {sp["id"] for sp in sprites}
+    for sid in ("weather_card_morning_dew", "weather_card_lavender_dusk",
+                "vista_card_palm_cove", "vista_card_lighthouse", "vista_card_bamboo", "vista_card_windmill"):
+        if sid not in existing:
+            sprites.append({"id": sid, "category": "weather", "slice": "sprite",
+                            "file_png": f"weather/{sid}.png", "file_webp": f"weather/{sid}.webp"})
+
     entries: list[tuple[str, str, int, int, str]] = []
     total_raw_bytes = 0
     total_b64_bytes = 0
@@ -95,7 +103,7 @@ def main() -> None:
         entries.append((sid, uri, nw, nh, slc))
 
     lines = [
-        "// Auto-generated from 106 verified Google AI Studio Nano Banana 3 (gemini-nano-banana-3) native RGBA sprites.",
+        "// Auto-generated from verified UI sprites and original vista artwork.",
         "// Crisp @2x mobile WebP data URIs for 100% single-file Web & WeChat Mini-Game compatibility.",
         "// Zero 2D scene backgrounds (all scenes are Live 3D). All dynamic text uses live BrimBreezeRounded font.",
         "",

@@ -690,7 +690,7 @@ export class CafeGuestActor {
     puppy: 1.02,
     bunny: 1.09, // tall ears occupy upper 25% of unit height -> boost body scale so face & overalls match cast!
     bear: 1.00,
-    red_panda: 1.03,
+    red_panda: 1.08,
   };
 
   constructor() {
@@ -758,7 +758,7 @@ export class CafeGuestActor {
       puppy: -0.63,
       bunny: -0.72,
       bear: -0.62,
-      red_panda: -0.61,
+      red_panda: -0.68,
     };
 
     this.basePos.set(centerX, yOffsets[this.activeId] ?? -0.64, barBackZ - 0.36);
@@ -1014,7 +1014,7 @@ export class CafeGuestActor {
 
     r.rotWorld('Pelvis', spineRx * 0.35, spineRy * 0.4, spineRz * 0.45);
     r.rotWorld('Spine', spineRx * 0.65, spineRy * 0.6, spineRz * 0.55);
-    r.rotWorld('Head', headRx, headRy, headRz);
+    r.rotWorld('Head', headRx - (this.activeId === 'red_panda' ? 0.39 : 0), headRy, headRz);
     r.rotWorld('Ear_L', earRx, 0, earL_Rz);
     r.rotWorld('Ear_R', earRx, 0, earR_Rz);
     if (armL_Lift > 0.0005) r.offsetPos('UpperArm_L', 0, armL_Lift, 0);
@@ -1028,10 +1028,8 @@ export class CafeGuestActor {
       r.rotWorld('Tail', 0.04, tailRy * 0.42, 0.04 * halfBeat);
       r.rotWorld('TailCurl', 0.05 * beat, 0, 0.09 * Math.sin(t * 2.6 - 0.6));
       r.rotWorld('TailTip', 0, 0, 0.14 * Math.sin(t * 2.6 - 1.2) + tailRy * 0.21);
-      const phase = t % 7.2;
-      const closed = Math.min(Math.abs(phase - 2.4), Math.abs(phase - 5.9), Math.abs(phase - 6.19));
-      const blink = THREE.MathUtils.smoothstep(closed, 0.016, 0.114);
-      const open = 0.09 + (this.worried ? 0.63 : 0.91) * blink;
+      // Squash the raised crescent eyes slightly on a grin.
+      const open = this.worried ? 0.56 : 0.95 + 0.05 * beat;
       r.setBoneScale('Eye_L', 1, open, 1);
       r.setBoneScale('Eye_R', 1, open, 1);
     } else {

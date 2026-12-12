@@ -1194,6 +1194,7 @@ export class SalonAudio {
       fox: 520,
       puppy: 470,
       bear: 365,
+      red_panda: 445,
     };
     const base = (animalId && pitchByAnimal[animalId]) || 500;
     this.playAnimaleseChirp(base, base * 1.28, 0.068, 0.13, 0);
