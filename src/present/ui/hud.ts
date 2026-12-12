@@ -118,6 +118,9 @@ export class SalonHud {
   readonly intro = new LevelIntroController();
   readonly narrator = new NarratorOverlayController();
 
+  /** Optional audio hook fired right when a 2D flying goal badge lands on the Top Goal Island! */
+  onGoalArcArrive?: (kind: 'pack' | 'cooler', sku?: SkuId) => void;
+
   // Smooth continuous fade envelopes to eliminate ALL 1-frame hard cuts across gameplay HUD overlays!
   private toolHintAlpha = 0;
   private lastActiveTool: ToolId | null = null;
@@ -176,7 +179,9 @@ export class SalonHud {
     });
 
     this.vfx.onArcArrive = (kind, sku, toX, toY) => {
-      this.motion.onGoalPillArrive(kind === 'cooler' ? 'cooler' : 'pack', sku, toX, toY);
+      const arriveKind = kind === 'cooler' ? 'cooler' : 'pack';
+      this.motion.onGoalPillArrive(arriveKind, sku, toX, toY);
+      this.onGoalArcArrive?.(arriveKind, sku);
       this.dirty = true;
     };
   }

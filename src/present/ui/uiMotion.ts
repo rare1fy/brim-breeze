@@ -149,6 +149,9 @@ export class UiMotionController {
   // Lightweight local HUD sparkle bursts (e.g. star threshold pop on goal track!)
   readonly sparkles: HudSparkle[] = [];
 
+  /** Optional audio hook fired right when a gameplay goal star milestone (1, 2, or 3) illuminates! */
+  onStarLit?: (starIdx: 1 | 2 | 3) => void;
+
   // Tool count change pop timers (undo, smash, reroll, clearCol)
   private readonly prevToolCounts: Record<string, number> = {};
   private readonly toolBadgePopT: Record<string, number> = {};
@@ -470,12 +473,15 @@ export class UiMotionController {
       this.goalTrailFrac = this.goalFrac.value;
     }
 
-    // Check 3 star milestone crossings -> trigger Q-bouncy star pop + golden sparkles!
+    // Check 3 star milestone crossings -> trigger Q-bouncy star pop + golden sparkles + ascending bell!
     for (let i = 0; i < 3; i++) {
       const litNow = this.goalFrac.value >= this.starThresholds[i] - 0.012;
       if (litNow && !this.prevStarLit[i]) {
         this.starPopT[i] = 0;
         active = true;
+        if (params.screen === 'gameplay') {
+          this.onStarLit?.((i + 1) as 1 | 2 | 3);
+        }
         if (params.starTrackGeom) {
           const sx = params.starTrackGeom.x + params.starTrackGeom.w * this.starThresholds[i];
           const sy = params.starTrackGeom.y;

@@ -132,12 +132,16 @@ interface TrayClearAnim {
 export interface BoardAudioHooks {
   onPick?(): void;
   onDrop?(): void;
+  onHoverCell?(row: number, col: number, willPack: boolean): void;
   onClink?(count: number): void;
   onCakePop?(count: number): void;
   onPack?(combo: number): void;
   onRibbon?(): void;
   onBoxOpen?(): void;
   onUnlock?(): void;
+  onToolReroll?(): void;
+  onToolSmash?(): void;
+  onToolClearCol?(): void;
   onGoalArrive?(sku: SkuId): void;
 }
 
@@ -887,7 +891,8 @@ export class SalonBoardView {
     this.refreshCoasterMaterials(null);
 
     if (res.action === 'reroll') {
-      this.audioHooks.onPick?.();
+      if (this.audioHooks.onToolReroll) this.audioHooks.onToolReroll();
+      else this.audioHooks.onPick?.();
       this.rebuildHandVisuals(nextSnap, true);
       return { maxFlightEnd: 0, maxPackEnd: 0, hasAnims: false };
     }
@@ -927,7 +932,13 @@ export class SalonBoardView {
         this.vfx.starBurst(p, '#8be4d6', 2);
       }
       this.trauma = Math.min(1, this.trauma + 0.30);
-      this.audioHooks.onBoxOpen?.();
+      if (res.action === 'smash') {
+        if (this.audioHooks.onToolSmash) this.audioHooks.onToolSmash();
+        else this.audioHooks.onBoxOpen?.();
+      } else {
+        if (this.audioHooks.onToolClearCol) this.audioHooks.onToolClearCol();
+        else this.audioHooks.onBoxOpen?.();
+      }
       if (res.emptiedPlates.length > 0 || res.unwrappedBoxes.length > 0 || res.unlockedCharges.length > 0) {
         this.cafeGuest.triggerCombo(res.action === 'clearCol' ? 3 : 2);
       }
@@ -1378,6 +1389,7 @@ export class SalonBoardView {
           }));
           const packs = prev.willPack.map((p) => this.cellWorldPos(p.row, p.col));
           this.previewLayer.setPreview(targetPos, links, packs);
+          this.audioHooks.onHoverCell?.(best.row, best.col, packs.length > 0);
         } else {
           this.previewLayer.clear();
         }
@@ -1737,7 +1749,8 @@ export class SalonBoardView {
       }
 
       // 2. Full 6-pack box celebrations
-      for (const pk of this.packAnims) {
+      for (let pkIdx = 0; pkIdx < this.packAnims.length; pkIdx++) {
+        const pk = this.packAnims[pkIdx];
         if (pk.t >= 1 && pk.phase === 'fly') continue;
         anyActive = true;
         if (this.animTimer < pk.delay) continue;
@@ -1745,7 +1758,7 @@ export class SalonBoardView {
         if (!pk.soundPlayed) {
           pk.soundPlayed = true;
           const combo = this.packAnims.length >= 3 ? 3 : this.packAnims.length === 2 ? 2 : 1;
-          this.audioHooks.onPack?.(combo >= 2 ? 3 : 1);
+          this.audioHooks.onPack?.(Math.min(5, pkIdx + 1));
           // Juicy plump 3D popping Star Fragments + double glowing shockwave rings + pastel sugar confetti!
           this.vfx.starBurst(pk.pos, SKU_BY_ID[pk.sku].colorHex, combo);
           this.vfx.burst(pk.pos, SKU_BY_ID[pk.sku].colorHex, 14, true);

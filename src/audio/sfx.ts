@@ -3,7 +3,9 @@
 // layers natural pitch/gain micro-jitter across multi-take ASMR clips, and drives the seamless vinyl BGM loop!
 
 import { SFX_BASE64 } from '../assets/sfxData';
+import type { ToolId } from '../core/types';
 import { G } from '../platform/index';
+import type { WeatherId } from '../present/look/weather';
 
 function decodeBase64ToArrayBuffer(b64: string): ArrayBuffer {
   const bin = atob(b64);
@@ -26,9 +28,20 @@ export class SalonAudio {
   private musicBus: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private bgmSrc: AudioBufferSourceNode | null = null;
+  private ambientBus: GainNode | null = null;
+  private surfGain: GainNode | null = null;
+  private surfFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private ambientStarted = false;
+  private _weather: WeatherId = 'sunny';
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly variantsByPrefix = new Map<string, string[]>();
   private noiseBuf: AudioBuffer | null = null;
+  private ambientNoiseBuf: AudioBuffer | null = null;
+  private lastHoverTime = -10;
+  private lastSliderTickTime = -10;
+  private lastArcArriveTime = -10;
+  private arcArriveStreak = 0;
   private decodingStarted = false;
   private _muted = false;
   private _bgmVolume = 0.8;
@@ -63,6 +76,39 @@ export class SalonAudio {
     return this._trackIdx;
   }
 
+  get weatherAmbience(): WeatherId {
+    return this._weather;
+  }
+
+  /** Smoothly crossfades the subtle procedural ocean-surf / cozy-rain ambient bed to match live weather! */
+  setWeatherAmbience(weather: WeatherId): void {
+    this._weather = weather;
+    this.applyWeatherAmbienceToGraph();
+  }
+
+  private applyWeatherAmbienceToGraph(): void {
+    if (!this.ctx || !this.surfGain || !this.surfFilter || !this.rainGain) return;
+    const t = this.ctx.currentTime;
+    const isRain = this._weather === 'rainy_mint';
+    const isEvening = this._weather === 'starry_breeze' || this._weather === 'lavender_dusk';
+    const isSunset = this._weather === 'sakura_sunset';
+
+    const targetSurf = isRain ? 0.34 : isEvening ? 0.68 : isSunset ? 0.80 : 0.90;
+    const targetCutoff = isRain ? 310 : isEvening ? 330 : isSunset ? 410 : 490;
+    const targetRain = isRain ? 0.68 : 0.0001;
+
+    try {
+      this.surfGain.gain.cancelScheduledValues(t);
+      this.surfGain.gain.setTargetAtTime(targetSurf, t, 0.45);
+      this.surfFilter.frequency.cancelScheduledValues(t);
+      this.surfFilter.frequency.setTargetAtTime(targetCutoff, t, 0.45);
+      this.rainGain.gain.cancelScheduledValues(t);
+      this.rainGain.gain.setTargetAtTime(targetRain, t, 0.45);
+    } catch {
+      /* ignore runtime audio param scheduling quirks */
+    }
+  }
+
   setBgmVolume(vol: number): void {
     this._bgmVolume = Math.max(0, Math.min(1, vol));
     if (this._bgmVolume > 0.01 && this._muted) this._muted = false;
@@ -70,6 +116,11 @@ export class SalonAudio {
       const t = this.ctx.currentTime;
       this.musicBus.gain.cancelScheduledValues(t);
       this.musicBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.42 * this._bgmVolume, t, 0.08);
+    }
+    if (this.ctx && this.ambientBus) {
+      const t = this.ctx.currentTime;
+      this.ambientBus.gain.cancelScheduledValues(t);
+      this.ambientBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.16 * this._bgmVolume, t, 0.14);
     }
   }
 
@@ -112,6 +163,11 @@ export class SalonAudio {
       if (!val && !this.bgmSrc && this.buffers.has('turntable_lofi')) {
         this.startBgmLoop();
       }
+    }
+    if (this.ctx && this.ambientBus) {
+      const t = this.ctx.currentTime;
+      this.ambientBus.gain.cancelScheduledValues(t);
+      this.ambientBus.gain.setTargetAtTime(val ? 0.0 : 0.16 * this._bgmVolume, t, 0.14);
     }
     if (this.ctx && this.sfxBus) {
       const t = this.ctx.currentTime;
@@ -164,6 +220,12 @@ export class SalonAudio {
           this.musicBus.gain.value = this._muted ? 0.0 : 0.42 * this._bgmVolume;
           this.musicBus.connect(lp);
           lp.connect(this.masterGain);
+
+          // Dedicated coastal ambient soundscape bus (gentle ocean surf / rainy-mint patter, 0 KB bundle cost!)
+          this.ambientBus = this.ctx.createGain();
+          this.ambientBus.gain.value = this._muted ? 0.0 : 0.16 * this._bgmVolume;
+          this.ambientBus.connect(this.masterGain);
+          this.startAmbientBed(this.ctx);
         }
       } catch {
         return null;
@@ -218,6 +280,108 @@ export class SalonAudio {
       this.bgmSrc = src;
     } catch {
       /* ignore */
+    }
+  }
+
+  private getAmbientNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.ambientNoiseBuf && this.ambientNoiseBuf.sampleRate === ctx.sampleRate) return this.ambientNoiseBuf;
+    // Seamless 2.6s cross-faded warm pink-noise loop (zero seam clicks!)
+    const len = Math.max(1, Math.floor(ctx.sampleRate * 2.6));
+    const fadeLen = Math.min(Math.floor(ctx.sampleRate * 0.16), Math.floor(len * 0.2));
+    const raw = new Float32Array(len + fadeLen);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.029;
+      b1 = 0.985 * b1 + w * 0.032;
+      b2 = 0.950 * b2 + w * 0.048;
+      raw[i] = (b0 + b1 + b2 + w * 0.06) * 0.95;
+    }
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      if (i < fadeLen) {
+        const u = i / fadeLen;
+        ch[i] = raw[i] * u + raw[len + i] * (1 - u);
+      } else {
+        ch[i] = raw[i];
+      }
+    }
+    this.ambientNoiseBuf = buf;
+    return buf;
+  }
+
+  private startAmbientBed(ctx: AudioContext): void {
+    if (this.ambientStarted || !this.ambientBus) return;
+    this.ambientStarted = true;
+    try {
+      const loopBuf = this.getAmbientNoiseBuffer(ctx);
+
+      // Layer 1: Gentle sunlit ocean surf ebb & flow (~8.2s natural wave breathing!)
+      const surfSrc = ctx.createBufferSource();
+      surfSrc.buffer = loopBuf;
+      surfSrc.loop = true;
+
+      const surfLp = ctx.createBiquadFilter();
+      surfLp.type = 'lowpass';
+      surfLp.frequency.value = 480;
+      surfLp.Q.value = 0.55;
+
+      const surfWaveGain = ctx.createGain();
+      surfWaveGain.gain.value = 0.82;
+
+      const surfOut = ctx.createGain();
+      surfOut.gain.value = 0.85;
+
+      // Ultra-slow wave LFO gently lifts & settles surf filter cutoff + tide swell
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.122;
+      const lfoFilterDepth = ctx.createGain();
+      lfoFilterDepth.gain.value = 210;
+      const lfoAmpDepth = ctx.createGain();
+      lfoAmpDepth.gain.value = 0.18;
+      lfo.connect(lfoFilterDepth);
+      lfoFilterDepth.connect(surfLp.frequency);
+      lfo.connect(lfoAmpDepth);
+      lfoAmpDepth.connect(surfWaveGain.gain);
+
+      surfSrc.connect(surfLp);
+      surfLp.connect(surfWaveGain);
+      surfWaveGain.connect(surfOut);
+      surfOut.connect(this.ambientBus);
+
+      // Layer 2: Velvety rainy-mint coastal patter (crossfades in smoothly during rainy_mint weather!)
+      const rainSrc = ctx.createBufferSource();
+      rainSrc.buffer = loopBuf;
+      rainSrc.loop = true;
+      rainSrc.playbackRate.value = 1.38;
+
+      const rainBp = ctx.createBiquadFilter();
+      rainBp.type = 'bandpass';
+      rainBp.frequency.value = 1880;
+      rainBp.Q.value = 0.62;
+
+      const rainOut = ctx.createGain();
+      rainOut.gain.value = 0.0001;
+
+      rainSrc.connect(rainBp);
+      rainBp.connect(rainOut);
+      rainOut.connect(this.ambientBus);
+
+      const t = ctx.currentTime;
+      surfSrc.start(t);
+      lfo.start(t);
+      rainSrc.start(t);
+
+      this.surfFilter = surfLp;
+      this.surfGain = surfOut;
+      this.rainGain = rainOut;
+      this.applyWeatherAmbienceToGraph();
+    } catch {
+      /* ignore if WebAudio environment omits LFO/loop modulation */
     }
   }
 
@@ -302,8 +466,16 @@ export class SalonAudio {
   }
 
   playPack(combo = 1): void {
+    // Layer rising musical island marimba + sparkle bell scaled to combo level (1..5+) over the ASMR pack core!
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const baseNote = pentatonic[Math.min(pentatonic.length - 1, Math.max(0, combo - 1))];
+    this.playMarimbaNote(baseNote, 0.22, 0.13, 0.015, 0.26);
     if (combo >= 2) {
-      const rate = combo >= 3 ? 1.06 : 1.0;
+      this.playSoftBell(baseNote * 1.5, 0.34, 0.085 + Math.min(0.05, combo * 0.012), 0.055);
+      if (combo >= 3) {
+        this.playSoftBell(baseNote * 2.0, 0.42, 0.09, 0.11);
+      }
+      const rate = Math.min(1.14, 1.0 + (combo - 2) * 0.045);
       if (this.playSample('asmr_combo', 0.92, rate, 0, 0.02)) return;
     }
     if (!this.playSample('asmr_pack', 0.90, 1.0, 0, 0.03)) {
@@ -312,18 +484,28 @@ export class SalonAudio {
   }
 
   playRibbon(): void {
+    // Crisp hemp-rope untie pluck layered over ASMR ribbon foley
+    this.playMarimbaNote(349.23, 0.11, 0.09, 0, 0.28);
+    this.playMarimbaNote(523.25, 0.13, 0.085, 0.042, 0.24);
     if (!this.playSample('asmr_ribbon', 0.86, 1.0, 0, 0.04)) {
       this.fallbackTone(980, 0.12, 0.07);
     }
   }
 
   playBoxOpen(): void {
+    // Cooler latch pop + twin sparkling ice-cube tinkles layered over ASMR box open!
+    this.playStampThud(210, 0.12, 0);
+    this.playSoftBell(1760, 0.18, 0.055, 0.045);
+    this.playSoftBell(2349.3, 0.22, 0.048, 0.095);
     if (!this.playSample('asmr_box_open', 0.90, 1.0, 0, 0.03)) {
       this.fallbackTone(740, 0.18, 0.09);
     }
   }
 
   playUnlock(): void {
+    // Airy glass-cloche lift sparkle layered over ASMR cloche chime!
+    this.playBreezeWhoosh(0.18, 900, 2200, 0.055, 0);
+    this.playSoftBell(1318.5, 0.28, 0.07, 0.03);
     if (!this.playSample('asmr_cloche', 0.88, 1.0, 0, 0.02)) {
       this.fallbackTone(1120, 0.26, 0.08);
     }
@@ -342,7 +524,7 @@ export class SalonAudio {
     this.playWinVoice();
   }
 
-  // ── Breeze TTS 2 Expressive Chinese Voiceovers (Non-Overlapping Priority Voice Channel!) ──
+  // ── Fish Audio Drama 3 Expressive Chinese Voiceovers (Non-Overlapping Priority Voice Channel!) ──
 
   private playVoiceClip(key: string, priority: number, gain = 0.95, delay = 0): boolean {
     if (this._muted || this._sfxVolume <= 0.01) return false;
@@ -395,7 +577,7 @@ export class SalonAudio {
     return true;
   }
 
-  /** Plays expressive Breeze TTS 2 Chinese elimination voiceover scaled to combo level & perfect clear! */
+  /** Plays expressive Fish Audio Drama 3 Chinese elimination voiceover scaled to combo level & perfect clear! */
   playPackVoice(comboLevel: number, isPerfectClear = false, delay = 0.06): void {
     if (isPerfectClear) {
       this.playVoiceClip('vo_clear', 4, 1.0, delay);
@@ -419,7 +601,7 @@ export class SalonAudio {
     }
   }
 
-  /** Plays celebratory Breeze TTS 2 Chinese victory voiceover! */
+  /** Plays celebratory Fish Audio Drama 3 Chinese victory voiceover! */
   playWinVoice(): void {
     this.playVoiceClip('vo_win', 5, 1.0, 0.22);
   }
@@ -714,5 +896,308 @@ export class SalonAudio {
   playNarratorSkip(): void {
     this.playMarimbaNote(587.33, 0.10, 0.10, 0, 0.16);
     this.playMarimbaNote(440.0, 0.12, 0.09, 0.05, 0.14);
+  }
+
+  // ── Fine-Grained ACNH UI, Micro-Foley, Tool Signatures & Character Interaction Suite ──
+
+  /** Crisp rounded ACNH bubble/wood button tap (replaces generic tray-pick on UI controls!). */
+  playUiTap(): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(540, t0);
+    osc.frequency.exponentialRampToValueAtTime(790, t0 + 0.028);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(0.125, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.048);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t0);
+    osc.stop(t0 + 0.06);
+  }
+
+  /** Light wooden page/tab switch detent (for U07 page flips, U08/U10/U11 tabs). */
+  playUiTab(): void {
+    this.playMarimbaNote(659.25, 0.075, 0.09, 0, 0.22);
+    this.playMarimbaNote(880.0, 0.09, 0.095, 0.028, 0.24);
+  }
+
+  /** Airy warm upward ACNH bubble-pop bloom when opening any overlay/modal card. */
+  playModalOpen(): void {
+    this.playBreezeWhoosh(0.14, 480, 1280, 0.055, 0);
+    this.playMarimbaNote(440.0, 0.11, 0.10, 0, 0.18);
+    this.playMarimbaNote(659.25, 0.14, 0.11, 0.04, 0.22);
+    this.playSoftBell(987.77, 0.20, 0.055, 0.075);
+  }
+
+  /** Gentle downward wooden tuck when dismissing a modal or canceling a tray back to dock. */
+  playModalClose(): void {
+    this.playMarimbaNote(659.25, 0.095, 0.095, 0, 0.16);
+    this.playMarimbaNote(493.88, 0.11, 0.09, 0.036, 0.14);
+  }
+
+  /** Tactile two-pitch Nintendo switch click for toggle controls (on = upward snap, off = downward tuck). */
+  playToggle(on: boolean): void {
+    if (on) {
+      this.playMarimbaNote(523.25, 0.07, 0.10, 0, 0.24);
+      this.playMarimbaNote(783.99, 0.10, 0.115, 0.032, 0.26);
+    } else {
+      this.playMarimbaNote(659.25, 0.07, 0.095, 0, 0.18);
+      this.playMarimbaNote(440.0, 0.10, 0.095, 0.032, 0.16);
+    }
+  }
+
+  /** Throttled subtle pitch-mapped wooden detent while sliding BGM/SFX volume sliders. */
+  playSliderTick(val01: number): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    if (now - this.lastSliderTickTime < 0.052) return;
+    this.lastSliderTickTime = now;
+    const f = 390 + Math.max(0, Math.min(1, val01)) * 430;
+    this.playMarimbaNote(f, 0.065, 0.08, 0, 0.20);
+  }
+
+  /** Bright curious coastal water-drop pop when tapping HUD goal icons for Rich-Text Tips. */
+  playTipPop(): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, t0);
+    osc.frequency.exponentialRampToValueAtTime(1180, t0 + 0.068);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(0.13, t0 + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t0);
+    osc.stop(t0 + 0.11);
+    this.playSoftBell(1567.98, 0.18, 0.045, 0.03);
+  }
+
+  /** Material-matched tactile cue when switching Weather / Seaside Vista / Cafe Tabletop in U11! */
+  playThemeSwitch(kind: 'weather' | 'vista' | 'table', id?: string): void {
+    if (kind === 'weather') {
+      if (id === 'rainy_mint') {
+        this.playBreezeWhoosh(0.22, 950, 2100, 0.07, 0);
+        this.playSoftBell(1318.5, 0.18, 0.08, 0.02);
+        this.playSoftBell(1760.0, 0.20, 0.075, 0.085);
+      } else if (id === 'starry_breeze' || id === 'lavender_dusk') {
+        this.playBreezeWhoosh(0.24, 520, 1280, 0.06, 0);
+        this.playSoftBell(1046.5, 0.34, 0.09, 0.02);
+        this.playSoftBell(1567.98, 0.38, 0.08, 0.085);
+      } else {
+        this.playBreezeWhoosh(0.22, 620, 1680, 0.07, 0);
+        this.playMarimbaNote(659.25, 0.16, 0.11, 0.015, 0.22);
+        this.playSoftBell(1318.5, 0.26, 0.08, 0.06);
+      }
+    } else if (kind === 'vista') {
+      this.playBreezeWhoosh(0.26, 460, 1550, 0.085, 0);
+      this.playMarimbaNote(523.25, 0.18, 0.11, 0.02, 0.20);
+      this.playMarimbaNote(783.99, 0.22, 0.12, 0.075, 0.24);
+    } else {
+      // Tactile maple/ceramic/rattan tabletop knock!
+      this.playStampThud(185, 0.14, 0);
+      this.playMarimbaNote(392.0, 0.12, 0.12, 0.015, 0.30);
+      this.playMarimbaNote(587.33, 0.14, 0.10, 0.065, 0.24);
+    }
+  }
+
+  /** Cozy vinyl tonearm cue when switching BGM record tracks in U11! */
+  playVinylSwitch(dir: 1 | -1 = 1): void {
+    this.playStampThud(dir > 0 ? 195 : 165, 0.09, 0);
+    this.playMarimbaNote(dir > 0 ? 523.25 : 659.25, 0.09, 0.095, 0.015, 0.20);
+    this.playMarimbaNote(dir > 0 ? 698.46 : 493.88, 0.14, 0.105, 0.06, 0.22);
+  }
+
+  /** Joyful ACNH gift/chest reward fanfare (for Lobby Supply & Star Chest — never triggers level-win VO!). */
+  playRewardChest(): void {
+    this.playBreezeWhoosh(0.26, 540, 1850, 0.09, 0);
+    this.playMarimbaNote(523.25, 0.20, 0.16, 0.02, 0.26); // C5
+    this.playMarimbaNote(659.25, 0.20, 0.16, 0.085, 0.26); // E5
+    this.playMarimbaNote(783.99, 0.24, 0.17, 0.15, 0.28); // G5
+    this.playMarimbaNote(1046.5, 0.36, 0.19, 0.22, 0.24); // C6
+    this.playSoftBell(1318.5, 0.42, 0.11, 0.24);
+    this.playSoftBell(1567.98, 0.48, 0.10, 0.30);
+    this.playSample('asmr_combo', 0.48, 1.08, 0.18, 0.02);
+  }
+
+  /** Ultra-subtle throttled marimba cell-hover tick while dragging a tray; glints softly if hovering a 6-pack match! */
+  playHoverCell(row: number, col: number, willPack = false): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    if (now - this.lastHoverTime < 0.058) return;
+    this.lastHoverTime = now;
+
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
+    const idx = Math.abs(row * 2 + col) % scale.length;
+    this.playMarimbaNote(scale[idx], 0.055, 0.048, 0, 0.18);
+    if (willPack) {
+      this.playSoftBell(1318.5, 0.16, 0.044, 0.015);
+    }
+  }
+
+  /** Friendly soft wooden double-knock for invalid drops, empty tool taps, or unavailable undo. */
+  playInvalidDrop(): void {
+    this.playMarimbaNote(261.63, 0.085, 0.11, 0, 0.22);
+    this.playMarimbaNote(207.65, 0.11, 0.11, 0.058, 0.18);
+  }
+
+  /** Distinct ready / cancel cue when arming or disarming Hammer or Column-Clear Wand. */
+  playToolSelect(tool: ToolId, armed: boolean): void {
+    if (!armed) {
+      this.playModalClose();
+      return;
+    }
+    if (tool === 'smash') {
+      // Confident wooden mallet lift-clack
+      this.playStampThud(220, 0.12, 0);
+      this.playMarimbaNote(587.33, 0.11, 0.13, 0.02, 0.32);
+      this.playMarimbaNote(880.0, 0.14, 0.12, 0.065, 0.28);
+    } else if (tool === 'clearCol') {
+      // Sparkling sea-wand chime ready cue
+      this.playBreezeWhoosh(0.18, 780, 2100, 0.075, 0);
+      this.playSoftBell(1046.5, 0.24, 0.095, 0.015);
+      this.playSoftBell(1567.98, 0.28, 0.09, 0.07);
+    } else {
+      this.playUiTap();
+    }
+  }
+
+  /** Signature chunky coastal wooden mallet smash + sparkling porcelain/ice shatter! */
+  playHammerSmash(): void {
+    this.playBreezeWhoosh(0.11, 1400, 380, 0.11, 0);
+    this.playStampThud(140, 0.30, 0.035);
+    this.playMarimbaNote(293.66, 0.14, 0.16, 0.04, 0.36);
+    this.playSoftBell(1567.98, 0.24, 0.085, 0.085);
+    this.playSoftBell(2093.0, 0.26, 0.07, 0.13);
+    this.playSample('asmr_box_open', 0.88, 1.06, 0.04, 0.03);
+    this.playSample('asmr_clink', 0.62, 1.14, 0.08, 0.04);
+  }
+
+  /** Signature coastal tray-deal shuffle: breezy sweep + 3 rising staggered ceramic tray slides! */
+  playRerollShuffle(): void {
+    this.playBreezeWhoosh(0.28, 520, 1780, 0.105, 0);
+    const notes = [523.25, 659.25, 783.99];
+    for (let i = 0; i < 3; i++) {
+      const d = 0.035 + i * 0.068;
+      this.playMarimbaNote(notes[i], 0.12, 0.115, d, 0.24);
+      this.playSample('asmr_pick', 0.56, 0.96 + i * 0.07, d, 0.03);
+    }
+  }
+
+  /** Signature sea-breeze magic wand column sweep: shimmering ascending celesta arpeggio! */
+  playWandClear(): void {
+    this.playBreezeWhoosh(0.36, 620, 2600, 0.13, 0);
+    const notes = [587.33, 739.99, 880.0, 1174.66, 1479.98, 1760.0];
+    for (let i = 0; i < notes.length; i++) {
+      this.playSoftBell(notes[i], 0.34, 0.095, 0.02 + i * 0.038);
+    }
+    this.playStampThud(190, 0.15, 0.04);
+    this.playSample('asmr_cloche', 0.72, 1.08, 0.05, 0.02);
+  }
+
+  /** Crisp musical lock-in chime when a 2D flying +100 or cooler badge lands on the Top Goal Island! */
+  playGoalArcArrive(kind: 'pack' | 'cooler'): void {
+    if (this._muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    if (now - this.lastArcArriveTime < 0.70) {
+      this.arcArriveStreak = Math.min(5, this.arcArriveStreak + 1);
+    } else {
+      this.arcArriveStreak = 0;
+    }
+    this.lastArcArriveTime = now;
+
+    const pent = [1046.5, 1174.66, 1318.5, 1567.98, 1760.0, 2093.0];
+    const f = pent[this.arcArriveStreak];
+    if (kind === 'cooler') {
+      this.playSoftBell(f * 1.12, 0.28, 0.105, 0);
+      this.playMarimbaNote(f * 0.5, 0.12, 0.085, 0.01, 0.28);
+    } else {
+      this.playSoftBell(f, 0.25, 0.095, 0);
+      this.playSample('asmr_clink', 0.34, 1.04 + this.arcArriveStreak * 0.05, 0, 0.03);
+    }
+  }
+
+  /** Ascending golden shimmer when the in-game goal bar crosses star milestone 1, 2, or 3! */
+  playStarMilestone(starIdx: 1 | 2 | 3): void {
+    const base = starIdx === 1 ? 1046.5 : starIdx === 2 ? 1318.5 : 1567.98;
+    this.playSoftBell(base, 0.34, 0.11, 0);
+    this.playSoftBell(base * 1.25, 0.38, 0.09, 0.055);
+    if (starIdx === 3) {
+      this.playSoftBell(base * 1.5, 0.46, 0.10, 0.11);
+    }
+  }
+
+  /** Juicy ACNH wooden stamp-thud + ascending harmonic bell chord as each star pops on U14 Victory Card! */
+  playVictoryStarStamp(starIdx: 1 | 2 | 3): void {
+    const thudPitch = 165 + starIdx * 28;
+    this.playStampThud(thudPitch, 0.20, 0);
+    if (starIdx === 1) {
+      this.playMarimbaNote(783.99, 0.24, 0.16, 0.01, 0.26);
+      this.playSoftBell(1046.5, 0.40, 0.13, 0.02);
+    } else if (starIdx === 2) {
+      this.playMarimbaNote(987.77, 0.26, 0.17, 0.01, 0.28);
+      this.playSoftBell(1318.5, 0.44, 0.14, 0.02);
+    } else {
+      this.playMarimbaNote(1174.66, 0.32, 0.18, 0.01, 0.30);
+      this.playSoftBell(1567.98, 0.54, 0.15, 0.02);
+      this.playSoftBell(2093.0, 0.60, 0.12, 0.065);
+      this.playSample('asmr_clink', 0.48, 1.12, 0.02, 0.02);
+    }
+  }
+
+  /** Cozy empathetic island marimba sigh when entering U15 Rescue Modal (encouraging, never a harsh buzzer!). */
+  playRescuePrompt(): void {
+    this.playMarimbaNote(659.25, 0.22, 0.14, 0.02, 0.18); // E5
+    this.playMarimbaNote(587.33, 0.22, 0.13, 0.13, 0.16); // D5
+    this.playMarimbaNote(523.25, 0.26, 0.13, 0.24, 0.16); // C5
+    this.playMarimbaNote(440.0, 0.38, 0.14, 0.36, 0.14); // A4 warm settle
+  }
+
+  /** Subtle warm woody warning pulse when movesLeft <= 3 or only 1 empty board cell remains! */
+  playLowMovesPulse(urgency: 1 | 2 | 3 = 1): void {
+    const f = urgency >= 3 ? 659.25 : urgency === 2 ? 587.33 : 523.25;
+    this.playMarimbaNote(f, 0.11, 0.095, 0, 0.22);
+    if (urgency >= 2) {
+      this.playMarimbaNote(f * 1.122, 0.13, 0.09, 0.095, 0.24);
+    }
+  }
+
+  /** Playful dual coral-claw clack + cute upward beach chirp when poking the 3D crab in U01/U02! */
+  playCrabTap(): void {
+    // Two snappy wooden claw-clacks
+    this.playMarimbaNote(1396.9, 0.045, 0.12, 0, 0.38);
+    this.playMarimbaNote(1661.2, 0.05, 0.125, 0.052, 0.40);
+    // Cute cheerful rising chirp
+    this.playAnimaleseChirp(580, 940, 0.085, 0.12, 0.07);
+  }
+
+  /** Adorable personalized greeting twin-chirp when poking the café guest animal behind the bar! */
+  playGuestPoke(animalId?: string): void {
+    const pitchByAnimal: Record<string, number> = {
+      bunny: 620,
+      cat: 560,
+      fox: 520,
+      puppy: 470,
+      bear: 365,
+    };
+    const base = (animalId && pitchByAnimal[animalId]) || 500;
+    this.playAnimaleseChirp(base, base * 1.28, 0.068, 0.13, 0);
+    this.playAnimaleseChirp(base * 1.12, base * 1.44, 0.076, 0.125, 0.082);
+    this.playSoftBell(base * 2.4, 0.18, 0.045, 0.09);
   }
 }
