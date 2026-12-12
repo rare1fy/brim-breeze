@@ -97,11 +97,11 @@ export const VINYL_TRACKS: readonly string[] = [
   '星空露台 Ukulele',
 ];
 
-const WEATHER_CARDS: ReadonlyArray<{ id: WeatherId; sprite: BrimSpriteId | null; label: string }> = [
-  { id: 'morning_dew', sprite: null, label: '晨光海盐' },
+const WEATHER_CARDS: ReadonlyArray<{ id: WeatherId; sprite: BrimSpriteId; label: string }> = [
+  { id: 'morning_dew', sprite: 'weather_card_morning_dew', label: '晨光海盐' },
   { id: 'sunny', sprite: 'weather_card_sunny', label: '晴朗午后' },
   { id: 'sakura_sunset', sprite: 'weather_card_sunset', label: '蜜桃晚霞' },
-  { id: 'lavender_dusk', sprite: null, label: '紫霞微醺' },
+  { id: 'lavender_dusk', sprite: 'weather_card_lavender_dusk', label: '紫霞微醺' },
   { id: 'rainy_mint', sprite: 'weather_card_rain', label: '暖棚听雨' },
   { id: 'starry_breeze', sprite: 'weather_card_starry', label: '星月萤火' },
 ];
@@ -115,10 +115,10 @@ const WEATHER_SHORT: Record<WeatherId, string> = {
   starry_breeze: '星月萤火',
 };
 
-const VISTA_CARDS: ReadonlyArray<{ id: VistaThemeId; label: string; sub: string }> = [
-  { id: 'palm_cove', label: '椰林帆影湾', sub: '碧海白帆 · 椰树蜜桃岛' },
-  { id: 'sakura_lighthouse', label: '灯塔樱花堤', sub: '红白灯塔 · 樱瓣木栈桥' },
-  { id: 'coral_windmill', label: '珊瑚风车礁', sub: '蓝顶风车 · 珊瑚拱门热气球' },
+const VISTA_CARDS: ReadonlyArray<{ id: VistaThemeId; sprite: BrimSpriteId; label: string; sub: string }> = [
+  { id: 'palm_cove', sprite: 'vista_card_palm_cove', label: '椰林帆影湾', sub: '碧海白帆 · 椰树蜜桃岛' },
+  { id: 'sakura_lighthouse', sprite: 'vista_card_lighthouse', label: '灯塔樱花堤', sub: '红白灯塔 · 樱瓣木栈桥' },
+  { id: 'coral_windmill', sprite: 'vista_card_windmill', label: '珊瑚风车礁', sub: '蓝顶风车 · 珊瑚拱门热气球' },
 ];
 
 const TABLE_CARDS: ReadonlyArray<{ id: TableThemeId; label: string }> = [
@@ -1799,9 +1799,9 @@ function drawTableSwatchPreview(
     ctx.roundRect(x + w * 0.22, y + h * 0.22, w * 0.56, h * 0.56, 6);
     ctx.fill();
   } else if (id === 'mosaic_tile') {
-    ctx.fillStyle = '#efe4d0';
+    ctx.fillStyle = '#ddd0be';
     ctx.fillRect(x, y, w, h);
-    const pal = ['#8de0d0', '#fff7e8', '#b4ece2', '#ffdfc6', '#7bd4c4', '#fff2d8'];
+    const pal = ['#529fa2', '#ece2d0', '#438396', '#d88e72', '#7ab8b2', '#dfd2be'];
     const cols = 6;
     const rows = 4;
     const cw = w / cols;
@@ -1814,22 +1814,32 @@ function drawTableSwatchPreview(
         ctx.fill();
       }
     }
+    ctx.fillStyle = '#f8f5ee';
+    ctx.strokeStyle = '#4b9aa4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.24, y + h * 0.24, w * 0.52, h * 0.52, 6);
+    ctx.fill();
+    ctx.stroke();
   } else if (id === 'white_driftwood') {
-    const ph = h / 3;
-    const cols = ['#f5f0e7', '#ebe4d8', '#f8f4ec'];
-    for (let i = 0; i < 3; i++) {
+    const ph = h / 4;
+    const cols = ['#ece5da', '#d6e3e8', '#e6dfd3', '#d0dfe6'];
+    for (let i = 0; i < 4; i++) {
       ctx.fillStyle = cols[i];
       ctx.fillRect(x, y + i * ph, w, ph - 1.5);
-      ctx.fillStyle = 'rgba(150, 138, 120, 0.35)';
+      ctx.fillStyle = 'rgba(130, 120, 108, 0.30)';
       ctx.fillRect(x, y + (i + 1) * ph - 1.5, w, 1.5);
     }
-    ctx.fillStyle = '#e2eff5';
+    ctx.fillStyle = '#f5f2eb';
+    ctx.strokeStyle = '#76aebc';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(x + w * 0.22, y + h * 0.22, w * 0.56, h * 0.56, 6);
+    ctx.roundRect(x + w * 0.24, y + h * 0.24, w * 0.52, h * 0.52, 6);
     ctx.fill();
+    ctx.stroke();
   } else {
-    // Woven rattan basketweave
-    ctx.fillStyle = '#cf9e66';
+    // Warm sunlit honey rattan basketweave + sage-linen gingham tray swatch
+    ctx.fillStyle = '#b4834e';
     ctx.fillRect(x, y, w, h);
     const cols = 7;
     const rows = 4;
@@ -1837,12 +1847,12 @@ function drawTableSwatchPreview(
     const ch = h / rows;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        ctx.fillStyle = (r + c) % 2 === 0 ? '#f0cf9e' : '#dfb37a';
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#e6c28e' : '#d2a266';
         ctx.fillRect(x + c * cw + 1, y + r * ch + 1, cw - 2, ch - 2);
       }
     }
-    ctx.fillStyle = '#fff5e0';
-    ctx.strokeStyle = '#f2a67a';
+    ctx.fillStyle = '#f4ecd8';
+    ctx.strokeStyle = '#b47e48';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(x + w * 0.24, y + h * 0.24, w * 0.52, h * 0.52, 6);
@@ -1970,7 +1980,7 @@ function drawU11Jukebox(
       ctx.save();
       roundRectPath(ctx, cx + imgPad, cy + imgPad, imgW, imgH, 7);
       ctx.clip();
-      if (wc.sprite) {
+      if (kit.get(wc.sprite)) {
         kit.draw(ctx, wc.sprite, cx + imgPad, cy + imgPad, imgW, imgH);
       } else {
         drawCustomWeatherPostcard(ctx, wc.id, cx + imgPad, cy + imgPad, imgW, imgH);
@@ -2019,7 +2029,11 @@ function drawU11Jukebox(
       ctx.save();
       roundRectPath(ctx, tx, ty, thumbW, thumbH, 8);
       ctx.clip();
-      drawVistaMiniPreview(ctx, vc.id, tx, ty, thumbW, thumbH);
+      if (kit.get(vc.sprite)) {
+        kit.draw(ctx, vc.sprite, tx, ty, thumbW, thumbH);
+      } else {
+        drawVistaMiniPreview(ctx, vc.id, tx, ty, thumbW, thumbH);
+      }
       ctx.restore();
 
       const textX = tx + thumbW + 12;
