@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const outDir = path.join(rootDir, 'dist-wx');
+const development = process.argv.includes('--dev');
+const output = development ? 'dist-wx-dev' : 'dist-wx';
+const outDir = path.join(rootDir, output);
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
@@ -28,8 +30,10 @@ await esbuild.build({
   format: 'iife',
   target: ['es2015'],
   define: {
-    __DEV__: 'false',
+    __DEV__: JSON.stringify(development),
+    __BRIM_WX_BUILD__: 'true',
     __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16)),
+    __BRIM_WX_REWARDED_AD_UNIT_ID__: JSON.stringify(process.env.BRIM_WX_REWARDED_AD_UNIT_ID?.trim() ?? ''),
   },
   outfile: path.join(outDir, 'game.bundle.js'),
   plugins: [wxPlugin],
@@ -84,7 +88,7 @@ fs.writeFileSync(
       compileType: 'game',
       libVersion: '3.4.0',
       appid: 'touristappid',
-      projectname: 'brim-breeze',
+      projectname: development ? 'brim-breeze-dev' : 'brim-breeze',
       setting: {
         urlCheck: false,
         es6: false,
@@ -102,7 +106,7 @@ const stat = fs.statSync(path.join(outDir, 'game.bundle.js'));
 const totalBytes = stat.size + fontBytes;
 const kb = (stat.size / 1024).toFixed(1);
 const totalKb = (totalBytes / 1024).toFixed(1);
-console.log(`[wx] Built dist-wx/game.bundle.js (${kb} KB) + font (${(fontBytes / 1024).toFixed(1)} KB) = ${totalKb} KB — limit 4096 KB`);
+console.log(`[wx] Built ${output}/game.bundle.js (${kb} KB) + font (${(fontBytes / 1024).toFixed(1)} KB) = ${totalKb} KB — limit 4096 KB`);
 if (totalBytes > 4 * 1024 * 1024) {
   throw new Error(`WeChat main package exceeded 4MB limit (${totalKb} KB)`);
 }

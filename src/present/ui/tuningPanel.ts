@@ -1,17 +1,16 @@
-// Cozy Animal Crossing On-Page Difficulty & Atmosphere Tuning Panel (Web DOM only; skipped on WeChat Mini-Game).
-// Docks neatly alongside the portrait phone viewport on desktop (or expands cleanly as a sheet on mobile),
-// letting designers & players tweak difficulty curves, level length, SKU count, assist bias & day-cycle speed live!
+// Development-only settings panel. WeChat uses native menus instead of the Web DOM.
 
 import { LEVELS, TOTAL_LEVELS } from '../../core/levels';
 import {
+  applyDifficultyTuning,
   DEFAULT_TUNING,
   DIFFICULTY_META,
-  isTuningDefault,
   summarizeLevelMetrics,
   TUNING_PRESETS,
 } from '../../core/tuning';
 import type { DifficultyTuning, LevelDef } from '../../core/types';
 import { HAS_DOM } from '../../platform/index';
+import { IS_DEV_BUILD } from '../../platform/dev';
 
 export interface TuningPanelCallbacks {
   getTuning(): DifficultyTuning;
@@ -24,69 +23,36 @@ export interface TuningPanelCallbacks {
   onReplayTutorial(): void;
 }
 
-const STYLE_CSS = `
-.pp-tune-fab {
-  position: fixed;
-  right: 14px;
-  bottom: 14px;
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 14px;
-  border-radius: 999px;
-  border: 2.5px solid #d5ab7a;
-  background: linear-gradient(180deg, #fffdf6 0%, #f9efd9 100%);
-  color: #634433;
-  font: 800 13px "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
-  box-shadow: 0 8px 22px rgba(84, 62, 42, 0.22);
-  cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+function adjacentLevel(current: number, step: -1 | 1): number {
+  const next = current + step;
+  return next >= 1 && next <= TOTAL_LEVELS ? next : step < 0 ? TOTAL_LEVELS : 1;
 }
-.pp-tune-fab:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(84, 62, 42, 0.28); }
-.pp-tune-fab:active { transform: scale(0.96); }
-.pp-tune-fab .pp-dot {
-  width: 8px; height: 8px; border-radius: 50%; background: #56c29f; display: inline-block;
-}
-.pp-tune-fab.pp-modified .pp-dot { background: #ef748e; }
 
+const STYLE_CSS = `
 .pp-tune-panel {
   position: fixed;
-  right: 16px;
+  left: 50%;
   top: 50%;
-  transform: translateY(-50%);
-  width: 286px;
-  max-height: calc(100vh - 28px);
+  transform: translate(-50%, -50%);
+  width: min(354px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   z-index: 45;
   background: #fffdf6;
   border: 3.5px solid #96d8c3;
   border-radius: 24px;
-  box-shadow: 0 18px 46px rgba(68, 96, 102, 0.24), inset 0 0 0 1.5px #ead8bc;
+  box-shadow: 0 0 0 100vmax rgba(44, 52, 57, 0.46), 0 18px 46px rgba(68, 96, 102, 0.24), inset 0 0 0 1.5px #ead8bc;
   padding: 13px 14px 14px;
   color: #5c4030;
-  font-family: "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  font-family: "BrimBreezeRounded","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   user-select: none;
   scrollbar-width: thin;
 }
 .pp-tune-panel.pp-hidden { display: none; }
-
-@media (max-width: 879px) {
-  .pp-tune-fab {
-    right: 10px;
-    bottom: 122px;
-    padding: 5px 10px;
-    font-size: 11px;
-    border-width: 2px;
-    opacity: 0.92;
-  }
-  .pp-tune-panel {
-    right: 50%;
-    transform: translate(50%, -50%);
-    width: min(336px, calc(100vw - 24px));
-    max-height: calc(100vh - 40px);
-  }
-}
+.pp-tune-panel button, .pp-tune-panel input { font-family: inherit; }
 
 .pp-hdr {
   display: flex; align-items: center; justify-content: space-between;
@@ -192,18 +158,11 @@ const STYLE_CSS = `
 export class DifficultyTuningPanel {
   private readonly cb: TuningPanelCallbacks;
   private root: HTMLDivElement | null = null;
-  private fab: HTMLButtonElement | null = null;
   private draft: DifficultyTuning = { ...DEFAULT_TUNING };
   private open = false;
 
   constructor(cb: TuningPanelCallbacks) {
     this.cb = cb;
-    if (!HAS_DOM || typeof document === 'undefined') return;
-    this.draft = { ...cb.getTuning() };
-    // Auto-expand cleanly beside the phone viewport on wide desktops (hidden by default on narrow phones)
-    this.open = typeof window !== 'undefined' && window.innerWidth >= 960;
-    this.mount();
-    this.sync();
   }
 
   isOpen(): boolean {
@@ -211,38 +170,68 @@ export class DifficultyTuningPanel {
   }
 
   setOpen(next: boolean): void {
+    if (!IS_DEV_BUILD || next === this.open) return;
     this.open = next;
-    if (this.root) this.root.classList.toggle('pp-hidden', !this.open);
-    if (this.open) {
+    if (!HAS_DOM) {
+      if (next) void this.openWeChatMenu();
+      return;
+    }
+    if (next) {
+      if (!this.root) this.mount();
+      this.root!.scrollTop = 0;
       this.draft = { ...this.cb.getTuning() };
       this.sync();
     }
+    this.root?.classList.toggle('pp-hidden', !this.open);
   }
 
-  toggle(): void {
-    this.setOpen(!this.open);
-  }
-
-  /** Cleanly hides the floating tuning FAB on narrow mobile Title Screen so CTA stays pure! */
-  setFabVisible(visible: boolean): void {
-    if (!this.fab) return;
-    if (!visible && typeof window !== 'undefined' && window.innerWidth < 880) {
-      this.fab.style.display = 'none';
-    } else {
-      this.fab.style.display = '';
+  private async openWeChatMenu(): Promise<void> {
+    const choose = (itemList: string[]) => new Promise<number>(resolve => {
+      wx.showActionSheet({
+        itemList,
+        success: ({ tapIndex }: { tapIndex: number }) => resolve(tapIndex),
+        fail: () => resolve(-1),
+      });
+    });
+    try {
+      const action = await choose(['跳转关卡', '上一关', '下一关', '难度预设', '海岛光影流速', '重看新手引导']);
+      if (!this.open) return;
+      const current = this.cb.getBaseLevel().id;
+      if (action === 0) {
+        const id = await new Promise<number>(resolve => {
+          wx.showModal({
+            title: '跳转关卡',
+            editable: true,
+            placeholderText: `请输入 1–${TOTAL_LEVELS} 的关卡编号`,
+            success: ({ confirm, content }: { confirm: boolean; content?: string }) => resolve(confirm ? Number(content) : 0),
+            fail: () => resolve(0),
+          });
+        });
+        if (this.open && Number.isInteger(id) && id >= 1 && id <= TOTAL_LEVELS) this.cb.onJumpLevel(id);
+      } else if (action === 1 || action === 2) {
+        this.cb.onJumpLevel(adjacentLevel(current, action === 1 ? -1 : 1));
+      } else if (action === 3) {
+        const preset = TUNING_PRESETS[await choose(TUNING_PRESETS.map(p => p.label))];
+        if (this.open && preset) this.cb.onApplyTuning({ ...preset.tuning });
+      } else if (action === 4) {
+        const speed = [0, 0.5, 1, 3][await choose(['静止', '缓慢', '自然', '流光'])];
+        if (this.open && speed !== undefined) this.cb.onTimeCycleSpeed(speed);
+      } else if (action === 5) {
+        this.cb.onReplayTutorial();
+      }
+    } catch {
+      if (typeof wx !== 'undefined') wx.showToast?.({ title: '无法打开 GM 调试', icon: 'none' });
+    } finally {
+      this.setOpen(false);
     }
   }
 
   sync(): void {
-    if (!this.root || !this.fab) return;
-    const applied = this.cb.getTuning();
-    const modified = !isTuningDefault(applied);
-    this.fab.classList.toggle('pp-modified', modified);
-    this.fab.innerHTML = `<span class="pp-dot"></span>${modified ? '调参中' : '难度调参'}`;
-    if (!this.open) return;
+    if (!this.root || !this.open) return;
 
     const base = this.cb.getBaseLevel();
-    const eff = this.cb.getEffectiveLevel();
+    const preview = JSON.stringify(this.draft) !== JSON.stringify(this.cb.getTuning());
+    const eff = preview ? applyDifficultyTuning(base, this.draft) : this.cb.getEffectiveLevel();
     const metrics = summarizeLevelMetrics(eff);
     const meta = DIFFICULTY_META[base.difficulty];
     const speed = this.cb.getTimeCycleSpeed();
@@ -313,9 +302,9 @@ export class DifficultyTuningPanel {
 
     // Effective live metrics readout
     $('[data-el="metrics"]').innerHTML =
-      `第 ${base.id <= TOTAL_LEVELS ? base.id : '挑战'} 关 · ${base.title}<br>` +
+      `${preview ? '预览 · ' : ''}第 ${base.id <= TOTAL_LEVELS ? base.id : '挑战'} 关 · ${base.title}<br>` +
       `目标 <b>${metrics.totalTargets} 盒</b> · 口味 <b>${metrics.skuCount} 种</b> · 棋盘 <b>${metrics.rows}×${metrics.cols}</b><br>` +
-      `发牌辅助 <b>${metrics.assistPct}%</b> · 礼盒 <b>${metrics.boxCount}</b> / 罩 <b>${metrics.clocheCount}</b> · 道具 <b>${metrics.toolTotal}</b>`;
+      `发牌辅助 <b>${metrics.assistPct}%</b> · 礼盒 <b>${metrics.boxCount}</b> / 罩 <b>${metrics.clocheCount}</b> / 广告 <b>${metrics.adLockCount}</b> · 道具 <b>${metrics.toolTotal}</b>`;
   }
 
   private mount(): void {
@@ -323,21 +312,14 @@ export class DifficultyTuningPanel {
     style.textContent = STYLE_CSS;
     document.head.appendChild(style);
 
-    const fab = document.createElement('button');
-    fab.type = 'button';
-    fab.className = 'pp-tune-fab';
-    fab.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.toggle();
-    });
-    document.body.appendChild(fab);
-    this.fab = fab;
-
     const panel = document.createElement('div');
-    panel.className = `pp-tune-panel${this.open ? '' : ' pp-hidden'}`;
+    panel.className = 'pp-tune-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', 'GM 调试');
     panel.innerHTML = `
       <div class="pp-hdr">
-        <div class="pp-title">🎛️ 关卡难度调参</div>
+        <div class="pp-title">GM 调试 · 关卡难度</div>
         <button type="button" class="pp-close" data-act="close" title="收起">✕</button>
       </div>
 
@@ -391,7 +373,7 @@ export class DifficultyTuningPanel {
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>礼盒与玻璃罩障碍</span></div>
+        <div class="pp-row-lbl"><span>礼盒、玻璃罩与广告障碍</span></div>
         <div class="pp-seg">
           <button type="button" class="pp-seg-btn" data-obs="none">无障碍</button>
           <button type="button" class="pp-seg-btn" data-obs="light">轻度</button>
@@ -438,28 +420,26 @@ export class DifficultyTuningPanel {
         this.setOpen(false);
         return;
       }
-      if (act === 'prev') {
+      if (act === 'prev' || act === 'next') {
         const cur = this.cb.getBaseLevel().id;
-        this.cb.onJumpLevel(cur > 1 && cur <= TOTAL_LEVELS ? cur - 1 : TOTAL_LEVELS);
-        return;
-      }
-      if (act === 'next') {
-        const cur = this.cb.getBaseLevel().id;
-        this.cb.onJumpLevel(cur >= 1 && cur < TOTAL_LEVELS ? cur + 1 : 1);
+        this.setOpen(false);
+        this.cb.onJumpLevel(adjacentLevel(cur, act === 'prev' ? -1 : 1));
         return;
       }
       if (act === 'apply') {
+        this.setOpen(false);
         this.cb.onApplyTuning({ ...this.draft });
         return;
       }
       if (act === 'reset') {
+        this.setOpen(false);
         this.draft = { ...DEFAULT_TUNING };
         this.cb.onApplyTuning({ ...DEFAULT_TUNING });
         return;
       }
       if (act === 'tutorial') {
+        this.setOpen(false);
         this.cb.onReplayTutorial();
-        if (window.innerWidth < 880) this.setOpen(false);
         return;
       }
 
@@ -467,23 +447,23 @@ export class DifficultyTuningPanel {
         const p = TUNING_PRESETS.find((x) => x.id === target.dataset.preset);
         if (p) {
           this.draft = { ...p.tuning };
-          this.cb.onApplyTuning({ ...this.draft });
+          this.sync();
         }
         return;
       }
       if (target.dataset.board) {
         this.draft.boardMode = target.dataset.board as DifficultyTuning['boardMode'];
-        this.cb.onApplyTuning({ ...this.draft });
+        this.sync();
         return;
       }
       if (target.dataset.obs) {
         this.draft.obstacleMode = target.dataset.obs as DifficultyTuning['obstacleMode'];
-        this.cb.onApplyTuning({ ...this.draft });
+        this.sync();
         return;
       }
       if (target.dataset.tool) {
         this.draft.toolMode = target.dataset.tool as DifficultyTuning['toolMode'];
-        this.cb.onApplyTuning({ ...this.draft });
+        this.sync();
         return;
       }
       if (target.dataset.speed !== undefined) {
@@ -494,7 +474,9 @@ export class DifficultyTuningPanel {
 
     const lvInp = panel.querySelector<HTMLInputElement>('[data-el="lvInput"]')!;
     lvInp.addEventListener('change', () => {
+      if (!this.open) return;
       const n = Math.max(1, Math.min(TOTAL_LEVELS, parseInt(lvInp.value, 10) || 1));
+      this.setOpen(false);
       this.cb.onJumpLevel(n);
     });
 

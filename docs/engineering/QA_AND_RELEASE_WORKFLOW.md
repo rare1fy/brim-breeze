@@ -8,8 +8,8 @@
 
 | 产物 | 构建命令 | 目标路径 | 硬预算与当前基线 |
 |---|---|---|---|
-| Web 单文件包 | `npm run build` | `dist/index.html` | 单 HTML 内联 JS/CSS/字体/NB3 WebP 精灵（约 `5.39 MB`，Pages 直出零外链依赖） |
-| 微信小游戏包 | `npm run wx` | `dist-wx/` | **`game.bundle.js` + `fonts/BrimBreezeRounded-Bold.woff2` < `4096 KB`**（当前 **`3420.8 KB`**，剩余余量 **`675 KB`**；超限 `build-wx.mjs` 会直接抛错阻断） |
+| Web 单文件包 | `npm run build` | `dist/index.html` | 单 HTML 内联 JS/CSS/字体/NB3 WebP 精灵（约 `5.88 MB`，Pages 直出零外链依赖） |
+| 微信小游戏包 | `npm run wx` | `dist-wx/` | **`game.bundle.js` + `fonts/BrimBreezeRounded-Bold.woff2` < `4096 KB`**（约 **`3903 KB`**，剩余约 **`193 KB`**；超限 `build-wx.mjs` 会直接抛错阻断） |
 
 - **预算守护原则**：
   - 严禁往 `src/assets/` 塞未经压缩的大尺寸 PNG 或大体积 `.glb`；
@@ -17,6 +17,22 @@
   - 新增 2D UI 精灵必须走 `tools/pack-brim-breeze-sprites.py` 按 `@2x` 上限压为 WebP。
 
 ---
+
+### 1.1 开发版和正式版
+
+- `npm run build` 和 `npm run wx` 输出正式包，忽略调试 URL 和历史调参值。Web 正式版不挂载 `window.__dh`。
+- `npm run dev` 或 `npm run build -- --mode gm` 生成 Web 开发环境。开发包位于 `dist-gm/index.html`。打开大厅设置或局内暂停，点左上角「GM 调试」。开发版独立存档，使用 `brim_breeze_dev`。
+- `npm run wx -- --dev` 输出 `dist-wx-dev/`，只有微信返回 `envVersion === 'develop'` 时显示调试入口。请勿将开发包部署到正式站点。
+
+### 1.2 激励广告与奖励
+
+无外部广告配置时播放 6 秒「每日特调」动画。切换后台暂停播放，退出不给奖励。已配置的 SDK 发生无填充、超时或中途取消时不切换为内置动画，也不发奖。
+
+- 微信在打包时读取 `BRIM_WX_REWARDED_AD_UNIT_ID`，广告位应与实际小游戏 AppID 匹配。只接受完整观看的 `onClose` 回执。默认工程的 `touristappid` 仅供本地调试。
+- Web 的宿主函数 `window.__BRIM_REWARDED_AD__(signal)` 应在玩家确认播放时调用广告 SDK，返回 `Promise<'completed' | 'cancelled' | 'unavailable' | 'failed'>`。只有广告 SDK 确认已赚取奖励才返回 `completed`。超时或结束时监听 `signal` 清理广告资源。
+- `src/core/roundRewards.ts` 管理每局撤回、补给、续关和内置片时长。第 4 关起，普通关与每日挑战各有 2 次免费撤回、至多 2 次广告补给（同道具限 1 次）、1 次广告续关。主线首次过关可选择看广告获得下局道具。已领补给留到下个主线普通关，每日挑战、定式谜题、练习和常客订单不消耗。
+- 广告格在布局里记作 `AD_LOCK`（-5），每次完整观看只开一个选中格，解锁持续到本局结束。用 `npm run audit` 核对保持锁定时的通关结果。手测可用第 8、14、23、65 关覆盖三款模型和双广告位。
+- 总分按主线单关历史最高分差额与每日首次通关分累计。每月第 7、15、30 个打卡日分别自动发放 1、2、3 套道具。2 月最后一档改为当月最后一天。
 
 ## 2. 自动化测试与多视口视觉 QA 体系
 
@@ -33,7 +49,7 @@ if ($LASTEXITCODE -eq 0) { npm run wx }
 # 100 关商业锯齿难度与零死局审计（改关卡/核心机制时必跑）
 npm run audit
 
-# 全 4 视口 14 屏截图 + 真触控/鼠标拖拽 E2E（输出到 out/qa-brim-breeze/）
+# 全 4 视口 14 屏截图 + 真触控/鼠标拖拽 E2E（默认临时目录，指定 BRIM_QA_DIR 可保留截图）
 node tools/verify-14-screens.mjs
 ```
 
@@ -43,7 +59,7 @@ node tools/verify-14-screens.mjs
 3. **Android (`412×915 @2x`)**：7 屏长竖屏校验；
 4. **Desktop (`1280×720 @1x`)**：宽屏手机居中框 `U02_desktop` / `U04_desktop` + **真实鼠标拖拽落盘 E2E**。
 
-### 2.3 内置 QA 调试总线：`window.__dh`（定义于 `src/main.ts`）
+### 2.3 开发版专用 QA 调试总线：`window.__dh`（定义于 `src/main.ts`）
 无头浏览器脚本（`tools/cap.mjs`）可直接调用以下钩子做确定性截图与帧级编排验证：
 - `window.__dh.ready()`：核心、字体、NB3 精灵全部就绪；
 - `window.__dh.screen('U01' | 'U02' | 'U03A' | 'U04' | ... | 'U15')`：瞬切到任意界面并同步动画状态；
@@ -52,7 +68,7 @@ node tools/verify-14-screens.mjs
 - `window.__dh.previewTouchDrag(handIdx, r, c)` / `endPreviewDrag()`：定格移动端上抬拖拽态用于视觉检查；
 - `window.__dh.touchFingerTarget(handIdx, r, c)`：反算含 `+79px` 上抬偏移的真实手指落点；
 - `window.__dh.pendingOutcome()` / `motionInfo()` / `stats()`：检查通关编排阶段、弹簧进度条实时值、Draw Calls 与三角面数。
-- URL 参数调试：`?play=1`、`?lobby=1`、`?level=5`、`?tutorial=1`、`?gm=1`（仅 `?gm=1` 时显示调参面板，正式界面严禁暴露）。
+- URL 参数调试：`?play=1`、`?lobby=1`、`?level=5`、`?tutorial=1`。仅开发版生效，GM 面板从设置进入。
 
 ### 2.4 视觉修改的强制 3× 特写验收流程
 每当修改 **3D 模型**、**进度条对齐** 或 **关键 UI 布局** 时，**严禁只看小缩略图或直接盲推**：

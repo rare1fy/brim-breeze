@@ -502,6 +502,7 @@ export class MiamiSeasideVista {
 
   private readonly ambientPoints: THREE.Points;
   private readonly ambientMat: THREE.PointsMaterial;
+  private readonly fireflyColor = new THREE.Color(0xffe985);
   private readonly ambientPosAttr: THREE.BufferAttribute;
   private readonly ambientData: Array<{ x: number; y: number; z: number; ph: number; spd: number }> = [];
 
@@ -527,6 +528,7 @@ export class MiamiSeasideVista {
     // 1. Dynamic 4-Mood Animal Crossing Sky, Clouds, Sun/Crescent Moon/Stars/Shooting Stars, Ocean & Rain Ripples Shader
     this.oceanUniforms = {
       uTime: { value: 0 },
+      uCloudDrift: { value: 0 },
       uAspect: { value: 1 },
       uSkyTop: { value: new THREE.Color(0x62c4fb) },
       uSkyMid: { value: new THREE.Color(0xa4e3fd) },
@@ -562,6 +564,7 @@ export class MiamiSeasideVista {
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform float uCloudDrift;
         uniform float uAspect;
         uniform vec3 uSkyTop;
         uniform vec3 uSkyMid;
@@ -679,7 +682,7 @@ export class MiamiSeasideVista {
           }
 
           // ── SOFT FLAT-BOTTOMED CLOUDS (white crowns, grey-blue bellies, edges melt into the sky) ──
-          float drift = uTime * (0.008 + uRainStrength * 0.008);
+          float drift = uCloudDrift;
           float cScale = mix(0.92, 1.30, clamp((uCloudCover - 0.75) / 0.75, 0.0, 1.0));
           float cl = 0.0;
           float cShade = 1.0;
@@ -1496,11 +1499,14 @@ export class MiamiSeasideVista {
       bulbs.setMatrixAt(i, placement.makeTranslation(p.x, p.y-.068, p.z));
       halos.setMatrixAt(i, placement.makeTranslation(p.x, p.y-.068, p.z+.05));
     }
-    const fittings = new THREE.Mesh(bakeAndMerge(hardware), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    const fittings = new THREE.Mesh(bakeAndMerge(hardware), new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false,
+    }));
     for (const g of [socketGeo, knotGeo, cordGeo]) g.dispose();
     this.fairyGroup.add(fittings, bulbs, halos);
     const tint = new THREE.Color();
     this.updateGarland = (clock, glow) => {
+      fittings.material.opacity = THREE.MathUtils.smoothstep(glow, 0, .36);
       bulbs.material.opacity = Math.min(1, glow * 1.45);
       halos.material.opacity = glow * .68;
       for (let i = 0; i < countLights; i++) {
@@ -1557,7 +1563,9 @@ export class MiamiSeasideVista {
   update(dt: number): void {
     this.clock += dt;
     this.oceanUniforms.uTime.value = this.clock;
-    if (this.bamboo?.root.visible) this.bamboo.update(this.clock, this.curRain, this.curFirefly, this.curPetal);
+    // Integrate wind speed so a shower after a long session cannot teleport the clouds.
+    this.oceanUniforms.uCloudDrift.value += dt * .008 * (1 + this.curRain);
+    if (this.bamboo?.root.visible) this.bamboo.update(this.clock, this.curRain, this.curFirefly, this.curPetal, dt);
 
     // Gentle living tropical sea breeze swaying ONLY the palm frond crowns (keeps solid terraced cliffs firmly rooted!)
     const sway = 0.042 + this.curRain * 0.030;
@@ -1601,7 +1609,8 @@ export class MiamiSeasideVista {
     }
 
     // Graceful tiny white seagulls gliding across the sunlit sky (tuck away during night/heavy rain)
-    const gullVis = this.curFirefly < 0.45 && this.curRain < 0.55;
+    const gullScale = 1 - THREE.MathUtils.smoothstep(Math.max(this.curFirefly, this.curRain), .27, .68);
+    const gullVis = gullScale > .01;
     this.gullBodies.visible = this.gullWings.visible = gullVis;
     if (gullVis) {
       const pose = this.gullPose;
@@ -1609,7 +1618,7 @@ export class MiamiSeasideVista {
         const phase = i * 1.9;
         const x = ((this.clock * (0.24 + i*0.05) + phase*1.8) % 8.4) - 4.2;
         pose.position.set(x, 0.56 + i*0.14 + Math.sin(this.clock*1.3 + phase)*0.08, -8.8);
-        pose.scale.setScalar(0.84 - i*0.12);
+        pose.scale.setScalar((0.84 - i*0.12) * gullScale);
         pose.rotation.set(0, 0, 0);
         pose.updateMatrix();
         this.gullBodies.setMatrixAt(i, pose.matrix);
@@ -1629,7 +1638,7 @@ export class MiamiSeasideVista {
       this.vistaTheme === 'palm_cove'
         ? Math.min(1, Math.max(this.curPetal * 0.78, this.curFirefly * 1.05))
         : 0;
-    this.fairyGroup.visible = fairyGlow > 0.03;
+    this.fairyGroup.visible = fairyGlow > .001;
     if (this.fairyGroup.visible) {
       // Subtle gentle vertical breath matching the palm breeze sway so cord stays physically alive
       this.fairyGroup.position.y = Math.sin(this.clock * 1.1) * 0.006;
@@ -1663,35 +1672,31 @@ export class MiamiSeasideVista {
     }
 
     // Update sakura blossom petals (sunset OR Sakura Lighthouse Pier!) OR glowing warm butter-yellow fireflies (starry night)!
-    const sakuraBonus = this.vistaTheme === 'sakura_lighthouse' && this.curRain < 0.45 ? 0.58 : 0;
+    const sakuraBonus = this.vistaTheme === 'sakura_lighthouse'
+      ? .58 * (1 - THREE.MathUtils.smoothstep(this.curRain, .18, .72)) : 0;
     const effPetal = Math.max(this.curPetal, sakuraBonus);
     const ambStrength = Math.max(effPetal, this.curFirefly);
     if (ambStrength > 0.02) {
       this.ambientPoints.visible = true;
-      const isFirefly = this.curFirefly >= effPetal;
-      this.ambientMat.color.setHex(isFirefly ? 0xffe985 : 0xffb8d0);
-      this.ambientMat.size = isFirefly ? 0.22 : 0.19;
-      this.ambientMat.opacity = ambStrength * (isFirefly ? 0.88 : 0.82);
+      const firefly = THREE.MathUtils.smoothstep(this.curFirefly - effPetal, -.36, .36);
+      this.ambientMat.color.setHex(0xffb8d0).lerp(this.fireflyColor, firefly);
+      this.ambientMat.size = .19 + .03 * firefly;
+      this.ambientMat.opacity = ambStrength * (.82 + .06 * firefly);
 
       const arr = this.ambientPosAttr.array as Float32Array;
       for (let i = 0; i < this.ambientData.length; i++) {
         const d = this.ambientData[i];
-        if (isFirefly) {
-          arr[i * 3] = d.x + Math.sin(this.clock * d.spd * 1.1 + d.ph) * 0.45;
-          arr[i * 3 + 1] = d.y * 0.65 - 0.15 + Math.cos(this.clock * d.spd * 1.4 + d.ph) * 0.28;
-          arr[i * 3 + 2] = d.z;
-        } else {
-          // Cherry blossom petals drifting gently down & right in the sunset sea breeze
-          d.x += dt * (0.48 + d.spd * 0.25);
-          d.y -= dt * (0.34 + d.spd * 0.16);
-          if (d.y < -1.5 || d.x > 5.2) {
-            d.y = 1.65;
-            d.x = -5.0 + ((i * 0.73) % 8.5);
-          }
-          arr[i * 3] = d.x + Math.sin(this.clock * 2.2 + d.ph) * 0.12;
-          arr[i * 3 + 1] = d.y;
-          arr[i * 3 + 2] = d.z;
+        d.x += dt * (1 - firefly) * (0.48 + d.spd * 0.25);
+        d.y -= dt * (1 - firefly) * (0.34 + d.spd * 0.16);
+        if (d.y < -1.5 || d.x > 5.2) {
+          d.y = 1.65;
+          d.x = -5.0 + ((i * 0.73) % 8.5);
         }
+        arr[i * 3] = d.x + THREE.MathUtils.lerp(Math.sin(this.clock * 2.2 + d.ph) * .12,
+          Math.sin(this.clock * d.spd * 1.1 + d.ph) * .45, firefly);
+        arr[i * 3 + 1] = THREE.MathUtils.lerp(d.y,
+          d.y * .65 - .15 + Math.cos(this.clock * d.spd * 1.4 + d.ph) * .28, firefly);
+        arr[i * 3 + 2] = d.z;
       }
       this.ambientPosAttr.needsUpdate = true;
     } else {

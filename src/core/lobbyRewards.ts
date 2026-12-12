@@ -19,11 +19,11 @@ export function starChest(totalStars: number, claimed: number) {
   };
 }
 
-/** Daily supplies and star chests stack until the next main or daily round.
+/** Daily supplies and star chests stack until the next normal campaign round.
  * Tuning can return a shared level definition. Never award tools to that template. */
 export function takeToolSets(level: LevelDef, save: { pendingToolSets: number }): LevelDef {
   const count = save.pendingToolSets;
-  if (level.tasting || level.visit || count <= 0) return level;
+  if (level.id > TOTAL_LEVELS || level.strictScript || level.tasting || level.visit || count <= 0) return level;
   save.pendingToolSets = 0;
   return {
     ...level,

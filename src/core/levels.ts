@@ -5,12 +5,14 @@
 //   - 6 Back-Designed Zero-RNG Set-Piece Brain-Teasers (Lv.12 / 27 / 42 / 57 / 72 / 87) verified by Exact Solver
 //   - 32 curated single-component board silhouettes (Cross Hubs, Chokepoint Bridges, Onion-Peel Cooler Islands, Cocoon Cloches, Diagonal Corridors)
 //   - Compact 3-Act micro-curves (Clarity -> Mid-Game Bottleneck -> Cascade Payoff) eliminating Dead-Time Tail
-// Layout codes: -9 = carved void, 0 = open empty slot, -2/-3/-4 = 1/2/3-layer hemp-rope beach cooler, >0 = pack-charge glass cloche lock.
+// Layout codes: -9 = carved void, AD_LOCK = optional video expansion, 0 = open empty slot,
+// -2/-3/-4 = 1/2/3-layer hemp-rope beach cooler, >0 = pack-charge glass cloche lock.
 
 import type { SkuId } from './skus';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type NewDish } from './skus';
 import { GUESTS, REGULARS, STAMPS_PER_GIFT, visitMenu, type Visit } from './regulars';
 import { Rng } from './rng';
+import { AD_LOCK } from './types';
 import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
 
 export const TOTAL_LEVELS = 100;
@@ -402,13 +404,13 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     archetype: 'ribbon_sweep',
     assistBias: 0.76,
     title: '海湾独木桥',
-    subtitle: '咽喉拓扑 · 破桥旁冰桶拓宽双岛通道',
-    tip: '上下海岛仅靠中央木桥相连，贴桥打包震碎两翼冰桶即可立刻拓宽通道！',
+    subtitle: '海湾木桥 · 贴着冰桶打包就能拓宽通道',
+    tip: '贴着冰桶打包就能开路。点播放图标看完广告，还能多开一格。',
     rows: 4,
     cols: 3,
     layout: [
       [0, 0, 0],
-      [-9, 0, -9],
+      [AD_LOCK, 0, -9],
       [-2, 0, -2],
       [0, 0, 0],
     ],
@@ -671,14 +673,14 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.30,
     title: '斜廊玻璃秘阶',
     subtitle: '困难关 · 不对称斜廊与双档扩桌',
-    tip: '对角镂空压缩中段通道，尽快完成前 3 杯揭开斜角玻璃罩破局！',
+    tip: '先打包 3 盒揭开右上方玻璃罩，再贴着中央冰桶打包。',
     rows: 4,
     cols: 3,
     layout: [
       [0, 0, 3],
       [0, -3, 0],
       [0, 0, 0],
-      [6, -2, -9],
+      [6, -2, AD_LOCK],
     ],
     presets: [
       { row: 1, col: 0, items: ['peach_bellini', 'peach_bellini', 'peach_bellini', 'peach_bellini'] },
@@ -1357,7 +1359,7 @@ const CHAPTER_FOUR: readonly (LayoutTemplate & { targets: number; assist: number
   },
   {
     name: '海湾木桥', targets: 12, assist: 0.26, dealSeed: 10408,
-    grid: [[0, 0, 3], [-9, 0, -2], [0, 0, 0], [6, -3, 0]],
+    grid: [[0, 0, 3], [AD_LOCK, 0, -2], [0, 0, 0], [6, -3, 0]],
     presetSpots: [[0, 1], [2, 1]],
   },
   {
@@ -1377,6 +1379,38 @@ const CHAPTER_FOUR: readonly (LayoutTemplate & { targets: number; assist: number
   },
 ];
 
+// Extra room is optional. Most seats replace a cutout. The tighter medium
+// and hard layouts still leave at least five free spaces after the presets.
+// Deal seeds are independent of the menu RNG, as in chapter four.
+const AD_EXPANSIONS: Partial<Record<number, {
+  seats: [row: number, col: number][];
+  dealSeed?: number;
+  assist?: number;
+}>> = {
+  23: { seats: [[1, 2]] },
+  28: { seats: [[3, 2]], dealSeed: 13742 },
+  33: { seats: [[1, 2]], dealSeed: 15364 },
+  38: { seats: [[3, 2]], dealSeed: 17013 },
+  40: { seats: [[0, 0]] },
+  43: { seats: [[1, 2]] },
+  48: { seats: [[3, 2]], dealSeed: 20263 },
+  53: { seats: [[1, 2]], assist: 0.48 },
+  55: { seats: [[2, 3]], dealSeed: 22160 },
+  59: { seats: [[2, 3]] },
+  63: { seats: [[1, 2]], dealSeed: 25161, assist: 0.48 },
+  65: { seats: [[2, 0], [2, 3]], dealSeed: 25449, assist: 0.22 },
+  68: { seats: [[3, 2]], dealSeed: 26794, assist: 0.48 },
+  73: { seats: [[1, 2]], dealSeed: 28423, assist: 0.48 },
+  75: { seats: [[2, 0], [2, 3]], dealSeed: 28720, assist: 0.22 },
+  79: { seats: [[2, 3]], dealSeed: 30191 },
+  83: { seats: [[1, 2]], assist: 0.48 },
+  85: { seats: [[2, 0], [2, 3]], dealSeed: 31967, assist: 0.22 },
+  89: { seats: [[2, 3]], dealSeed: 33452 },
+  93: { seats: [[1, 2]], dealSeed: 34970, assist: 0.48 },
+  95: { seats: [[2, 0], [2, 3]], dealSeed: 35230, assist: 0.22 },
+  99: { seats: [[2, 3]], dealSeed: 36728 },
+};
+
 function buildCuratedLevel(id: number): LevelDef {
   // Handcrafted Zero-RNG Set-Piece Brain-Teasers at Lv.27, 42, 57, 72, 87
   if (EXTRA_SET_PIECES[id]) {
@@ -1386,6 +1420,7 @@ function buildCuratedLevel(id: number): LevelDef {
   const chapter = Math.floor((id - 1) / 5) + 1; // 4..20
   const pos = (id - 1) % 5;
   const pilot = chapter === 4 ? CHAPTER_FOUR[pos] : undefined;
+  const expansion = AD_EXPANSIONS[id];
   const difficulty = getDifficultyForLevel(id);
   const t = (chapter - 1) / 19; // 0..1 macro progression across 20 chapters
   const seed = id * 131 + chapter * 977 + 4201;
@@ -1506,6 +1541,10 @@ function buildCuratedLevel(id: number): LevelDef {
       return code;
     }),
   );
+
+  if (expansion) {
+    for (const [row, col] of expansion.seats) layout[row][col] = AD_LOCK;
+  }
 
   // Scripted 1-round Act-1 opener on EVERY curated level -> near-0% Early-Dead + immediate Hook!
   const presets: PresetTray[] = [];
@@ -1714,7 +1753,7 @@ function buildCuratedLevel(id: number): LevelDef {
     difficulty,
     archetype,
     parMoves,
-    assistBias: pilot?.assist ?? assistBias,
+    assistBias: expansion?.assist ?? pilot?.assist ?? assistBias,
     title: `${chapterName} · ${pilot?.name ?? suffix}`,
     subtitle:
       difficulty === 'super_hard'
@@ -1730,12 +1769,11 @@ function buildCuratedLevel(id: number): LevelDef {
     scriptedDeals,
     waves,
     tools,
-    seed: pilot?.dealSeed ?? seed,
+    seed: expansion?.dealSeed ?? pilot?.dealSeed ?? seed,
   };
 }
 
-// Three-star thresholds. Recalibrate the first 20 with the opening audit,
-// leaving the later chapters and six exact puzzles on their existing thresholds.
+// Three-star thresholds calibrated with video seats still blocked.
 const CALIBRATED_PAR_MOVES: readonly number[] = [
   7, 11, 23, 22, 20, 14, 12, 18, 23, 25,
   22, 6, 26, 26, 28, 28, 27, 29, 31, 33,
@@ -1744,7 +1782,7 @@ const CALIBRATED_PAR_MOVES: readonly number[] = [
   17, 6, 22, 26, 30, 16, 19, 23, 29, 29,
   16, 19, 23, 28, 34, 16, 5, 23, 29, 33,
   17, 19, 26, 32, 35, 16, 20, 27, 29, 35,
-  16, 6, 24, 33, 30, 18, 22, 26, 29, 35,
+  16, 6, 26, 33, 32, 18, 22, 26, 29, 35,
   19, 22, 27, 32, 35, 19, 7, 26, 29, 38,
   21, 22, 26, 35, 36, 19, 22, 29, 32, 41,
 ];
@@ -1890,9 +1928,9 @@ export function buildRandomChallengeLevel(seed: number): LevelDef {
     archetype: 'order',
     parMoves: 24,
     assistBias: 0.48,
-    title: `今日挑战 #${seed % 1000}`,
-    subtitle: '随机种子挑战 · 公平发牌拼最高连击',
-    tip: '固定随机种子生成，随时可重开刷更高连击与更少步数',
+    title: '今日挑战',
+    subtitle: '每日首胜双倍积分，同日重玩不重复计分',
+    tip: '今天的订单不变，再来一局，试试用更少步数完成！',
     rows: 4,
     cols: 3,
     layout,

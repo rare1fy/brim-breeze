@@ -2,6 +2,7 @@
 // and 1:1 3D SKU Portrait Snapshotter for the HUD Goal Badges.
 
 import * as THREE from 'three';
+import { createAdLock } from './models/adLock';
 import { installCounterBatches } from './models/counterBatches';
 import { NEW_MENU, SKU_BY_ID, SKU_LIST, type SkuId } from '../core/skus';
 import {
@@ -14,15 +15,7 @@ import { makeCanvas } from '../platform/index';
 import { createSalonMaterials, type SalonMaterialBank, type TableThemeId } from './look/materials';
 import { MiamiSeasideVista, type VistaThemeId } from './look/seasideVista';
 import { buildStudioLighting, fitSalonCamera, type SalonStudio } from './look/studio';
-import {
-  createBlendedWeather,
-  DAY_CYCLE_LEN,
-  dominantWeatherForPhase,
-  phaseForWeather,
-  sampleContinuousWeather,
-  type BlendedWeather,
-  type WeatherId,
-} from './look/weather';
+import { WeatherCycle, phaseForWeather, type WeatherId } from './look/weather';
 import {
   type BarEnvironmentRig,
   BoardPropFactory,
@@ -50,6 +43,7 @@ interface BoardCellVisual {
   trayMesh: THREE.Group | null;
   giftBox: GiftBox3D | null;
   cloche: ClocheLock3D | null;
+  adLock: THREE.Group | null;
 }
 
 interface HandTrayVisual {
@@ -168,10 +162,8 @@ export class SalonBoardView {
   private backdropStage: BackdropStage = 'lobby';
   private barRig: BarEnvironmentRig | null = null;
   private musicPlaying = true;
-  private dayPhase = 1; // Continuous [0, DAY_CYCLE_LEN): 0=Morning -> 1=Sunny -> 2=Sunset -> 3=Lavender -> 4=Rainy -> 5=Starry
-  private phaseGlideTarget: number | null = null;
-  private timeCycleSpeed = 1.0; // 1.0 = silky full 6-mood island day-night cycle (0 = static)
-  readonly weatherState: BlendedWeather = createBlendedWeather('sunny');
+  private readonly cycle = new WeatherCycle();
+  readonly weatherState = this.cycle.state;
   private readonly envGroup = new THREE.Group();
   private readonly boardGroup = new THREE.Group();
   private readonly itemsGroup = new THREE.Group();
@@ -341,25 +333,27 @@ export class SalonBoardView {
   }
 
   getWeather(): WeatherId {
-    return dominantWeatherForPhase(this.dayPhase);
+    return this.cycle.weather;
   }
 
   getDayPhase(): number {
-    return this.dayPhase;
+    return this.cycle.phase;
   }
 
   getTimeCycleSpeed(): number {
-    return this.timeCycleSpeed;
+    return this.cycle.speed;
   }
 
   setTimeCycleSpeed(speed: number): void {
-    this.timeCycleSpeed = Math.max(0, Math.min(6, speed));
+    this.cycle.speed = Math.max(0, Math.min(6, speed));
   }
 
   setDayPhaseInstant(phase: number): void {
-    this.dayPhase = ((phase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
-    this.phaseGlideTarget = null;
-    sampleContinuousWeather(this.weatherState, this.dayPhase);
+    this.cycle.setPhaseInstant(phase);
+    this.applyWeather();
+  }
+
+  private applyWeather(): void {
     this.studio.applyWeather(this.weatherState);
     this.vista.applyWeather(this.weatherState);
     this.beachLobby.applyWeather(this.weatherState);
@@ -370,7 +364,7 @@ export class SalonBoardView {
     );
   }
 
-  private guestLevel = 1;
+  private levelId = 1;
   private invitedGuest?: GuestAnimalId;
   private keepsake: GuestAnimalId | null = null;
 
@@ -383,7 +377,7 @@ export class SalonBoardView {
     const before = this.vista.getTheme();
     this.vista.setTheme(id);
     if (before !== id && (before === 'bamboo_cove' || id === 'bamboo_cove')) {
-      this.setLevelGuest(this.guestLevel, false, this.invitedGuest);
+      this.setLevelGuest(this.levelId, false, this.invitedGuest);
     }
   }
 
@@ -406,30 +400,8 @@ export class SalonBoardView {
   }
 
   setWeather(id: WeatherId, instant = false): void {
-    const dest = phaseForWeather(id);
-    if (instant) {
-      this.dayPhase = dest;
-      this.phaseGlideTarget = null;
-      sampleContinuousWeather(this.weatherState, this.dayPhase);
-      this.studio.applyWeather(this.weatherState);
-      this.vista.applyWeather(this.weatherState);
-      this.beachLobby.applyWeather(this.weatherState);
-      this.motes.setWeatherMix(
-        this.weatherState.rainStrength,
-        this.weatherState.petalStrength,
-        this.weatherState.fireflyStrength,
-      );
-    } else {
-      // Advance smoothly forward along the 6-mood celestial arc (Morning -> Sunny -> Sunset -> Lavender -> Rain -> Starry)
-      const curMod = ((this.dayPhase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
-      const diff = ((dest - curMod) % DAY_CYCLE_LEN + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
-      if (diff < 0.01) {
-        this.phaseGlideTarget = null;
-      } else {
-        this.dayPhase = curMod;
-        this.phaseGlideTarget = curMod + diff;
-      }
-    }
+    if (instant) this.setDayPhaseInstant(phaseForWeather(id));
+    else this.cycle.select(id);
   }
 
   /** Joyful 3D star celebration fountain across the counter on level victory! */
@@ -444,7 +416,7 @@ export class SalonBoardView {
 
   /** Selects the per-level non-Shiba café guest peeking half-body behind the bar counter. */
   setLevelGuest(levelId: number, animateEntrance = true, invitedGuest?: GuestAnimalId): GuestAnimalId {
-    this.guestLevel = levelId;
+    this.levelId = levelId;
     this.invitedGuest = invitedGuest;
     if (invitedGuest) {
       this.cafeGuest.setGuestById(invitedGuest, animateEntrance);
@@ -836,6 +808,7 @@ export class SalonBoardView {
           trayMesh: null,
           giftBox: null,
           cloche: null,
+          adLock: null,
         };
 
         if (cell.kind === 'placed') {
@@ -875,6 +848,12 @@ export class SalonBoardView {
           cloche.root.position.copy(pos);
           this.boardGroup.add(cloche.root);
           vis.cloche = cloche;
+        } else if (cell.kind === 'adlock') {
+          // Keep the second model stable when its neighbour opens, including opposite corners.
+          const model = createAdLock((this.levelId + r + c + Math.floor(c / 3)) % 3);
+          model.position.copy(pos);
+          this.boardGroup.add(model);
+          vis.adLock = model;
         }
 
         rowVis.push(vis);
@@ -947,6 +926,19 @@ export class SalonBoardView {
         wiggleT: 1,
       });
     }
+  }
+
+  playAdUnlock(row: number, col: number, snap: GameSnapshot): void {
+    const mesh = this.cells[row]?.[col]?.adLock;
+    if (!mesh) return this.syncSnapshot(snap);
+    this.audioHooks.onUnlock?.();
+    this.vfx.starBurst(mesh.position, '#ffdc75', 2);
+    this.trayClears.push({
+      mesh, startPos: mesh.position.clone(), delay: 0, dur: 0.38, t: 0, started: false, style: 'empty',
+    });
+    this.pendingSync = snap;
+    this.animating = true;
+    this.animTimer = 0;
   }
 
   /** Plays choreographed 3D animations for a committed MoveResult, returning exact timing milestones! */
@@ -1385,7 +1377,7 @@ export class SalonBoardView {
           const rc = this.cellScreenRect(r, c);
           if (!rc) continue;
           const kind = snap?.grid[r]?.[c]?.kind;
-          const occupied = kind === 'giftbox' || kind === 'placed' || kind === 'chargelock';
+          const occupied = kind === 'giftbox' || kind === 'placed' || kind === 'chargelock' || kind === 'adlock';
           // Extend hitbox upward cleanly for tall 3D coolers/drinks so lid & garnish taps never slip into row r-1!
           const topPad = occupied ? rc[3] * 0.28 : 4;
           const x0 = rc[0] - 5;
@@ -1591,7 +1583,7 @@ export class SalonBoardView {
         if (!cv) continue;
         const isHover = this.dragHoverCell?.row === r && this.dragHoverCell?.col === c;
         const isPack = packSet.has(`${r},${c}`);
-        const isColTool = this.toolHighlightMode === 'clearCol' && this.hoveredCol === c;
+        const isColTool = !cv.adLock && this.toolHighlightMode === 'clearCol' && this.hoveredCol === c;
         if (isPack) {
           cv.coaster.base.material = this.mats.coasterPackGlow;
         } else if (isHover || isColTool) {
@@ -2010,34 +2002,11 @@ export class SalonBoardView {
       tb.mesh.scale.set(1 + wave * 0.085, 1 - wave * 0.14, 1 + wave * 0.085);
     }
 
-    // Silky continuous real-time Time-of-Day & Weather Cycle (real rising/setting Sun & Moon!)
-    if (this.phaseGlideTarget !== null) {
-      const diff = this.phaseGlideTarget - this.dayPhase;
-      if (Math.abs(diff) < 0.006) {
-        this.dayPhase = ((this.phaseGlideTarget % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
-        this.phaseGlideTarget = null;
-      } else {
-        // Cinematic bounded orbital speed (~0.92 phases/s max, silky smooth ease-out into target mood)
-        const desiredStep = Math.sign(diff) * Math.min(Math.abs(diff), Math.max(0.28, Math.abs(diff) * 1.65) * cdt, 0.96 * cdt);
-        this.dayPhase += desiredStep;
-      }
-    } else if (this.timeCycleSpeed > 0.001) {
-      // Gentle continuous 6-mood island day (~216s full cycle at 1.0x speed!)
-      this.dayPhase = (this.dayPhase + (cdt * this.timeCycleSpeed) / 36) % DAY_CYCLE_LEN;
-    }
-    sampleContinuousWeather(this.weatherState, this.dayPhase);
-    this.studio.applyWeather(this.weatherState);
-    this.vista.applyWeather(this.weatherState);
-    this.beachLobby.applyWeather(this.weatherState);
+    this.cycle.update(cdt);
+    this.applyWeather();
     if (this.backdropStage === 'splash' || this.backdropStage === 'lobby') {
       this.beachLobby.update(cdt);
     }
-    this.motes.setWeatherMix(
-      this.weatherState.rainStrength,
-      this.weatherState.petalStrength,
-      this.weatherState.fireflyStrength,
-    );
-
     // Gentle coastal-breeze micro-sway on idle beach cooler braided carry handles!
     if (!this.animating) {
       for (let r = 0; r < this.cells.length; r++) {

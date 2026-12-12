@@ -1,15 +1,23 @@
 // Automated Multi-Viewport Visual & REAL Touch-Drag Interactive QA Harness for 《满杯海风》 (Brim & Breeze)
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const distDir = path.join(root, 'dist');
-const baseOutDir = process.env.BRIM_QA_DIR || path.join(root, 'out', 'qa-brim-breeze');
-fs.mkdirSync(baseOutDir, { recursive: true });
+const releaseDir = path.join(root, 'dist');
+const release = fs.readFileSync(path.join(releaseDir, 'index.html'), 'utf8');
+for (const marker of ['__dh', 'open_gm', 'GM 调试', 'pp-tune-panel', 'pp-tune-fab']) {
+  if (release.includes(marker)) throw new Error(`Release dist contains a development marker: ${marker}`);
+}
+const tmp = fs.realpathSync.native(os.tmpdir());
+const scratch = fs.mkdtempSync(path.join(tmp, 'brim-breeze-qa-'));
+const gmDir = path.join(scratch, 'gm');
+const baseOutDir = process.env.BRIM_QA_DIR || path.join(scratch, 'captures');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -25,9 +33,11 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const reqPath = (req.url || '/').split('?')[0];
-  const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
-  const full = path.join(distDir, rel);
-  if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+  const isRelease = reqPath.startsWith('/release/');
+  const dir = isRelease ? releaseDir : gmDir;
+  const rel = (isRelease ? reqPath.slice('/release/'.length) : reqPath.slice(1)) || 'index.html';
+  const full = path.resolve(dir, rel);
+  if (full.startsWith(dir + path.sep) && fs.existsSync(full) && fs.statSync(full).isFile()) {
     const ext = path.extname(full).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     fs.createReadStream(full).pipe(res);
@@ -37,11 +47,8 @@ const server = http.createServer((req, res) => {
   }
 });
 
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const port = server.address().port;
-const url = `http://127.0.0.1:${port}/`;
-
-async function runCap(subDir, size, dpr, actions) {
+async function runCap(subDir, size, dpr, actions, route = '/') {
+  const url = `http://127.0.0.1:${server.address().port}${route}`;
   const outDir = path.join(baseOutDir, subDir);
   fs.mkdirSync(outDir, { recursive: true });
   const actionsFile = path.join(outDir, 'actions.json');
@@ -50,13 +57,15 @@ async function runCap(subDir, size, dpr, actions) {
   const child = spawn(
     process.execPath,
     [path.join(root, 'tools', 'cap.mjs'), url, outDir, actionsFile, size, String(dpr)],
-    { stdio: 'inherit' },
+    { stdio: 'inherit', env: { ...process.env, TEMP: scratch, TMPDIR: scratch } },
   );
   const code = await new Promise((resolve) => child.on('close', (c) => resolve(c ?? 1)));
   if (code !== 0) throw new Error(`cap failed for ${subDir} with exit ${code}`);
   const log = fs.readFileSync(path.join(outDir, 'log.txt'), 'utf8');
-  if (!/waitFor .*ready\(\) => true/.test(log) || /HARNESS ERROR|EVAL ERROR|EXCEPTION|console\.error/.test(log)) {
-    throw new Error(`Game did not load cleanly for ${subDir}. See ${outDir}/log.txt`);
+  const checks = log.split(/\r?\n/).filter(line => line.includes('s waitFor '));
+  if (checks.length !== actions.filter(a => a.waitFor).length || checks.some(line => !line.includes(' => true ')) ||
+      /HARNESS ERROR|EVAL ERROR|EXCEPTION|console\.error/.test(log)) {
+    throw new Error(`Game failed a browser check for ${subDir}. See the capture log above.`);
   }
 }
 
@@ -67,6 +76,19 @@ const ALL_14 = [
 ];
 
 try {
+  // Build the instrumented single file separately. No QA hooks or URL overrides belong in dist.
+  await build({ root, mode: 'gm', build: { outDir: gmDir }, logLevel: 'warn' });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  await runCap('release', '390x844', 2, [
+    { waitFor: "!!document.getElementById('pxui-canvas') && document.getElementById('sea-loader')?.hidden === true", ms: 45000 },
+    { wait: 750 },
+    { waitFor: "!('__dh' in window) && !document.querySelector('.pp-tune-panel, .pp-tune-fab')", ms: 1000 },
+    { shot: 'release_no_gm' },
+  ], '/release/?level=8&gm=1');
+
   // 1. Primary Mobile Viewport (390x844 iPhone 15): ALL 14 screens + REAL TOUCH DRAG-AND-DROP E2E TEST!
   const mobileActions = [
     waitForGame,
@@ -76,6 +98,23 @@ try {
     mobileActions.push({ eval: `window.__dh.screen('${sc}')` });
     mobileActions.push({ wait: 300 });
     mobileActions.push({ shot: sc });
+    if (sc === 'U13') {
+      mobileActions.push(
+        { waitFor: "!document.querySelector('.pp-tune-panel, .pp-tune-fab') && window.__dh.hits().some(h => h.id === 'open_gm')", ms: 3000 },
+        { touchPathEval: `(() => {
+            const h = window.__dh.hits().find(h => h.id === 'open_gm');
+            const r = document.getElementById('pxui-canvas').getBoundingClientRect();
+            return [[r.left + h.x + h.w / 2, r.top + h.y + h.h / 2]];
+          })()` },
+        { waitFor: "document.querySelector('.pp-tune-panel')?.offsetWidth > 0", ms: 3000 },
+        { shot: 'U13_gm' },
+        { touchPathEval: `(() => {
+            const r = document.querySelector('.pp-close').getBoundingClientRect();
+            return [[r.left + r.width / 2, r.top + r.height / 2]];
+          })()` },
+        { waitFor: "document.querySelector('.pp-tune-panel')?.offsetWidth === 0", ms: 3000 },
+      );
+    }
   }
   // Visual preview of Sushi-Drop mobile touch drag (tray floating ~96px above thumb + glowing target slot!)
   mobileActions.push({ eval: `window.__dh.screen('U03A')` });
@@ -109,12 +148,30 @@ try {
     file: 'e2e_touch_drag.json',
   });
 
+  // Only a completed, foreground spot opens the selected pocket.
+  const hitButton = id => [
+    { waitFor: `__dh.hits().some(b => b.id === '${id}')`, ms: 4000 },
+    { touchPathEval: `(() => {
+      const b = __dh.hits().find(b => b.id === '${id}');
+      return [[b.x + b.w / 2, b.y + b.h / 2]];
+    })()` },
+  ];
+  const tapPocket = { touchPathEval: '[__dh.cellPos(1, 0)]' };
+  mobileActions.push(
+    { eval: '__dh.level(8, true)' }, { wait: 380 },
+    tapPocket, ...hitButton('ad_watch'), { wait: 500 }, ...hitButton('ad_close'),
+    { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().grid[1][0].kind === 'adlock'", ms: 3000 },
+    tapPocket, ...hitButton('ad_watch'), { wait: 750 }, { shot: 'daily_promo' },
+    { waitFor: "__dh.state().grid[1][0].kind === 'empty' && __dh.state().moves === 0", ms: 18000 },
+    { waitFor: "!__dh.motionInfo().boardAnimating", ms: 4000 },
+    { shot: 'unlocked_pocket' },
+  );
   await runCap('iphone15_390x844', '390x844', 2, mobileActions);
 
   // Assert REAL touch drag succeeded!
   const e2eResult = JSON.parse(fs.readFileSync(path.join(baseOutDir, 'iphone15_390x844', 'e2e_touch_drag.json'), 'utf8'));
   console.log('[QA] REAL MOBILE TOUCH DRAG E2E RESULT:', e2eResult);
-  if (e2eResult.moves < 1) {
+  if (!(e2eResult.moves >= 1 && e2eResult.totalPacks >= 1)) {
     throw new Error(`MOBILE TOUCH DRAG FAILED! Expected moves >= 1, got ${JSON.stringify(e2eResult)}`);
   }
 
@@ -181,11 +238,14 @@ try {
 
   const deskE2e = JSON.parse(fs.readFileSync(path.join(baseOutDir, 'desktop_1280x720', 'e2e_mouse_drag.json'), 'utf8'));
   console.log('[QA] REAL DESKTOP MOUSE DRAG E2E RESULT:', deskE2e);
-  if (deskE2e.moves < 1) {
+  if (!(deskE2e.moves >= 1 && deskE2e.totalPacks >= 1)) {
     throw new Error(`DESKTOP MOUSE DRAG FAILED! Expected moves >= 1, got ${JSON.stringify(deskE2e)}`);
   }
 
   console.log('\n[QA] ALL MULTI-VIEWPORT VISUAL + REAL TOUCH/MOUSE DRAG E2E CHECKS PASSED!');
 } finally {
-  server.close();
+  if (server.listening) server.close();
+  if (fs.realpathSync.native(scratch) === scratch && path.dirname(scratch) === tmp) {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
+  }
 }

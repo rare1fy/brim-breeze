@@ -2,6 +2,7 @@
 // Transforms any base LevelDef non-destructively using on-page designer parameters & presets.
 
 import { CLASSIC_MENU, SKU_LIST, type SkuId } from './skus';
+import { AD_LOCK } from './types';
 import type { DifficultyTier, DifficultyTuning, LevelDef, LevelWave } from './types';
 
 export const DEFAULT_TUNING: DifficultyTuning = {
@@ -177,7 +178,9 @@ function applyObstacleMode(
     for (let r = 0; r < out.length; r++) {
       for (let c = 0; c < out[r].length; c++) {
         const v = out[r][c];
-        if (v <= -2 && v >= -4) {
+        if (v === AD_LOCK) {
+          out[r][c] = 0;
+        } else if (v <= -2 && v >= -4) {
           boxSeen++;
           out[r][c] = boxSeen % 2 === 0 ? 0 : Math.min(-2, v + 1);
         } else if (v > 0) {
@@ -342,6 +345,7 @@ export interface LevelMetricsSummary {
   playableCells: number;
   boxCount: number;
   clocheCount: number;
+  adLockCount: number;
   assistPct: number;
   pureTrayPct: number;
   toolTotal: number;
@@ -351,9 +355,11 @@ export function summarizeLevelMetrics(lv: LevelDef): LevelMetricsSummary {
   let playableCells = 0;
   let boxCount = 0;
   let clocheCount = 0;
+  let adLockCount = 0;
   for (const row of lv.layout) {
     for (const v of row) {
       if (v === 0) playableCells++;
+      else if (v === AD_LOCK) adLockCount++;
       else if (v <= -2 && v >= -4) boxCount++;
       else if (v > 0) clocheCount++;
     }
@@ -374,6 +380,7 @@ export function summarizeLevelMetrics(lv: LevelDef): LevelMetricsSummary {
     playableCells,
     boxCount,
     clocheCount,
+    adLockCount,
     assistPct: Math.round((lv.assistBias ?? 0.5) * 100),
     pureTrayPct,
     toolTotal: lv.tools.smash + lv.tools.reroll + lv.tools.clearCol,

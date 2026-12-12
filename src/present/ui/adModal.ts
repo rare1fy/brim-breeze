@@ -1,0 +1,135 @@
+import { IAA_RULES, type AdReward } from '../../core/roundRewards';
+import type { ToolId } from '../../core/types';
+import { drawStripedProgress, drawVideoBadge, type HitRegion } from './metaScreens';
+import { drawRoundedText, roundRectPath, type BrimSpriteKit, type BrimSpriteId } from './spriteKit';
+import { easeOutBack, type UiMotionController } from './uiMotion';
+
+export interface AdSession {
+  reward: AdReward;
+  from: 'gameplay' | 'victory' | 'rescue';
+  phase: 'confirm' | 'promo' | 'provider';
+  external: boolean;
+  elapsed: number;
+}
+
+const toolNames: Record<ToolId, string> = { smash: '碎盘锤', reroll: '换一批', clearCol: '清整列' };
+function offerText(reward: AdReward): [string, string] {
+  switch (reward.kind) {
+    case 'cell': return ['多一个空位', '看完广告，本局解锁所选格子'];
+    case 'refill': return ['道具补给', '看完广告，本局「' + toolNames[reward.tool] + '」+1'];
+    case 'rescue': return ['再来一手', '看完广告，撤回上一步并获得 1 把碎盘锤'];
+    case 'victory': return ['首通加餐', '看完广告，下个普通关三种道具各 +1'];
+  }
+}
+
+export { drawVideoBadge };
+
+/** Six-second, three-shot in-game spot. All positions follow the foreground playback timeline. */
+function dailySpot(ctx: CanvasRenderingContext2D, kit: BrimSpriteKit, t: number, w: number) {
+  const shot = Math.min(2, Math.floor(t / 2));
+  const u = t - shot * 2;
+  const appear = easeOutBack(u * 2.7);
+  const exit = Math.max(0, u - 1.8) * 5;
+  const art = (id: BrimSpriteId, x: number, y: number, size: number, rot = 0) =>
+    kit.drawContain(ctx, id, x, y, size, size, rot);
+  ctx.save();
+  ctx.globalAlpha *= Math.max(0, 1 - exit);
+  ctx.translate(0, 12 * (1 - appear) - 14 * exit);
+  if (shot === 0) {
+    art('art_daily_peach_cocktail', 0, -37 + 4 * Math.cos(t * 4), 141 * appear, -.12 + .12 * Math.sin(t * 3));
+  } else if (shot === 1) {
+    // Six cocktails fly into a single packed order.
+    const pack = easeOutBack((u - 1.06) * 3.5);
+    for (let i = 0; i < 6; i++) {
+      const k = easeOutBack((u - i * .095) * 3.2);
+      const a = i * Math.PI / 3 + .45 * u;
+      const radius = (1 - pack) * (1.9 - .9 * k);
+      if (pack < 1) art('sku_blue_mojito', Math.cos(a) * 81 * radius, -39 + Math.sin(a) * 41 * radius, 49 * k * (1 - pack), a * .05);
+    }
+    if (pack > 0) art('icon_milestone_gift_7d', 0, -38, pack * 112, (pack - 1) * .5);
+  } else {
+    art('cal_day_stamped_green', 0, -35, appear * 100, -.09);
+    drawRoundedText(ctx, String(new Date().getDate()), 0, -34, { weight: 900, size: 38, color: '#fffbed' });
+    art('icon_crown_gold', 38, -79, 58 * easeOutBack((u - .38) * 3), .22);
+  }
+  for (let j = 0; j < 6; j++) {
+    const a = j * Math.PI / 3 + t * .62;
+    art('vfx_pt_star_gold', Math.cos(a) * w * .36, -41 + Math.sin(a) * 57, 13 + 6 * Math.sin(5 * t + j), a);
+  }
+  drawRoundedText(ctx, ['每日特调', '六杯打包，首胜双倍', '今天也来打个卡'][shot], 0, 51, {
+    weight: 900, size: 23, color: '#5a3926', maxWidth: w - 32,
+  });
+  drawRoundedText(ctx, ['蜜桃落日，限时开单', '每日首胜计入总分', '在大厅选择「每日挑战」'][shot], 0, 81, {
+    weight: 800, size: 15, color: '#17786e',
+  });
+  ctx.restore();
+}
+
+export function drawAdModal(
+  ctx: CanvasRenderingContext2D, kit: BrimSpriteKit, motion: UiMotionController,
+  ad: AdSession, W: number, H: number, hits: HitRegion[],
+) {
+  const ent = motion.getModalEntrance();
+  const cx = W / 2, cy = H / 2, w = Math.min(W - 36, 348);
+  const playing = ad.phase === 'promo';
+  const h = playing ? 360 : 292;
+  ctx.save();
+  ctx.globalAlpha *= ent.alpha;
+  ctx.fillStyle = 'rgba(26,45,56,.54)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate(cx, cy + ent.offsetY);
+  ctx.scale(ent.scaleX, ent.scaleY);
+  roundRectPath(ctx, -w/2, -h/2, w, h, 32);
+  ctx.shadowColor = 'rgba(53,34,23,.28)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = '#fff8e6';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#fffef4';
+  ctx.stroke();
+
+  function button(id: string, label: string, x: number, y: number, bw: number, primary = false) {
+    motion.withButtonTransform(ctx, id, x, y, () => {
+      if (primary) {
+        kit.drawPill(ctx, 'cta_primary_teal_arched', x - bw / 2, y - 25, bw, 50, .3);
+        drawVideoBadge(ctx, x - 41, y - 2, .85);
+      } else {
+        roundRectPath(ctx, x - bw/2, y - 21, bw, 42, 21);
+        ctx.fillStyle = '#f3e6cc';
+        ctx.fill();
+      }
+      drawRoundedText(ctx, label, primary ? x + 13 : x, y - (primary ? 2 : 0), {
+        weight: 900, size: primary ? 18 : 15, color: primary ? '#fffef8' : '#765237',
+      });
+    });
+    if (motion.modalOpenT > .7) hits.push({ id, x: cx + x - bw/2, y: cy + y - 24, w: bw, h: 48 });
+  }
+
+  kit.drawContain(ctx, 'banner_daily_sunset_blank', 0, playing ? -45 : -84, w - 20, 120);
+  if (playing) {
+    const duration = IAA_RULES.promoSeconds;
+    drawRoundedText(ctx, '广告  ·  每日特调', -w/2 + 22, -149, { align: 'left', weight: 800, size: 14, color: '#875334' });
+    drawRoundedText(ctx, Math.ceil(duration - ad.elapsed) + ' 秒', w/2 - 22, -149, { align: 'right', weight: 900, size: 15, color: '#17786e' });
+    dailySpot(ctx, kit, ad.elapsed, w);
+    drawStripedProgress(ctx, kit, -w/2 + 25, 102, w - 50, 10, ad.elapsed / duration);
+    button('ad_close', '退出并放弃奖励', 0, 144, 166);
+  } else {
+    kit.drawContain(ctx, 'art_daily_peach_cocktail', -9, -88, 105, 110, -.1);
+    drawVideoBadge(ctx, 31, -56, 1.45);
+    const [title, detail] = offerText(ad.reward);
+    drawRoundedText(ctx, title, 0, -15, { weight: 900, size: 24, color: '#593925' });
+    drawRoundedText(ctx, detail, 0, 19, { weight: 800, size: 15, color: '#60432d', maxWidth: w - 28 });
+    drawRoundedText(ctx, ad.external ? '视频广告 · 中途退出不发奖励' : '每日特调 · ' + IAA_RULES.promoSeconds + ' 秒宣传短片', 0, 48, {
+      weight: 800, size: 13, color: '#17786e',
+    });
+    if (ad.phase === 'confirm') {
+      button('ad_close', '暂时不用', -w * .235, 97, w * .36);
+      button('ad_watch', '看广告', w * .194, 97, w * .46, true);
+    } else {
+      drawRoundedText(ctx, '正在播放广告…', 0, 96, { weight: 900, size: 18, color: '#17786e' });
+    }
+  }
+  ctx.restore();
+}

@@ -5,6 +5,7 @@
 import type { SkuId } from './skus';
 import { Rng } from './rng';
 import {
+  AD_LOCK,
   HAND_SIZE,
   TRAY_CAPACITY,
   type BoardCell,
@@ -114,6 +115,8 @@ export class PuzzleEngine {
         };
         if (code === -9) {
           cell.kind = 'void';
+        } else if (code === AD_LOCK) {
+          cell.kind = 'adlock';
         } else if (code <= -2 && code >= -4) {
           cell.kind = 'giftbox';
           cell.boxLayers = Math.abs(code) - 1;
@@ -165,6 +168,19 @@ export class PuzzleEngine {
 
   restart(): void {
     this.loadLevel(this.level);
+  }
+
+  /** Called only after the video provider confirms completion. The reward lasts for this run. */
+  unlockAdCell(row: number, col: number): boolean {
+    const target = this.state.grid[row]?.[col];
+    if (this.state.status !== 'playing' || target?.kind !== 'adlock') return false;
+    target.kind = 'empty';
+    // Undo rewinds moves, never a video the player has already watched.
+    for (const previous of this.undoStack) {
+      const cell = previous.grid[row][col];
+      if (cell.kind === 'adlock') cell.kind = 'empty';
+    }
+    return true;
   }
 
   undo(): boolean {
@@ -244,7 +260,10 @@ export class PuzzleEngine {
 
   /** Grants extra tool charge(s) cleanly (used for Rescue Smash or Beach Emergency Supply refill). */
   grantBonusTool(tool: ToolId, amount = 1): void {
-    this.state.tools[tool] = Math.max(0, (this.state.tools[tool] ?? 0) + amount);
+    // A rewarded refill survives undo, just like an opened video slot.
+    for (const snap of [this.state, ...this.undoStack]) {
+      snap.tools[tool] = Math.max(0, snap.tools[tool] + amount);
+    }
   }
 
   private dealNextHand(s: GameSnapshot, skipScripted = false): boolean {

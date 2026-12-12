@@ -7,6 +7,8 @@
 //   U07 100-Level Map, U08 Collection Book, U09 Daily Special, U10 Leaderboard, U11 Ambience Jukebox,
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
+import type { RoundRewards } from '../../core/roundRewards';
+import { drawAdModal, drawVideoBadge, type AdSession } from './adModal';
 import * as THREE from 'three';
 import { starChest } from '../../core/lobbyRewards';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
@@ -100,7 +102,11 @@ export interface HudRenderState {
   guestArt?: MetaRenderState['guestArt'];
   stampedVisit: boolean;
   skuServedCounts: Record<SkuId, number>;
-  leaderboardTab: 'friends' | 'global';
+  ad: AdSession | null;
+  rewards: RoundRewards;
+  scoreAdded: number;
+  dailyBonus: number;
+  pendingToolSets: number;
   tutorial: TutorialOverlayState | null;
   idleHint: IdleHintState | null;
   lowSpaceCellPt: [number, number] | null;
@@ -592,6 +598,7 @@ export class SalonHud {
       state.screen === 'lobby' ||
       state.screen === 'book' ||
       state.screen === 'daily' ||
+      state.screen === 'ad' ||
       state.screen === 'rescue' ||
       !!state.tutorial?.active ||
       !!state.idleHint ||
@@ -658,7 +665,7 @@ export class SalonHud {
     }
 
     // 2. Gameplay HUD (always drawn in gameplay, and kept cleanly behind U13/U14/U15 overlays!)
-    const isModalOverGameplay = st.screen === 'pause' || st.screen === 'victory' || st.screen === 'rescue';
+    const isModalOverGameplay = st.screen === 'ad' || st.screen === 'pause' || st.screen === 'victory' || st.screen === 'rescue';
     const gameplayHits: HitRegion[] = isModalOverGameplay ? [] : this.hits;
     if (st.screen !== 'victory' && (st.screen !== 'pause' || st.returnScreen !== 'lobby')) {
       ctx.save();
@@ -706,7 +713,9 @@ export class SalonHud {
     }
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
-    if (isModalOverGameplay) {
+    if (st.screen === 'ad' && st.ad) {
+      drawAdModal(ctx, this.kit, this.motion, st.ad, W, H, this.hits);
+    } else if (isModalOverGameplay) {
       drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, this.toMetaState(st), this.hits);
     }
 
@@ -774,7 +783,11 @@ export class SalonHud {
       guestArt: st.guestArt,
       stampedVisit: st.stampedVisit,
       skuServedCounts: st.skuServedCounts,
-      leaderboardTab: st.leaderboardTab,
+      scoreAdded: st.scoreAdded,
+      dailyBonus: st.dailyBonus,
+      pendingToolSets: st.pendingToolSets,
+      victoryOffer: st.rewards.victoryOffer,
+      canRescue: st.rewards.canRescue && st.snap.status === 'lost',
       weather: st.weather,
       vistaTheme: st.vistaTheme,
       tableTheme: st.tableTheme,
@@ -934,7 +947,7 @@ export class SalonHud {
         id: 'undo',
         icon: 'icon_tool_undo',
         label: '撤回',
-        count: null,
+        count: st.rewards.undos,
         enabled: st.canUndo,
         active: false,
       },
@@ -966,6 +979,7 @@ export class SalonHud {
 
     for (let i = 0; i < tools.length; i++) {
       const t = tools[i];
+      const refill = t.count === 0 && t.id !== 'undo' && st.rewards.canRefill(t.id.slice(5) as ToolId);
       const slotX = dockX + i * (btnW + dockGap);
       const bx = slotX + (btnW - drawBtnW) * 0.5;
       const activeBob = Math.sin(st.clock * 5.2) * 1.5;
@@ -977,7 +991,7 @@ export class SalonHud {
 
       this.motion.withButtonTransform(ctx, t.id, btnCx, btnCy, () => {
         ctx.save();
-        const baseAlpha = !t.enabled && !t.active ? 0.70 : 1.0;
+        const baseAlpha = !refill && !t.enabled && !t.active ? 0.70 : 1.0;
         const dockDim = Math.max(dockSoften * 0.52, this.ftueArcAlpha * 0.34);
         ctx.globalAlpha *= baseAlpha * (1 - dockDim);
         ctx.shadowColor = 'rgba(66, 42, 20, 0.24)';
@@ -1021,7 +1035,9 @@ export class SalonHud {
           ctx.globalAlpha *= 1 - dockDim;
           ctx.translate(dotX, dotY);
           ctx.scale(badgeSc, badgeSc);
-          if (t.count > 0) {
+          if (refill) {
+            drawVideoBadge(ctx, 0, 0, .95);
+          } else if (t.count > 0) {
             ctx.fillStyle = '#f26956';
             ctx.shadowColor = 'rgba(130, 42, 30, 0.26)';
             ctx.shadowBlur = 4;
@@ -1039,14 +1055,14 @@ export class SalonHud {
               color: '#fffef8',
             });
           } else {
-            ctx.fillStyle = '#f3be36';
+            ctx.fillStyle = '#957c65';
             ctx.beginPath();
             ctx.arc(0, 0, 11, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#fff9ea';
             ctx.lineWidth = 2;
             ctx.stroke();
-            drawRoundedText(ctx, '+', 0, 0, { weight: 900, size: 14, color: '#fffef8' });
+            drawRoundedText(ctx, '0', 0, 0, { weight: 900, size: 13, color: '#fffef8' });
           }
           ctx.restore();
         }

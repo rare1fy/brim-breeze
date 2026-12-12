@@ -653,14 +653,8 @@ export function sampleBackdropCss(state: BlendedWeather): string {
   return `radial-gradient(ellipse at 50% 18%, ${cTop} 0%, ${cMid} 56%, ${cBot} 100%)`;
 }
 
-/** Exponentially eases `state` toward target preset `targetId` (or snaps immediately when `alpha >= 1`). */
-export function blendWeatherToward(state: BlendedWeather, targetId: WeatherId, alpha: number): void {
-  if (alpha >= 0.999) {
-    sampleContinuousWeather(state, phaseForWeather(targetId));
-    return;
-  }
-  const target = createBlendedWeather(targetId);
-  const k = Math.max(0, Math.min(1, alpha));
+/** Both endpoints use the same celestial orbit and light positions as the live cycle. */
+function blendWeatherToward(state: BlendedWeather, target: BlendedWeather, k: number): void {
   state.clearColor.lerp(target.clearColor, k);
   state.skyTop.lerp(target.skyTop, k);
   state.skyMid.lerp(target.skyMid, k);
@@ -703,4 +697,54 @@ export function blendWeatherToward(state: BlendedWeather, targetId: WeatherId, a
   state.saturation = THREE.MathUtils.lerp(state.saturation, target.saturation, k);
   state.highTint.lerp(target.highTint, k);
   state.lowTint.lerp(target.lowTint, k);
+}
+
+const FADE_SECONDS = 2.4;
+
+/** The cycle clock pauses on the selected phase while the visible sky catches up.
+ * A new selection always starts at the visible frame, even in the middle of a fade. */
+export class WeatherCycle {
+  readonly state = createBlendedWeather();
+  private readonly target = createBlendedWeather();
+  private elapsed = FADE_SECONDS;
+  private cursor = phaseForWeather('sunny');
+  speed = 1;
+
+  constructor() {
+    sampleContinuousWeather(this.state, this.cursor);
+  }
+
+  get phase(): number { return this.cursor; }
+  get weather(): WeatherId { return dominantWeatherForPhase(this.cursor); }
+
+  setPhaseInstant(phase: number): void {
+    this.cursor = ((phase % DAY_CYCLE_LEN) + DAY_CYCLE_LEN) % DAY_CYCLE_LEN;
+    this.elapsed = FADE_SECONDS;
+    sampleContinuousWeather(this.state, this.cursor);
+  }
+
+  select(id: WeatherId): void {
+    const phase = phaseForWeather(id);
+    if (this.cursor === phase) return;
+    // Advancing the clock to a preset just behind it would flash through
+    // an entire day, e.g. re-entering a sunny level a few seconds after boot.
+    this.cursor = phase;
+    sampleContinuousWeather(this.target, phase);
+    this.elapsed = 0;
+  }
+
+  update(dt: number): void {
+    if (this.elapsed < FADE_SECONDS) {
+      const prev = THREE.MathUtils.smoothstep(this.elapsed, 0, FADE_SECONDS);
+      this.elapsed = Math.min(FADE_SECONDS, this.elapsed + dt);
+      const next = THREE.MathUtils.smoothstep(this.elapsed, 0, FADE_SECONDS);
+      // Interpolate the remaining distance, keeping the same smoothstep
+      // envelope at any frame rate without allocating weather snapshots.
+      if (next < 1) blendWeatherToward(this.state, this.target, (next - prev) / (1 - prev));
+      else sampleContinuousWeather(this.state, this.cursor);
+    } else if (this.speed > 0) {
+      this.cursor = (this.cursor + dt * this.speed / 36) % DAY_CYCLE_LEN;
+      sampleContinuousWeather(this.state, this.cursor);
+    }
+  }
 }

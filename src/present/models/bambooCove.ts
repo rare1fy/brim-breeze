@@ -454,10 +454,10 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
       left.position.set(-edge + 0.36, 0, -8.5);
       right.position.set(edge - 0.58, 0, -8.5);
     },
-    update(t: number, rain: number, night: number, dusk = 0) {
+    update(t: number, rain: number, night: number, dusk: number, dt: number) {
       const glow = Math.max(night, dusk * 0.72);
       cascade.flow.value = t * 9.6;
-      wheel.rotation.z = -t * (0.39 + rain * 0.24);
+      wheel.rotation.z -= dt * (0.39 + rain * 0.24);
       silk.emissiveIntensity = 0.12 + 0.62 * glow + 0.08 * Math.sin(t * 2.0);
       const swayAmp = 0.14 + 0.10 * rain;
       lanterns.forEach((m, i) => {

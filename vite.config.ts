@@ -12,7 +12,7 @@ const stamp = () => {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
 };
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   base: './',
   root: ROOT,
   cacheDir: path.resolve(ROOT, '.vite'),
@@ -21,7 +21,8 @@ export default defineConfig(({ command }) => ({
     dedupe: ['three'],
   },
   define: {
-    __DEV__: JSON.stringify(command === 'serve'),
+    __DEV__: JSON.stringify(command === 'serve' || mode === 'gm'),
+    __BRIM_WX_BUILD__: 'false',
     __BUILD__: JSON.stringify(stamp()),
   },
   optimizeDeps: { entries: ['index.html'] },
@@ -31,7 +32,7 @@ export default defineConfig(({ command }) => ({
     strictPort: false,
     fs: { allow: [ROOT] },
     hmr: { overlay: false },
-    watch: { ignored: ['**/out/**', '**/dist/**', '**/dist-wx/**'] },
+    watch: { ignored: ['**/out/**', '**/dist/**', '**/dist-gm/**', '**/dist-wx/**', '**/dist-wx-dev/**'] },
   },
   plugins: command === 'build' ? [
     {
@@ -51,7 +52,7 @@ export default defineConfig(({ command }) => ({
     viteSingleFile(),
   ] : [],
   build: {
-    outDir: 'dist',
+    outDir: mode === 'gm' ? 'dist-gm' : 'dist',
     emptyOutDir: true,
     target: 'es2020',
     assetsInlineLimit: 100_000_000,

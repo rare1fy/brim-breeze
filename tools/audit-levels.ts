@@ -12,6 +12,7 @@
 import { PuzzleEngine } from '../src/core/engine';
 import { computeLevelStars, LEVELS } from '../src/core/levels';
 import { Rng } from '../src/core/rng';
+import { AD_LOCK } from '../src/core/types';
 import type { BoardCell, DifficultyTier, GameSnapshot, LevelDef } from '../src/core/types';
 import { isAllEmpty } from '../src/core/upgrade';
 
@@ -52,7 +53,7 @@ function cellDegree(grid: readonly (readonly BoardCell[])[], r: number, c: numbe
   let deg = 0;
   for (const [dr, dc] of DIRS) {
     const nb = grid[r + dr]?.[c + dc];
-    if (nb && nb.kind !== 'void') deg++;
+    if (nb && nb.kind !== 'void' && nb.kind !== 'adlock') deg++;
   }
   return deg;
 }
@@ -408,7 +409,10 @@ function tryColumnRescue(eng: PuzzleEngine, choices: Rng): boolean {
   let bestCol = 0;
   let bestCount = 0;
   for (let c = 0; c < cols; c++) {
-    const count = grid.filter(row => row[c].kind !== 'empty' && row[c].kind !== 'void').length;
+    const count = grid.filter(row => {
+      const kind = row[c].kind;
+      return kind === 'giftbox' || kind === 'chargelock' || kind === 'placed';
+    }).length;
     if (count > bestCount) {
       bestCount = count;
       bestCol = c;
@@ -455,6 +459,7 @@ interface LevelAuditRow {
   F: number;
   K: number;
   targetBoxes: number;
+  adLocks: number;
   parMoves: number;
   casualWinPct: number;
   tacticalWinPct: number;
@@ -522,6 +527,7 @@ function main(): void {
     const F = Math.max(0, openCount - presetCount);
     const K = lvl.waves?.[0]?.skus.length ?? new Set(lvl.quotas.map((q) => q.sku)).size;
     const targetBoxes = lvl.quotas.reduce((acc, q) => acc + q.need, 0);
+    const adLocks = lvl.layout.flat().filter(v => v === AD_LOCK).length;
     const variedChoices = lvl.id <= 20 ? auditDefaultSeed(lvl, seedsPerLevel) : undefined;
 
     if (lvl.strictScript) {
@@ -540,6 +546,7 @@ function main(): void {
         F,
         K,
         targetBoxes,
+        adLocks,
         parMoves: lvl.parMoves ?? 0,
         casualWinPct: cas.won ? 100 : 0,
         tacticalWinPct: exact.solvable ? 100 : 0,
@@ -603,6 +610,7 @@ function main(): void {
 
     const flags: string[] = [];
     const [lo, hi] = targetBands[lvl.difficulty];
+    if (adLocks && !defaultTacticalWon) flags.push('NO_AD_DEFAULT_LOSS');
     if (lvl.id > 20 && tacticalWinPct < lo) flags.push('TOO_HARD');
     if (lvl.id > 20 && tacticalWinPct > hi && lvl.difficulty !== 'easy') flags.push('TOO_EASY');
     if (earlyDeadPct > 4) flags.push('EARLY_DEAD');
@@ -622,6 +630,7 @@ function main(): void {
       F,
       K,
       targetBoxes,
+      adLocks,
       parMoves: lvl.parMoves ?? 0,
       casualWinPct,
       tacticalWinPct,
@@ -679,6 +688,9 @@ function main(): void {
 
   const setPieces = rows.filter((r) => r.isSetPiece);
   console.log(`\nSet-Piece (Zero-RNG) levels: ${setPieces.length} | Sawtooth inversions: ${sawtoothInversions}`);
+  const videoLevels = rows.filter(r => r.adLocks);
+  const adLocks = videoLevels.reduce((sum, r) => sum + r.adLocks, 0);
+  console.log(`Video seats left locked: ${adLocks} | Default tactical wins without ads or tools: ${videoLevels.filter(r => r.defaultTacticalWon).length}/${videoLevels.length}`);
 
   // Flag histogram
   const flagCounts = new Map<string, number>();

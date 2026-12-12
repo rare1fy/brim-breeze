@@ -2,6 +2,8 @@ node_modules/
 out/
 dist/
 dist-wx/
+dist-wx-dev/
+dist-gm/
 .vite/
 art-ref/
 art-src/

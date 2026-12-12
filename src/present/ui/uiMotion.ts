@@ -428,6 +428,7 @@ export class UiMotionController {
     if (params.screen !== this.lastScreen) {
       const isModal =
         params.screen === 'pause' ||
+        params.screen === 'ad' ||
         params.screen === 'victory' ||
         params.screen === 'rescue' ||
         params.screen === 'levels' ||

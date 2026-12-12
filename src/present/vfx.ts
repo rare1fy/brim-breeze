@@ -307,7 +307,9 @@ export class AmbientSunsetMotes {
   private clock = 0;
   private modeRain = 0;
   private modePetal = 0;
-  private modeFirefly = 0;
+  private readonly rainTint = new THREE.Color(0xdaf6ff);
+  private readonly petalTint = new THREE.Color(0xffb4cc);
+  private readonly fireflyTint = new THREE.Color(0xffe97c);
 
   constructor(glowTex: THREE.Texture, count = 34) {
     const pos = new Float32Array(count * 3);
@@ -354,24 +356,9 @@ export class AmbientSunsetMotes {
   setWeatherMix(rain: number, petal: number, firefly: number): void {
     this.modeRain = rain;
     this.modePetal = petal;
-    this.modeFirefly = firefly;
-    if (firefly > 0.35) {
-      this.mat.color.setHex(0xffe97c);
-      this.mat.size = 0.16;
-      this.mat.opacity = 0.30 + firefly * 0.46;
-    } else if (petal > 0.35) {
-      this.mat.color.setHex(0xffb4cc);
-      this.mat.size = 0.14;
-      this.mat.opacity = 0.28 + petal * 0.38;
-    } else if (rain > 0.35) {
-      this.mat.color.setHex(0xdaf6ff);
-      this.mat.size = 0.10;
-      this.mat.opacity = 0.24 + rain * 0.28;
-    } else {
-      this.mat.color.setHex(0xfffdf0);
-      this.mat.size = 0.11;
-      this.mat.opacity = 0.24;
-    }
+    this.mat.color.setHex(0xfffdf0).lerp(this.rainTint, rain).lerp(this.petalTint, petal).lerp(this.fireflyTint, firefly);
+    this.mat.size = .11 - .01 * rain + .03 * petal + .05 * firefly;
+    this.mat.opacity = .24 + .28 * rain + .42 * petal + .52 * firefly;
   }
 
   update(dt: number): void {
@@ -379,21 +366,17 @@ export class AmbientSunsetMotes {
     const arr = this.posAttr.array as Float32Array;
     for (let i = 0; i < this.phases.length; i++) {
       const ph = this.phases[i];
-      if (this.modeRain > 0.4) {
-        const yLoop = 2.6 - ((this.clock * 2.1 + ph * 0.5) % 2.5);
-        arr[i * 3] = this.basePos[i * 3] - (2.6 - yLoop) * 0.22;
-        arr[i * 3 + 1] = yLoop;
-        arr[i * 3 + 2] = this.basePos[i * 3 + 2];
-      } else if (this.modePetal > 0.4) {
-        const drift = (this.clock * 0.55 + ph) % 6.4;
-        arr[i * 3] = -3.2 + drift;
-        arr[i * 3 + 1] = 0.5 + ((this.basePos[i * 3 + 1] - this.clock * 0.32 + 4.0) % 2.2);
-        arr[i * 3 + 2] = this.basePos[i * 3 + 2] + Math.sin(this.clock * 1.6 + ph) * 0.24;
-      } else {
-        arr[i * 3] = this.basePos[i * 3] + Math.sin(this.clock * 0.48 + ph) * 0.32;
-        arr[i * 3 + 1] = this.basePos[i * 3 + 1] + Math.sin(this.clock * 0.72 + ph * 1.3) * 0.18;
-        arr[i * 3 + 2] = this.basePos[i * 3 + 2] + Math.cos(this.clock * 0.40 + ph * 0.7) * 0.24;
-      }
+      // Blend all three trajectories, avoiding a simultaneous jump of the entire layer.
+      const j = i * 3, x = this.basePos[j], y = this.basePos[j + 1];
+      const dust = 1 - this.modeRain - this.modePetal;
+      const drop = (this.clock * 2.1 + ph * .5) % 2.5;
+      const petalY = .5 + THREE.MathUtils.euclideanModulo(y - this.clock * .32 + 4, 2.2);
+      arr[j] = (x + Math.sin(this.clock * .48 + ph) * .32) * dust
+        + (x - drop * .22) * this.modeRain + (-3.2 + (this.clock * .55 + ph) % 6.4) * this.modePetal;
+      arr[j + 1] = (y + Math.sin(this.clock * .72 + ph * 1.3) * .18) * dust
+        + (2.6 - drop) * this.modeRain + petalY * this.modePetal;
+      arr[j + 2] = this.basePos[j + 2] + Math.cos(this.clock * .40 + ph * .7) * .24 * dust
+        + Math.sin(this.clock * 1.6 + ph) * .24 * this.modePetal;
     }
     this.posAttr.needsUpdate = true;
   }

@@ -3,6 +3,7 @@ import type { SkuId } from './skus';
 
 export const TRAY_CAPACITY = 6;
 export const HAND_SIZE = 3;
+export const AD_LOCK = -5;
 
 export type ToolId = 'smash' | 'reroll' | 'clearCol';
 
@@ -32,7 +33,7 @@ export interface ItemUnit {
   sku: SkuId;
 }
 
-export type CellKind = 'void' | 'empty' | 'placed' | 'giftbox' | 'chargelock';
+export type CellKind = 'void' | 'empty' | 'placed' | 'giftbox' | 'chargelock' | 'adlock';
 
 export interface BoardCell {
   row: number;
@@ -106,6 +107,7 @@ export interface LevelDef {
   /**
    * Grid layout codes (rows × cols):
    *  -9       = carved void (no slot)
+   *  -5       = optional slot unlocked by a completed rewarded video
    *   0       = open empty slot
    *  -2/-3/-4 = ribbon gift box with 1/2/3 layers
    *  >0       = pack-charge locked slot (unlocks at N total packs)
