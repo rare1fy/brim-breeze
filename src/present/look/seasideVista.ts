@@ -186,6 +186,7 @@ function buildRichAcnhIslandCluster(
   // Independently swaying palm canopy crown batched into just 4 draw calls (coconuts + low blades + high blades + spines)!
   const palmCrown = new THREE.Group();
   palmCrown.position.set(crownX, crownY, crownZ);
+  palmCrown.rotation.y = dir > 0 ? -0.18 : 0.48;
   group.add(palmCrown);
 
   const cocoParts: BakePart[] = [];
@@ -213,21 +214,21 @@ function buildRichAcnhIslandCluster(
   capGeo.dispose();
   sproutLeaf.dispose();
 
-  const lowBase = buildSculptedPalmFrondGeos(1.52, 12, 1.08);
-  const highBase = buildSculptedPalmFrondGeos(1.30, 11, 1.02);
+  const lowBase = buildSculptedPalmFrondGeos(dir > 0 ? 1.27 : 1.39, 9, 1.16);
+  const highBase = buildSculptedPalmFrondGeos(dir > 0 ? 1.18 : 1.28, 8, 1.12);
   const lowBladeGeos: THREE.BufferGeometry[] = [];
   const highBladeGeos: THREE.BufferGeometry[] = [];
   const spineGeos: THREE.BufferGeometry[] = [];
 
   const lowerAngles = [-0.42, 0.62, 1.68, 2.74, 3.80, 4.86];
   for (let i = 0; i < lowerAngles.length; i++) {
-    lowBladeGeos.push(placeSculptedGeo(lowBase.bladeGeo, [0, 0.04, 0], [0.06, lowerAngles[i], -0.10]));
-    spineGeos.push(placeSculptedGeo(lowBase.spineGeo, [0, 0.04, 0], [0.06, lowerAngles[i], -0.10]));
+    lowBladeGeos.push(placeSculptedGeo(lowBase.bladeGeo, [0, 0.04, 0], [0.04, lowerAngles[i], -0.01 + 0.18 * Math.sin(4.1 * i + dir)]));
+    spineGeos.push(placeSculptedGeo(lowBase.spineGeo, [0, 0.04, 0], [0.04, lowerAngles[i], -0.01 + 0.18 * Math.sin(4.1 * i + dir)]));
   }
   const upperAngles = [0.08, 1.34, 2.60, 3.86, 5.12];
   for (let i = 0; i < upperAngles.length; i++) {
-    highBladeGeos.push(placeSculptedGeo(highBase.bladeGeo, [0, 0.14, 0], [0.05, upperAngles[i], 0.19]));
-    spineGeos.push(placeSculptedGeo(highBase.spineGeo, [0, 0.14, 0], [0.05, upperAngles[i], 0.19]));
+    highBladeGeos.push(placeSculptedGeo(highBase.bladeGeo, [0, 0.14, 0], [0.06, upperAngles[i], 0.30 + 0.19 * Math.sin(3.4 * i - dir)]));
+    spineGeos.push(placeSculptedGeo(highBase.spineGeo, [0, 0.14, 0], [0.06, upperAngles[i], 0.30 + 0.19 * Math.sin(3.4 * i - dir)]));
   }
   lowBase.bladeGeo.dispose();
   lowBase.spineGeo.dispose();
@@ -243,7 +244,7 @@ function buildRichAcnhIslandCluster(
 
   // ── 3. Organic Curved Root-Flared Y-Forked ACNH Peach Tree + Continuous Heart-Cleft Peaches! ──
   // Positioned cleanly inside the portrait coastal frame beside the palm trunk so the lush canopy & blush peaches shine!
-  const pTreeX = -dir * 0.64;
+  const pTreeX = -dir * 0.65;
   const pTreeZ = -0.68;
   const rawHardwood = buildSculptedHardwoodTrunkGeo(0.96, 0.22, 0.12, dir > 0 ? 1 : 2);
   const placedHardwood = placeSculptedGeo(rawHardwood, [pTreeX, -1.36, pTreeZ]);
@@ -260,8 +261,8 @@ function buildRichAcnhIslandCluster(
   for (const g of foliageGeos) g.dispose();
 
   // 5 Continuous Sculpted Heart-Cleft Blush Peaches seated flush on the front-inner foliage lobes (0 extra DC!)
-  const sharedPeachGeo = buildSculptedHeartPeachGeo(0.148);
-  const peachLeafGeo = buildSculptedLeafletGeo(0.14, 0.066, 0.025, 4);
+  const sharedPeachGeo = buildSculptedHeartPeachGeo(0.13);
+  const peachLeafGeo = buildSculptedLeafletGeo(0.17, 0.078, 0.032, 4);
   const peachSpots: Array<[number, number, number]> = [
     [dir * 0.18, -0.26, 0.44],
     [dir * 0.42, -0.02, 0.40],
@@ -271,12 +272,12 @@ function buildRichAcnhIslandCluster(
   ];
   for (const [fx, fy, fz] of peachSpots) {
     vertexSolidGeos.push(
-      placeSculptedGeo(sharedPeachGeo, [pTreeX + fx, fy, pTreeZ + fz], [0.08, fx * 0.6, -fx * 0.25]),
+      placeSculptedGeo(sharedPeachGeo, [pTreeX + fx, fy, pTreeZ + fz + 0.208], [0.08, fx * 0.6, -fx * 0.25]),
     );
     solidParts.push({
       geo: peachLeafGeo,
-      color: 0x5cc84c,
-      pos: [pTreeX + fx + 0.02, fy + 0.135, pTreeZ + fz + 0.02],
+      color: 0x328649,
+      pos: [pTreeX + fx + 0.02, fy + 0.135, pTreeZ + fz + 0.27],
       rot: [0.18, 0.4, 0.35],
     });
   }
@@ -501,9 +502,9 @@ export class MiamiSeasideVista {
           float dSun = length(pIso - sunIso);
           if (uSunStrength > 0.01) {
             float halo = exp(-dSun * 4.4) * 0.32 + exp(-dSun * 11.5) * 0.28;
-            float disc = (1.0 - smoothstep(0.064, 0.078, dSun)) * aboveHorizon;
+            float disc = (1.0 - smoothstep(0.052, 0.056, dSun)) * aboveHorizon;
             sky += uSunColor * halo * uSunStrength * (0.45 + 0.55 * aboveHorizon);
-            sky = mix(sky, uSunColor * 1.16, disc * uSunStrength * 0.94);
+            sky = mix(sky, uSunColor * 2.1, disc * min(1.0, uSunStrength * 2.5));
           }
 
           // ── TRUE CIRCULAR CRESCENT MOON (Isotropic pIso, rises/sets smoothly across the starry night sky!) ──
@@ -550,7 +551,9 @@ export class MiamiSeasideVista {
 
             // Large slow tonal swells (keeps the body of water calm and smooth, no white speckle)
             float swell = noise(vec2(perspX * 2.2 + uTime * 0.05, perspZ * 1.1 - uTime * 0.22));
-            sea *= 0.97 + 0.07 * swell;
+            sea *= 0.86 + 0.21 * swell;
+            float flicker = noise(vec2(uv.x * 68.0 + uTime * 0.12, uv.y * 155.0 + uTime * 0.9));
+            sea += uFoamColor * smoothstep(0.78, 0.97, flicker) * (0.06 + uSunStrength * 0.27);
 
             // Sparse thin wavy highlight lines (ACNH's long white glints), thinner toward the horizon
             float lineField = sin(perspZ * 5.5 - uTime * 0.9 + noise(vec2(perspX * 3.0, perspZ * 0.8 + uTime * 0.1)) * 4.0);
@@ -565,14 +568,14 @@ export class MiamiSeasideVista {
               float pathX = 0.5 + (sunIso.x / max(0.4, uAspect));
               float spread = 0.045 + depth * 0.13;
               float band = exp(-pow(abs(uv.x - pathX) / spread, 1.7));
-              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 60.0, perspZ * 3.0 - uTime * 0.8)));
+              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 102.0, perspZ * 24.0 - uTime * 0.8)));
               sea += uSunColor * (band * 0.11 + band * streak * 0.34) * sunRef * (1.0 - depth * 0.35);
             }
             if (moonRef > 0.03) {
               float pathX = 0.5 + (moonIso.x / max(0.4, uAspect));
               float spread = 0.042 + depth * 0.12;
               float band = exp(-pow(abs(uv.x - pathX) / spread, 1.7));
-              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 60.0, perspZ * 3.0 - uTime * 0.7)));
+              float streak = smoothstep(0.55, 0.85, noise(vec2(uv.x * 102.0, perspZ * 24.0 - uTime * 0.7)));
               sea += vec3(0.95, 0.96, 0.84) * (band * 0.10 + band * streak * 0.32) * moonRef * (1.0 - depth * 0.35);
             }
 
@@ -641,8 +644,8 @@ export class MiamiSeasideVista {
         {
           map: leafTex.map,
           normalMap: leafTex.normalMap,
-          normalScale: new THREE.Vector2(0.85, 0.85),
-          color: 0xffffff,
+          normalScale: new THREE.Vector2(0.50, 0.50),
+          color: 0xabdfbc,
           roughness: 0.66,
           vertexColors: true,
         },
@@ -687,10 +690,10 @@ export class MiamiSeasideVista {
           map: palmLeafTex.map,
           normalMap: palmLeafTex.normalMap,
           normalScale: new THREE.Vector2(0.72, 0.72),
-          color: 0xdff4d6,
+          color: 0x87ccae,
           vertexColors: true,
           emissive: new THREE.Color(0x2a620d),
-          emissiveIntensity: 0.14,
+          emissiveIntensity: 0.07,
           roughness: 0.48,
           side: THREE.DoubleSide,
         },
@@ -702,10 +705,10 @@ export class MiamiSeasideVista {
           map: palmLeafTex.map,
           normalMap: palmLeafTex.normalMap,
           normalScale: new THREE.Vector2(0.72, 0.72),
-          color: 0xf6ffda,
+          color: 0xe9efbb,
           vertexColors: true,
           emissive: new THREE.Color(0x4a8616),
-          emissiveIntensity: 0.20,
+          emissiveIntensity: 0.10,
           roughness: 0.44,
           side: THREE.DoubleSide,
         },
@@ -1204,7 +1207,7 @@ export class MiamiSeasideVista {
     this.oceanUniforms.uSandColor.value.copy(w.sandColor);
     this.oceanUniforms.uSunStrength.value = w.sunStrength;
     this.oceanUniforms.uSunColor.value.copy(w.sunColor);
-    this.oceanUniforms.uSunPos.value.set(w.sunX, w.sunY);
+    this.oceanUniforms.uSunPos.value.set(w.sunX * 0.76, w.sunY * 0.94);
     this.oceanUniforms.uMoonStrength.value = w.moonStrength;
     this.oceanUniforms.uMoonPos.value.set(w.moonX, w.moonY);
     this.oceanUniforms.uStarStrength.value = w.starStrength;
@@ -1406,12 +1409,12 @@ export class MiamiSeasideVista {
     // Charming pastel sailboat gently sailing & bobbing across the distant cove!
     const sailCycle = Math.sin(this.clock * 0.075 - 0.6);
     const sailDir = Math.cos(this.clock * 0.075 - 0.6) >= 0 ? 1 : -1;
-    this.sailboat.position.x = sailCycle * 1.35;
-    this.sailboat.position.y = -0.35 + Math.sin(this.clock * 1.9) * 0.022;
+    this.sailboat.position.x = sailCycle * 1.20;
+    this.sailboat.position.y = -0.32 + Math.sin(this.clock * 1.9) * 0.022;
     this.sailboat.rotation.z = Math.sin(this.clock * 1.6) * 0.045;
-    this.sailboat.scale.x = sailDir * 0.88;
-    this.sailboat.scale.y = 0.88;
-    this.sailboat.scale.z = 0.88;
+    this.sailboat.scale.x = sailDir * 0.72;
+    this.sailboat.scale.y = 0.72;
+    this.sailboat.scale.z = 0.72;
 
     // Vista 2 animations: warm pulsing lighthouse beacon + bobbing harbor buoy & coastal rowboat!
     if (this.vistaTheme === 'sakura_lighthouse') {

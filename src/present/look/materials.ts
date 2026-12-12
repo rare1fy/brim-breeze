@@ -21,7 +21,7 @@ function installSoftClayDiffuse(): void {
   if (chunk.includes(key)) {
     THREE.ShaderChunk.lights_physical_pars_fragment = chunk.replace(
       key,
-      /* glsl */ `float softNL = mix( dotNL, pow( max( dotNL, 0.0 ), 0.70 ), 0.52 );
+      /* glsl */ `float softNL = mix( dotNL, pow( max( dotNL, 0.0 ), 0.76 ), 0.34 );
 	float termBand = smoothstep( 0.0, 0.18, dotNL ) * ( 1.0 - smoothstep( 0.18, 0.52, dotNL ) );
 	vec3 irradiance = softNL * directLight.color * mix( vec3( 1.0 ), vec3( 1.07, 1.02, 0.96 ), termBand );`,
     );
@@ -34,7 +34,7 @@ function installSoftClayDiffuse(): void {
   if (beginChunk.includes(shadowKey)) {
     THREE.ShaderChunk.lights_fragment_begin = beginChunk.replace(
       shadowKey,
-      'directLight.color *= ( directLight.visible && receiveShadow ) ? mix( 0.44, 1.0, getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) ) : 1.0;',
+      'directLight.color *= ( directLight.visible && receiveShadow ) ? mix( 0.105, 1.0, getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) ) : 1.0;',
     );
   }
 }
@@ -511,8 +511,8 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
   const edgeW = 46;
   const drawShadeEdge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number, a0: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, `rgba(176, 128, 92, ${a0})`);
-    g.addColorStop(0.42, `rgba(196, 150, 112, ${a0 * 0.42})`);
+    g.addColorStop(0, `rgba(99, 51, 36, ${a0})`);
+    g.addColorStop(0.42, `rgba(149, 92, 65, ${a0 * 0.42})`);
     g.addColorStop(1, 'rgba(196, 150, 112, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(rx, ry, rw, rh);
@@ -524,8 +524,8 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
     ctx.fillStyle = g;
     ctx.fillRect(rx, ry, rw, rh);
   };
-  drawShadeEdge(0, 0, 0, edgeW, 0, 0, size, edgeW, 0.44);
-  drawShadeEdge(0, 0, edgeW, 0, 0, 0, edgeW, size, 0.34);
+  drawShadeEdge(0, 0, 0, edgeW, 0, 0, size, edgeW, 0.77);
+  drawShadeEdge(0, 0, edgeW, 0, 0, 0, edgeW, size, 0.58);
   drawLitEdge(0, size, 0, size - 28, 0, size - 28, size, 28, 0.48);
   drawLitEdge(size, 0, size - 28, 0, size - 28, 0, 28, size, 0.38);
 
@@ -587,7 +587,7 @@ export function enhanceSoftFoodPbr(
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float shadowMask = 1.0 - smoothstep(0.06, 0.44, lum);
-        vec3 cleanShade = mix(vec3(1.0), vec3(1.04, 1.05, 1.09), shadowMask * clamp(uSoftShadow * 0.60, 0.0, 0.65));
+        vec3 cleanShade = mix(vec3(1.0), vec3(0.98, 1.015, 1.07), shadowMask * clamp(uSoftShadow * 0.60, 0.0, 0.65));
         vec3 velvetRim = vec3(1.0, 0.99, 0.97) * fres * uSoftRim * (0.45 + 0.55 * lum);
         gl_FragColor.rgb = gl_FragColor.rgb * cleanShade + velvetRim;
       }
@@ -609,11 +609,13 @@ function enhanceCrystalGlass(
   mat.userData.glassRim = rimBoost;
   mat.customProgramCacheKey = () => 'acnh_crystal_glass_v2';
   mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 vVessel;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vVessel = position;');
     shader.uniforms.uGlassBase = { value: mat.userData.glassBase };
     shader.uniforms.uGlassEdge = { value: mat.userData.glassEdge };
     shader.uniforms.uGlassRim = { value: mat.userData.glassRim };
     shader.fragmentShader =
-      'uniform float uGlassBase;\nuniform float uGlassEdge;\nuniform float uGlassRim;\n' +
+      'varying vec3 vVessel;\nuniform float uGlassBase;\nuniform float uGlassEdge;\nuniform float uGlassRim;\n' +
       shader.fragmentShader.replace(
         '#include <dithering_fragment>',
         /* glsl */ `
@@ -623,7 +625,19 @@ function enhanceCrystalGlass(
         float ndv = abs(dot(N, V));
         float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.5);
         gl_FragColor.a = clamp(mix(uGlassBase, uGlassEdge, fres), 0.05, 0.86);
-        gl_FragColor.rgb += vec3(0.96, 0.99, 1.0) * fres * uGlassRim;
+        // A shaded glass wall and a narrow bright reflection survive a white plate behind the stem.
+        float wall = 1.0 - smoothstep(0.05, 0.75, ndv);
+        float glint = pow(max(0.0, dot(N, normalize(vec3(-0.76, 0.44, 0.48)))), 12.0);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.07, 0.24, 0.29), wall * 0.87)
+          + vec3(0.91, 0.99, 1.0) * (glint * 1.8 + pow(fres, 5.0) * uGlassRim);
+        gl_FragColor.a = max(gl_FragColor.a, wall * 0.61 + glint * 0.25);
+        // Rolled foot and thick cut-glass stems. The cake dome uses this program too.
+        float foot = (1.0 - smoothstep(0.016, 0.035, vVessel.y)) * smoothstep(0.042, 0.084, length(vVessel.xz));
+        float stem = 1.0 - smoothstep(0.022, 0.043, length(vVessel.xz));
+        float crystal = max(foot, stem) * (1.0 - smoothstep(0.106, 0.16, vVessel.y))
+          * (1.0 - smoothstep(0.12, 0.16, length(vVessel.xz)));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.045, 0.27, 0.33) + vec3(1.4) * glint, 0.76 * crystal);
+        gl_FragColor.a = max(gl_FragColor.a, 0.55 * crystal);
       }
       #include <dithering_fragment>
       `,
@@ -681,9 +695,25 @@ export function createHoneyWoodTextures(): {
       freq,
       phase,
       width,
-      dark ? `rgba(206, 156, 112, ${0.10 + rnd() * 0.08})` : `rgba(255, 248, 236, ${0.10 + rnd() * 0.10})`,
+      dark ? `rgba(185, 121, 83, ${0.10 + rnd() * 0.08})` : `rgba(255, 248, 236, ${0.10 + rnd() * 0.10})`,
     );
     strokeGrain(ctxB, false, size, y0, amp, freq, phase, width * 0.6, dark ? 'rgba(104,104,104,0.14)' : 'rgba(150,150,150,0.10)');
+  }
+
+  // Sparse oval knots interrupt the long grain. Stagger the rings so they do not read as slots.
+  for (const [x, y, r] of [[119, 92, 0.9], [358, 309, 1.2], [194, 442, 0.68]]) {
+    ctxM.save();
+    ctxM.translate(x, y);
+    ctxM.rotate(-0.05);
+    ctxM.scale(r, r);
+    for (let i = 0; i < 4; i++) {
+      ctxM.strokeStyle = 'rgba(155,83,48,' + (0.22 - i * 0.045) + ')';
+      ctxM.lineWidth = 2.6 - i * 0.4;
+      ctxM.beginPath();
+      ctxM.ellipse(i * 2, 0, 6 + i * 9, 2 + i * 3.2, 0, 0, Math.PI * 2);
+      ctxM.stroke();
+    }
+    ctxM.restore();
   }
 
   // Board seams every quarter (matches the plank width of the planar UVs)
@@ -802,6 +832,48 @@ export function createMarbleTexture(): THREE.CanvasTexture {
   tex.repeat.set(2.4, 2.0);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Delicate feathered tropical palm-frond shadow dappled onto the lower-left foreground sand! */
+export function makePalmShadowTexture(): THREE.CanvasTexture {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.save();
+  ctx.filter = 'blur(2.3px)';
+  ctx.fillStyle = 'rgba(71, 58, 80, 0.35)';
+
+  const drawFrondShadow = (ox: number, oy: number, angle: number, len: number) => {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(angle);
+    // Thin stem
+    ctx.fillRect(0, -3, len, 6);
+    // Feathered narrow leaflets on both sides
+    for (let i = 1; i <= 8; i++) {
+      const t = i / 8.5;
+      const lx = t * len;
+      const leafLen = (32 + Math.sin(t * Math.PI) * 34);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(lx, 0);
+        ctx.rotate(side * 0.72);
+        ctx.beginPath();
+        ctx.ellipse(leafLen * 0.5, 0, leafLen * 0.52, 6.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  };
+
+  drawFrondShadow(8, 244, -0.82, 185);
+  drawFrondShadow(12, 248, -0.38, 170);
+  drawFrondShadow(-8, 224, -1.16, 155);
+  ctx.restore();
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 export function createSoftShadowTexture(): THREE.CanvasTexture {
@@ -997,11 +1069,11 @@ export function createSloshLiquidMaterial(
         // Delicate sky reflection only on grazing top edge
         topCol += vec3(0.92, 0.97, 1.0) * pow(fresnel, 1.35) * 0.18;
 
-        vec3 col = mix(sideCol, topCol, isTop);
+        vec3 col = mix(sideCol * (0.74 + 0.26 * vH), topCol, isTop);
         col += vec3(1.0, 0.99, 0.95) * (specKey * 0.92 + specBack * 0.45) * mix(0.85, 1.15, isTop);
 
         // Clean jewel-like optical opacity (rich color readability + crisp glass clarity!)
-        float alpha = mix(0.84, 0.95, uCloudiness * 0.50 + isTop * 0.22 + fresnel * 0.18);
+        float alpha = mix(0.93, 0.98, uCloudiness * 0.50 + isTop * 0.22 + fresnel * 0.18);
         gl_FragColor = vec4(col, clamp(alpha, 0.80, 0.97));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1083,10 +1155,10 @@ function createThemeTrayTextures(theme: TableThemeId): {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     // Delicate warm biscuit inner glaze edge
-    ctx.strokeStyle = 'rgba(222, 204, 180, 0.52)';
+    ctx.strokeStyle = 'rgba(71, 156, 146, 0.72)';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.roundRect(22, 22, size - 44, size - 44, 72);
+    ctx.roundRect(30, 30, size - 60, size - 60, 72);
     ctx.stroke();
   } else if (theme === 'mosaic_tile') {
     // Clean warm cream-porcelain Mediterranean stoneware with crisp Aegean teal hand-painted rim stripe & corner dots!
@@ -1692,6 +1764,7 @@ function createRattanLinenPack(): TableThemePack {
 export interface SalonMaterialBank {
   marbleTex: THREE.CanvasTexture;
   shadowTex: THREE.CanvasTexture;
+  palmShade: THREE.Vector4;
   grainTex: THREE.CanvasTexture;
   glowTex: THREE.CanvasTexture;
   tileTex: THREE.CanvasTexture;
@@ -1780,7 +1853,7 @@ export function createSalonMaterials(): SalonMaterialBank {
     envMapIntensity: 1.12,
     depthWrite: false,
   });
-  enhanceCrystalGlass(glassMat, 0.11, 0.76, 0.54);
+  enhanceCrystalGlass(glassMat, 0.09, 0.75, 0.34);
 
   const clocheMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -1820,7 +1893,7 @@ export function createSalonMaterials(): SalonMaterialBank {
   enhanceSoftFoodPbr(trayBodyMat, 0.06, 0.09);
 
   const trayRimMat = new THREE.MeshStandardMaterial({
-    color: 0xf0e4d2,
+    color: 0xcce5d9,
     roughness: 0.46,
     metalness: 0.0,
     envMapIntensity: 0.36,
@@ -1838,9 +1911,9 @@ export function createSalonMaterials(): SalonMaterialBank {
 
   const glossyDessertMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.11,
+    roughness: 0.24,
     metalness: 0.0,
-    clearcoat: 0.92,
+    clearcoat: 0.68,
     clearcoatRoughness: 0.06,
     vertexColors: true,
     envMapIntensity: 0.96,
@@ -1849,6 +1922,7 @@ export function createSalonMaterials(): SalonMaterialBank {
 
   const tileCounterMat = new THREE.MeshPhysicalMaterial({
     map: tileSet.map,
+    color: 0xf0d5c5,
     normalMap: tileSet.normalMap,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: tileSet.roughnessMap,
@@ -1862,7 +1936,7 @@ export function createSalonMaterials(): SalonMaterialBank {
 
   const tileWallMat = new THREE.MeshPhysicalMaterial({
     map: wallTileMap,
-    color: 0xffffff,
+    color: 0xeecdbb,
     roughness: 0.74,
     metalness: 0.0,
     clearcoat: 0.0,
@@ -1897,7 +1971,7 @@ export function createSalonMaterials(): SalonMaterialBank {
     map: pocketTex,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.006,
-    color: 0xf6e4d2,
+    color: 0xe7c0a5,
     roughness: 0.68,
     metalness: 0.0,
     envMapIntensity: 0.26,
@@ -1909,7 +1983,7 @@ export function createSalonMaterials(): SalonMaterialBank {
     map: woodSet.map,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.006,
-    color: 0xfff8f0,
+    color: 0xffebd1,
     roughness: 0.56,
     metalness: 0.0,
     envMapIntensity: 0.36,
@@ -1917,11 +1991,38 @@ export function createSalonMaterials(): SalonMaterialBank {
   enhanceSoftFoodPbr(raisedBoardMat, 0.05, 0.05);
 
   const goldRimMat = new THREE.MeshStandardMaterial({
-    color: 0xf9ebdc,
+    color: 0xfad9aa,
     metalness: 0.0,
     roughness: 0.54,
     envMapIntensity: 0.34,
   });
+
+  // Project a moving frond silhouette in table space, across the slab, lip and recessed cells.
+  // Limit it to the outer corners so the shape and colour of a playable piece never change.
+  const palmShade = new THREE.Vector4(2, 2, 0, 0);
+  const fronds = makePalmShadowTexture();
+  for (const surface of [tileCounterMat, honeyWoodMat, raisedBoardMat, goldRimMat, coasterBaseMat]) {
+    const compile = surface.onBeforeCompile;
+    surface.customProgramCacheKey = () => surface === goldRimMat ? 'palm_edge' : 'palm_wood';
+    surface.onBeforeCompile = (shader, renderer) => {
+      compile.call(surface, shader, renderer);
+      shader.uniforms.uCanopy = { value: fronds };
+      shader.uniforms.uPalm = { value: palmShade };
+      shader.vertexShader = 'varying vec2 vTable;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n vTable = (modelMatrix * vec4(position, 1.0)).xz;');
+      shader.fragmentShader = 'varying vec2 vTable; uniform vec4 uPalm; uniform sampler2D uCanopy;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec2 inward = uPalm.xy - abs(vTable);
+          float side = vTable.x < 0.0 ? 1.0 : -1.0;
+          vec2 p = (inward + vec2(0.72 + uPalm.z * side, 0.43)) / vec2(2.25, 2.65);
+          float behind = 1.0 - smoothstep(-0.6, 0.4, vTable.y * side);
+          float gobo = texture2D(uCanopy, clamp(p, 0.0, 1.0)).a * behind * smoothstep(0.0, 0.16, p.y);
+          float feather = 1.0 - smoothstep(0.62, 1.38, inward.x);
+          outgoingLight *= mix(vec3(1.0), vec3(0.32, 0.50, 0.72), gobo * uPalm.w * feather);
+          #include <opaque_fragment>
+        `);
+    };
+  }
 
   const coasterHoverMat = new THREE.MeshStandardMaterial({
     map: pocketTex,
@@ -1946,15 +2047,15 @@ export function createSalonMaterials(): SalonMaterialBank {
     pocketMap: pocketTex,
     outerWoodTint: 0xfaeadb,
     darkWoodTint: 0xe9c9ab,
-    boardTint: 0xfff8f0,
-    pocketTint: 0xf6e4d2,
-    rimTint: 0xf9ebdc,
+    boardTint: 0xffebd1,
+    pocketTint: 0xe7c0a5,
+    rimTint: 0xfad9aa,
     trayBodyMap: honeyTrayTex.map,
     trayBodyBump: honeyTrayTex.bump,
     trayBodyTint: 0xffffff,
     trayBodyRoughness: 0.44,
     trayBodyClearcoat: 0.10,
-    trayRimTint: 0xf0e4d2,
+    trayRimTint: 0xcce5d9,
     trayRimRoughness: 0.46,
   };
   const themePacks: Partial<Record<TableThemeId, TableThemePack>> = {
@@ -1991,6 +2092,8 @@ export function createSalonMaterials(): SalonMaterialBank {
     pack.counterNormal.repeat.set(repX, repY);
     pack.wallMap.repeat.set(wRepX, wRepY);
 
+    tileCounterMat.color.setHex(theme === 'honey_wood' ? 0xf0d5c5 : 0xffffff);
+    tileWallMat.color.setHex(theme === 'honey_wood' ? 0xeecdbb : 0xffffff);
     tileCounterMat.map = pack.counterMap;
     tileCounterMat.normalMap = pack.counterNormal;
     tileCounterMat.normalScale.set(pack.counterNormalScale, pack.counterNormalScale);
@@ -2047,6 +2150,7 @@ export function createSalonMaterials(): SalonMaterialBank {
   return {
     marbleTex,
     shadowTex,
+    palmShade,
     grainTex,
     glowTex,
     tileTex: tileSet.map,

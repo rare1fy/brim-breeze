@@ -250,7 +250,7 @@ export class BoardPropFactory {
       curveSegments: 10,
     });
     rimGeo.rotateX(-Math.PI / 2);
-    rimGeo.translate(0, 0.048, 0);
+    rimGeo.translate(0, 0.062, 0);
     this.trayRimGeo = rimGeo;
 
     // 2. Soft carved pale-birch wooden pocket inside the main wooden board
@@ -781,8 +781,24 @@ export class BoardPropFactory {
     mintParts.push({ geo: lidOuter, color: 0x6cc2a6, ao: [-0.37, 0.37, 0.90, 1.0], pos: [0, 0.64, -0.46], rot: [-0.12, 0, 0] });
 
     // Cozy milk-cream padded lining clearly visible inside the open suitcase lid (matches NB3 mockup!)
-    const lidInner = new THREE.BoxGeometry(0.92, 0.62, 0.06);
+    const lidInner = new RoundedBoxGeometry(0.94, 0.64, 0.06, 3, 0.03);
     mintParts.push({ geo: lidInner, color: 0xfff8ea, ao: [-0.31, 0.31, 0.90, 1.0], pos: [0, 0.64, -0.34], rot: [-0.12, 0, 0] });
+
+    // The same rising sun and two rollers as the bottle label, inlaid in the case lining.
+    const sun = new THREE.CircleGeometry(0.107, 24, 0, Math.PI);
+    const rays = new RoundedBoxGeometry(0.024, 0.061, 0.012, 2, 0.006);
+    mintParts.push({ geo: sun, color: 0xffad42, pos: [0, 0.664, -0.298], rot: [-0.12, 0, 0] });
+    for (let i = -2; i <= 2; i++) {
+      const angle = i * 0.62;
+      mintParts.push({ geo: rays, color: 0xf7ac45,
+        pos: [0.161 * Math.sin(angle), 0.664 + 0.161 * Math.cos(angle), -0.298 - 0.019 * Math.cos(angle)],
+        rot: [-0.12, 0, -angle] });
+    }
+    const wave = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(
+      Array.from({ length: 17 }, (_, i) => new THREE.Vector3((i - 8) * 0.028, 0.024 * Math.cos(i * Math.PI / 4), 0))
+    ), 24, 0.018, 6, false);
+    mintParts.push({ geo: wave, color: 0x30afa5, pos: [0, 0.608, -0.291], rot: [-0.12, 0, 0] });
+    mintParts.push({ geo: wave, color: 0x66c9b3, pos: [0, 0.534, -0.283], rot: [-0.12, 0, 0] });
 
     // Tiny top clasp & 4 rubber suitcase feet
     const claspGeo = new THREE.BoxGeometry(0.14, 0.045, 0.055);
@@ -817,6 +833,9 @@ export class BoardPropFactory {
     deckPanel.dispose();
     lidOuter.dispose();
     lidInner.dispose();
+    sun.dispose();
+    rays.dispose();
+    wave.dispose();
     claspGeo.dispose();
     footGeo.dispose();
     handleBar.dispose();

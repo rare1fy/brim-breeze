@@ -1124,7 +1124,7 @@ export function buildSculptedDriftwoodPlankGeo(
 
     // Smooth organic weathered end bevel taper + subtle split-wood slant!
     const endDist = Math.min(u, 1 - u);
-    const bevelProfile = isStartCap || isEndCap ? 0.004 : Math.min(1.0, Math.pow(Math.max(0.02, endDist / 0.085), 0.36));
+    const bevelProfile = isStartCap || isEndCap ? 0.004 : Math.min(1.0, Math.pow(Math.max(0.25, endDist / 0.053), 0.22));
     const endSlant = (u - 0.5) * 0.024 * Math.sin(s1);
 
     // Organic live-edge width & bow curvature
@@ -1140,9 +1140,9 @@ export function buildSculptedDriftwoodPlankGeo(
     for (let j = 0; j <= ringSegs; j++) {
       const v = j / ringSegs;
       const phi = v * Math.PI * 2;
-      // Slightly flatter top, softer worn rounded corners (exponent 0.58)
-      const cz = superCos(phi, 0.58);
-      const sy = superSin(phi, 0.58);
+      // Slightly flatter top, softer worn rounded corners (exponent 0.42)
+      const cz = superCos(phi, 0.42);
+      const sy = superSin(phi, 0.42);
       // Organic wood-grain relief + chipped edge irregularity
       const grainBump = Math.sin(u * 19.0 + phi * 3.0 + s1) * 0.0018 * bevelProfile;
       const z = zBow + cz * (halfW + grainBump);
@@ -1491,14 +1491,14 @@ export function buildSculptedPalmFrondGeos(
       e.set(
         side * (0.26 + t * 0.14),
         -side * (0.98 - t * 0.36),
-        pitch - 0.12 - t * 0.12,
+        pitch - 0.12 - t * 0.12 + 0.055 * Math.cos(i * 4.1 + side),
         'ZYX',
       );
       q.setFromEuler(e);
       m4.compose(
         new THREE.Vector3(p.x, p.y - 0.002, side * length * 0.011),
         q,
-        new THREE.Vector3(scLen, 1.0, scWid),
+        new THREE.Vector3(scLen * (1.0 + 0.085 * Math.sin(i * 2.6 + side)), 1.0, scWid * 1.08),
       );
       g.applyMatrix4(m4);
       bladeGeos.push(g);

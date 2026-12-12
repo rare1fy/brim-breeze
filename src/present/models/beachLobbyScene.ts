@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { makeCanvas } from '../../platform/index';
-import { heightCanvasToNormalTexture } from '../look/materials';
+import { heightCanvasToNormalTexture, makePalmShadowTexture } from '../look/materials';
 import type { BlendedWeather } from '../look/weather';
 import { BeachCrabActor } from './animalActors3d';
 import {
@@ -93,9 +93,15 @@ float puffCloud(vec2 p, vec2 c, float s, out float shade) {
   float d5 = length((q - vec2(-0.24, 0.16)) * vec2(1.00, 1.24));
   float d6 = length((q - vec2(-0.78, -0.08)) * vec2(1.05, 1.45));
   float d = min(min(min(d1, d2), min(d3, d4)), min(d5, d6));
-  float flatBottom = smoothstep(-0.24, -0.06, q.y);
-  shade = smoothstep(-0.18, 0.28, q.y);
-  return (1.0 - smoothstep(0.36, 0.46, d)) * flatBottom;
+  // Break the repetitive silhouette with small sunlit turrets and a wispy underside.
+  float skirt = sin(q.x * 12.0) * 0.018 + sin(q.x * 22.0 + 0.7) * 0.012;
+  d = min(d, length((q - vec2(0.66, 0.13)) * vec2(1.75, 2.0)));
+  d = min(d, length((q - vec2(-0.37, 0.24)) * vec2(1.52, 1.95)));
+  d += skirt * 0.52;
+  float flatBottom = smoothstep(-0.25, -0.13, q.y + skirt);
+  shade = clamp(0.22 + 0.71 * smoothstep(-0.19, 0.28, q.y + skirt - q.x * 0.09)
+    + smoothstep(0.19, 0.41, d) * 0.19, 0.0, 1.0);
+  return (1.0 - smoothstep(0.365, 0.427, d)) * flatBottom;
 }
 
 void main() {
@@ -114,10 +120,10 @@ void main() {
   if (uSunStrength > 0.01) {
     vec2 sunIso = vec2(uSunPos.x * min(1.10, uAspect * 1.02), uSunPos.y * 0.86);
     float sd = length(pIso - sunIso);
-    float halo = exp(-sd * 5.0) * 0.22 + exp(-sd * 16.0) * 0.18;
-    float disc = (1.0 - smoothstep(0.030, 0.039, sd)) * aboveHor;
+    float halo = exp(-sd * 5.0) * 0.22 + exp(-sd * 24.0) * 1.28;
+    float disc = (1.0 - smoothstep(0.023, 0.025, sd)) * aboveHor;
     sky += uSunColor * halo * uSunStrength * (0.35 + 0.65 * aboveHor);
-    sky = mix(sky, uSunColor * 1.15, disc * uSunStrength * 0.86);
+    sky = mix(sky, uSunColor * 2.2, disc * min(1.0, uSunStrength * 2.35));
   }
 
   // True circular rising/setting Crescent Moon
@@ -153,21 +159,25 @@ void main() {
   float c1 = puffCloud(cp, vec2(mod(-0.28 + drift * 0.35 + 0.9, 1.8) - 0.9, 0.36), 0.145, sh);
   if (c1 > cl) { cl = c1; cShade = sh; }
   // Lower-left airy puff gently above the distant green islet
-  float c2 = puffCloud(cp, vec2(mod(-0.10 + drift * 0.28 + 0.9, 1.8) - 0.9, 0.07), 0.105, sh);
+  float c2 = puffCloud(cp, vec2(mod(-0.22 + drift * 0.28 + 0.9, 1.8) - 0.9, 0.068), 0.085, sh);
   if (c2 > cl) { cl = c2; cShade = sh; }
   // Right-horizon billowing cloud bank rising behind the sailboat
-  float c3 = puffCloud(cp, vec2(mod(0.32 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.095), 0.145, sh);
+  float c3 = puffCloud(cp, vec2(mod(0.32 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.080), 0.118, sh);
   if (c3 > cl) { cl = c3; cShade = sh; }
   // Upper-right wispy puff near top-right fronds
   float c4 = puffCloud(cp, vec2(mod(0.34 + drift * 0.42 + 0.9, 1.8) - 0.9, 0.33), 0.100, sh);
   if (c4 > cl) { cl = c4; cShade = sh; }
 
+  // The low trade-wind bank has its own silhouette and slower parallax.
+  float a = cp.x * 18.0 - uTime * 0.008;
+  float bank = 0.008 + 0.006 * sin(a) + 0.004 * sin(2.6*a + 1.7) + 0.002 * sin(a*6.0);
+  sky = mix(sky, uCloudTop, (1.0 - smoothstep(bank, bank+0.012, cp.y)) * 0.48 * (1.0 - uStarStrength));
   vec3 cloudCol = mix(uCloudShade, uCloudTop, cShade);
   float nightDim = mix(1.0, 0.48, uStarStrength);
   sky = mix(sky, cloudCol * nightDim, cl * smoothstep(-0.01, 0.04, cp.y) * 0.94);
 
   // Soft sunlit coastal atmospheric mist just above horizon
-  sky = mix(sky, mix(uSkyHorizon, vec3(0.95, 0.99, 1.0), 0.22), exp(-t * 14.0) * 0.22 * aboveHor);
+  sky = mix(sky, mix(uSkyHorizon, vec3(0.95, 0.99, 1.0), 0.22 * (1.0 - uStarStrength)), exp(-t * 14.0) * 0.22 * aboveHor);
 
   // Below horizon fallback matches deep sea horizon color seamlessly (3D ocean plane renders cleanly over this!)
   vec3 outCol = mix(uSeaHorizon, sky, aboveHor);
@@ -180,6 +190,15 @@ void main() {
 // ──────────────────────────────────────────────────────────────────────────────
 // 2. REAL 3D PERSPECTIVE TURQUOISE LAGOON SHADER (World-space Voronoi Caustics + Curving Surf Foam!)
 // ──────────────────────────────────────────────────────────────────────────────
+const skyTopRef = new THREE.Color('#3b9eff');
+const skyMidRef = new THREE.Color('#74c8ff');
+const skyHorRef = new THREE.Color('#bdeaff');
+const seaDeepRef = new THREE.Color('#226eb6');
+const seaMidRef = new THREE.Color('#1ba9bd');
+const seaShallowRef = new THREE.Color('#4bdbcc');
+
+const wetShade = new THREE.Color('#6b6e8a');
+
 const OCEAN_VERT = /* glsl */ `
 varying vec3 vWorldPos;
 void main() {
@@ -200,6 +219,8 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uFoamColor;
 uniform vec3 uSunColor;
 uniform float uNightMix;
+uniform float uLightX;
+uniform float uGlitter;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -273,55 +294,51 @@ void main() {
   float farT = smoothstep(0.18, 0.78, depthT);
 
   // Luminous sunlit Caribbean turquoise gradient (linear space!)
-  vec3 shallowTint = mix(uSeaShallow, vec3(0.24, 0.86, 0.72), 0.28 * (1.0 - uNightMix));
+  vec3 shallowTint = mix(uSeaShallow, vec3(0.61, 0.84, 0.62), 0.46 * (1.0 - uNightMix));
   vec3 col = mix(shallowTint, uSeaMid, midT);
   col = mix(col, uSeaDeep, farT);
 
-  // Gentle organic sunlit swells & horizon ripples (soft, luminous, ZERO harsh diagonal stripes!)
-  float swell = noise(vec2(wx * 0.55 + uTime * 0.08, wz * 0.32 - uTime * 0.26));
-  col *= 0.92 + 0.15 * swell;
+  // Vary the scale along the viewing ray to keep short glitter strokes legible at the horizon.
+  float rangeZ = max(0.1, cameraPosition.z - wz);
+  vec2 uvSea = vec2((wx-cameraPosition.x)/rangeZ, 1.0/rangeZ);
+  float swell = noise(vec2(wx * 0.86 + uTime * 0.06, wz * 0.78 - uTime * 0.21));
+  vec2 flow = uvSea * vec2(55.0, 274.0) + vec2(uTime * 0.08, uTime * 0.46);
+  float cap = noise(flow + vec2(swell * 0.5, swell));
+  float ripple = noise(flow * vec2(2.1, 3.5) - vec2(0.1, uTime * 0.65));
+  col *= 0.78 + 0.25 * swell + 0.16 * cap;
+  col = mix(col, uSkyHorizon, 0.12 * smoothstep(0.50, 0.88, cap) * smoothstep(0.4, 3.0, seaDist));
 
-  // Subtle sun glints on mid-far lagoon surface
-  float ripple = sin(wz * 2.1 - uTime * 1.15 + noise(vec2(wx * 0.7, wz * 0.35)) * 3.8);
-  float glint = smoothstep(0.93, 0.996, ripple) * smoothstep(0.45, 0.78, noise(vec2(wx * 0.45 - uTime * 0.05, wz * 0.25)));
-  col = mix(col, mix(uFoamColor, uSunColor, 0.35), glint * 0.30 * smoothstep(0.05, 0.28, depthT) * (1.0 - smoothstep(0.55, 0.95, depthT)));
-
-  // ── SIGNATURE 3D PERSPECTIVE HEXAGONAL VORONOI SUNLIGHT CAUSTICS ON SHALLOW SANDBED!! ──
-  float causticZone = smoothstep(0.25, 1.15, seaDist) * (1.0 - smoothstep(6.2, 16.5, seaDist));
+  // One refracted, broken caustic layer under the water, fading before the deep channel.
+  float causticZone = smoothstep(0.18, 1.3, seaDist) * (1.0 - smoothstep(2.8, 9.0, seaDist));
   if (causticZone > 0.005) {
-    vec2 cUv = vec2(wx * 1.08, wz * 0.84 - uTime * 0.14);
-    float e1 = voronoiEdge(cUv, uTime * 0.85);
-    float e2 = voronoiEdge(cUv * 1.48 + vec2(3.1, -1.7), uTime * 0.68);
-    float web1 = smoothstep(0.135, 0.015, e1);
-    float web2 = smoothstep(0.115, 0.012, e2) * 0.40;
-    float caustic = clamp(web1 + web2, 0.0, 1.0) * causticZone * (1.0 - uNightMix * 0.74);
-    // Warm sunlit creamy-mint caustics dancing brightly on crystal turquoise water!
-    vec3 causticGlow = mix(vec3(0.88, 0.98, 0.68), uSunColor, 0.38);
-    col += causticGlow * caustic * 0.62;
+    vec2 p = vec2(wx * 1.32, wz * 1.15 - uTime * 0.10);
+    p += vec2(swell, cap * 0.42 + 0.13*sin(wx*5.0 + uTime)) * 0.74;
+    float edge = voronoiEdge(p, uTime * 0.62);
+    float lace = (1.0 - smoothstep(0.01, 0.13, edge)) * smoothstep(0.26, 0.86, ripple);
+    col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.25;
   }
 
-  // ── LACY WHITE FOAMING SURF BREAK ALONG THE CURVING SHORELINE! ──
-  float laceNoise = fbm(vec2(wx * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
-  float fineBubbles = fbm(vec2(wx * 7.8 - uTime * 0.14, seaDist * 7.2 + uTime * 0.24));
-  float foamWave = seaDist + (laceNoise - 0.5) * 0.42;
-  // Crisp snowy scalloped frothy surf lip curling naturally onto the wet beach sand!
-  float mainLip = smoothstep(-0.04, 0.14, foamWave) * (1.0 - smoothstep(0.28, 0.68, foamWave));
-  float lacyCut = smoothstep(0.22, 0.56, mainLip * 1.48 + laceNoise * 0.38 + fineBubbles * 0.18) * mainLip;
-  // Secondary gentle rolling breaker foam ripple slightly further out in the shallows
-  float secWave = seaDist - 1.12 + sin(wx * 1.35 - uTime * 0.85) * 0.16 + (laceNoise - 0.5) * 0.28;
-  float secFoam = smoothstep(-0.06, 0.05, secWave) * (1.0 - smoothstep(0.09, 0.34, secWave)) * smoothstep(0.34, 0.66, laceNoise) * 0.66;
-  // Frothy bubbly lacy trail right behind the surf crest
-  float veil = smoothstep(0.14, 0.52, foamWave) * (1.0 - smoothstep(0.75, 1.42, foamWave)) * smoothstep(0.42, 0.72, fineBubbles) * 0.44;
+  float path = exp(-pow(abs(uvSea.x-uLightX) / (0.025 + uvSea.y * 0.33), 2.0));
+  float glints = smoothstep(0.735,0.865, ripple * 0.71 + cap * 0.29);
+  vec3 skyGlint = mix(uSunColor, vec3(0.63,0.84,1.0), uNightMix);
+  col += skyGlint * (0.072 * path + glints * (0.25 + path * 2.0)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
 
-  float foamAmt = clamp(lacyCut * 1.08 + secFoam + veil, 0.0, 0.99);
-  col = mix(col, uFoamColor, foamAmt);
+  // A thin scalloped lip, draining holes and a second broken wave.
+  float laceNoise = fbm(vec2(wx * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
+  float foamWave = seaDist + (laceNoise - 0.5) * 0.44 + sin(wx * 5.0 + uTime) * 0.065;
+  float mainLip = smoothstep(-0.04, 0.07, foamWave) * (1.0 - smoothstep(0.12, 0.61, foamWave));
+  float holes = noise(vec2(wx * 18.0, seaDist * 9.0 - uTime * 0.58));
+  float lacyCut = mainLip * (1.0 - 0.79 * smoothstep(0.40, 0.67, holes) * smoothstep(0.1, 0.3, foamWave));
+  float breaker = abs(foamWave - 0.98 + sin(wx*4.2 + uTime*0.7)*0.14);
+  float foamAmt = clamp(lacyCut + (1.0 - smoothstep(0.015,0.12,breaker)) * smoothstep(0.37,0.64,laceNoise)*0.65, 0.0,1.0);
+  col = mix(col, uFoamColor * 1.18, foamAmt);
 
   // Soft atmospheric perspective blending cleanly into the sky horizon at z -> -45!
-  float horFog = smoothstep(0.68, 1.0, clamp(seaDist / 41.0, 0.0, 1.0));
+  float horFog = smoothstep(0.42, 1.0, clamp(seaDist / 41.0, 0.0, 1.0));
   col = mix(col, mix(uSeaDeep, uSkyHorizon, 0.32), horFog * 0.65);
 
   // Water strictly begins INSIDE/BEHIND the white lacy surf lip (ZERO raw blue hairline ahead of foam!)
-  float waterAlpha = smoothstep(0.10, 0.40, foamWave);
+  float waterAlpha = smoothstep(0.05, 0.23, foamWave);
   float alpha = clamp(max(waterAlpha * 0.95, foamAmt * 0.98), 0.0, 1.0);
   if (alpha < 0.01) discard;
 
@@ -348,14 +365,14 @@ void main() {
   float shoreDist = wz - sz;
 
   // Glossy sky-reflecting wet strip strongest right under the crab & just in front of the surf foam!
-  float band = smoothstep(-0.18, 0.14, shoreDist) * (1.0 - smoothstep(0.42, 1.38, shoreDist));
+  float band = smoothstep(-0.28, 0.01, shoreDist) * (1.0 - smoothstep(0.44, 0.8, shoreDist + 0.06*sin(wx*6.0+uTime)));
   if (band < 0.01) discard;
 
   // Slightly wider reflective mirror tide pool on the right side (under our coral crab, like ref_3d_beach_lobby_v2!)
   float rightPool = smoothstep(-0.4, 0.55, wx) * 0.35 + 0.65;
   float sheen = smoothstep(0.0, 0.65, 1.0 - abs(shoreDist - 0.32) * 1.15);
-  vec3 col = mix(uWetSandBase, uSkyReflect, 0.36 + sheen * 0.26);
-  float alpha = band * rightPool * 0.62;
+  vec3 col = mix(uWetSandBase, uSkyReflect, 0.32 + sheen * 0.24);
+  float alpha = band * rightPool * 0.86;
 
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
@@ -394,13 +411,13 @@ void main() {
   float h = clamp((vLocalPos.y - 0.06) / 1.32, 0.0, 1.0);
   // Rich backlit Pixar golden-honey lager (calibrated linear space -> vibrant honey amber after sRGB encoding!)
   vec3 deepCaramel = vec3(0.30, 0.050, 0.001);
-  vec3 honeyAmber = vec3(0.74, 0.195, 0.003);
-  vec3 sunlitGold = vec3(0.98, 0.43, 0.014);
+  vec3 honeyAmber = vec3(0.55, 0.095, 0.001);
+  vec3 sunlitGold = vec3(0.98, 0.31, 0.004);
   vec3 brightCore = vec3(1.00, 0.66, 0.055);
 
   vec3 baseCol = mix(honeyAmber, sunlitGold, smoothstep(0.0, 0.78, h));
   // Glowing sunlit translucent honey core where beach light pours through the center of the bottle!
-  vec3 col = mix(baseCol, brightCore, pow(ndv, 1.40) * 0.64);
+  vec3 col = mix(baseCol, brightCore, pow(ndv, 2.4) * 0.40);
   // Rich caramelized Beer-Lambert rim thickness along glass walls
   col = mix(col, deepCaramel, fresnel * 0.76);
 
@@ -413,7 +430,7 @@ void main() {
   col = mix(col, vec3(1.0, 0.78, 0.24), meniscus * 0.55);
 
   // Rich luminous translucency (~0.84 core -> 0.97 edges) so honey color stays juicy while bubbles sparkle crisply!
-  float alpha = mix(0.84, 0.97, fresnel * 0.78 + (1.0 - h) * 0.10);
+  float alpha = mix(0.975, 0.99, fresnel * 0.78 + (1.0 - h) * 0.10);
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
 }
@@ -430,7 +447,7 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(vViewDir);
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndv, 2.8);
+  float fresnel = pow(1.0 - ndv, 1.72);
 
   // Razor-crisp curved studio sunlight reflection ribbons along left & right glass silhouette
   vec3 L1 = normalize(vec3(-0.78, 0.36, 0.50));
@@ -445,16 +462,16 @@ void main() {
   float neckZone = smoothstep(1.36, 1.54, vLocalPos.y);
   float lipRing = smoothstep(1.86, 1.93, vLocalPos.y) * (1.0 - smoothstep(1.945, 1.96, vLocalPos.y));
   float edgeRefract = pow(1.0 - ndv, 2.2) * (0.42 + 0.58 * neckZone);
-  float deepRim = pow(1.0 - ndv, 3.8);
+  float deepRim = pow(1.0 - ndv, 2.6);
 
-  vec3 skyTint = vec3(0.62, 0.86, 0.98);
-  vec3 darkGlass = vec3(0.11, 0.30, 0.42);
-  vec3 specWhite = vec3(1.0, 0.99, 0.96);
+  vec3 skyTint = vec3(0.38, 0.70, 0.78);
+  vec3 darkGlass = vec3(0.018, 0.068, 0.115);
+  vec3 specWhite = vec3(1.75, 1.70, 1.54);
   vec3 baseGlass = mix(skyTint, darkGlass, clamp(edgeRefract * 0.72 + deepRim * 0.55 + lipRing * 0.45, 0.0, 0.92));
   vec3 glassCol = mix(baseGlass, specWhite, clamp(spec1 * 1.15 + spec2 * 0.92 + lipRing * 0.38, 0.0, 1.0));
 
   float alpha = clamp(
-    0.04 + fresnel * (0.46 + neckZone * 0.36) + deepRim * 0.30 + spec1 * 0.92 + spec2 * 0.68 + lipRing * 0.76,
+    0.025 + fresnel * (0.65 + neckZone * 0.49) + deepRim * 0.30 + spec1 * 0.92 + spec2 * 0.68 + lipRing * 0.76,
     0.0,
     0.95
   );
@@ -495,14 +512,14 @@ function makeCreamySandTextures(): { map: THREE.CanvasTexture; normalMap: THREE.
   for (let i = 0; i < 22000; i++) {
     const x = rnd() * 512;
     const y = rnd() * 512;
-    const r = 0.5 + rnd() * 1.15;
+    const r = 0.5 + rnd() * 1.65;
     const pick = rnd();
     ctx.fillStyle =
       pick > 0.84
         ? 'rgba(255, 250, 236, 0.55)'
         : pick > 0.42
           ? 'rgba(224, 186, 134, 0.24)'
-          : 'rgba(196, 152, 102, 0.18)';
+          : 'rgba(164, 106, 66, 0.34)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -516,10 +533,10 @@ function makeCreamySandTextures(): { map: THREE.CanvasTexture; normalMap: THREE.
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(5.5, 5.5);
+  map.repeat.set(9.5, 13);
 
   const normalMap = heightCanvasToNormalTexture(cH, 1.35);
-  normalMap.repeat.set(5.5, 5.5);
+  normalMap.repeat.set(9.5, 13);
   return { map, normalMap };
 }
 
@@ -552,46 +569,6 @@ function makeSoftBlobTexture(rgbaInner: string, rgbaOuter: string): THREE.Canvas
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
-
-/** Delicate feathered tropical palm-frond shadow dappled onto the lower-left foreground sand! */
-function makePalmShadowTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(256, 256);
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 256);
-  ctx.save();
-  ctx.filter = 'blur(5px)';
-  ctx.fillStyle = 'rgba(130, 90, 52, 0.30)';
-
-  const drawFrondShadow = (ox: number, oy: number, angle: number, len: number) => {
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.rotate(angle);
-    // Thin stem
-    ctx.fillRect(0, -3, len, 6);
-    // Feathered narrow leaflets on both sides
-    for (let i = 1; i <= 8; i++) {
-      const t = i / 8.5;
-      const lx = t * len;
-      const leafLen = (32 + Math.sin(t * Math.PI) * 34);
-      for (const side of [-1, 1]) {
-        ctx.save();
-        ctx.translate(lx, 0);
-        ctx.rotate(side * 0.72);
-        ctx.beginPath();
-        ctx.ellipse(leafLen * 0.5, 0, leafLen * 0.52, 6.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-    ctx.restore();
-  };
-
-  drawFrondShadow(8, 244, -0.82, 185);
-  drawFrondShadow(12, 248, -0.38, 170);
-  drawFrondShadow(-8, 224, -1.16, 155);
-  ctx.restore();
-  return new THREE.CanvasTexture(c);
 }
 
 function makeBeerLabelTexture(): THREE.CanvasTexture {
@@ -695,6 +672,7 @@ export class BeachLobbyScene {
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly oceanUniforms: Record<string, THREE.IUniform>;
   private readonly wetSandUniforms: Record<string, THREE.IUniform>;
+  private readonly beachScatter: THREE.Mesh;
   private readonly coasterGroup: THREE.Group;
   private readonly bottleGroup: THREE.Group;
   private readonly beerLiquidUniforms = { uTime: { value: 0 } };
@@ -719,6 +697,7 @@ export class BeachLobbyScene {
 
   constructor(envMap: THREE.Texture) {
     this.scene.environment = envMap;
+    this.scene.fog = new THREE.Fog(0xc7edff, 10, 81);
 
     // 1. Live Procedural Sky + Volumetric ACNH Clouds + True Circular Sun/Moon/Stars
     this.bgUniforms = {
@@ -728,7 +707,7 @@ export class BeachLobbyScene {
       uSkyTop: { value: new THREE.Color('#3b9eff') },
       uSkyMid: { value: new THREE.Color('#74c8ff') },
       uSkyHorizon: { value: new THREE.Color('#bdeaff') },
-      uSeaHorizon: { value: new THREE.Color('#198be0') },
+      uSeaHorizon: { value: new THREE.Color('#226eb6') },
       uCloudTop: { value: new THREE.Color('#ffffff') },
       uCloudShade: { value: new THREE.Color('#c8e0fb') },
       uSunColor: { value: new THREE.Color('#fff5cc') },
@@ -751,7 +730,7 @@ export class BeachLobbyScene {
 
     // 2. Warm Balanced Pixar Coastal Sunlight (creamy sunlit champagne beach, crisp shadows!)
     this.keyLight = new THREE.DirectionalLight(0xfff6e6, 1.72);
-    this.keyLight.position.set(-4.2, 6.2, 4.4);
+    this.keyLight.position.set(-4.1, 6.2, -3.45);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
     this.keyLight.shadow.camera.left = -3.2;
@@ -759,11 +738,13 @@ export class BeachLobbyScene {
     this.keyLight.shadow.camera.top = 3.2;
     this.keyLight.shadow.camera.bottom = -3.2;
     this.keyLight.shadow.bias = -0.0005;
-    this.keyLight.shadow.radius = 3.5;
+    this.keyLight.shadow.radius = 2.1;
+    this.keyLight.shadow.normalBias = 0.005;
+    this.keyLight.shadow.camera.far = 18;
     this.scene.add(this.keyLight);
 
-    const rim = new THREE.DirectionalLight(0xc2f6ff, 0.58);
-    rim.position.set(3.8, 2.8, -4.8);
+    const rim = new THREE.DirectionalLight(0xffebcc, 0.46);
+    rim.position.set(2.5, 2.3, 5.0);
     this.scene.add(rim);
 
     this.hemiLight = new THREE.HemisphereLight(0xdcf5ff, 0xe0ba8c, 0.82);
@@ -781,6 +762,8 @@ export class BeachLobbyScene {
       uFoamColor: { value: new THREE.Color('#ffffff') },
       uSunColor: { value: new THREE.Color('#fff5cc') },
       uNightMix: { value: 0 },
+      uLightX: { value: 0 },
+      uGlitter: { value: 0 },
     };
     const oceanMat = new THREE.ShaderMaterial({
       vertexShader: OCEAN_VERT,
@@ -810,7 +793,8 @@ export class BeachLobbyScene {
       map: sandTex.map,
       normalMap: sandTex.normalMap,
       normalScale: new THREE.Vector2(0.45, 0.45),
-      color: 0xf7e1b5,
+      color: 0xfff1dd,
+      envMapIntensity: 0.27,
       roughness: 0.90,
       metalness: 0.0,
     });
@@ -847,16 +831,17 @@ export class BeachLobbyScene {
     this.scene.add(wetSand);
 
     // 6. SOFT DAPPLED FEATHERED PALM-FROND SHADOW ON LOWER-LEFT FOREGROUND SAND!
-    this.palmShadowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.35, 2.15),
-      new THREE.MeshBasicMaterial({
-        map: makePalmShadowTexture(),
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    this.palmShadowMesh.rotation.x = -Math.PI / 2;
-    this.palmShadowMesh.position.set(-0.62, this.getSandY(-0.62, 2.38) + 0.018, 2.38);
+    // Follow the dune height. A flat horizontal receiver intersects the sloped beach.
+    const shadeGeo = new THREE.PlaneGeometry(1.25, 1.09, 20, 16);
+    shadeGeo.rotateX(-Math.PI / 2);
+    const shade = shadeGeo.attributes.position;
+    for (let i = 0; i < shade.count; i++) {
+      shade.setY(i, this.getSandY(shade.getX(i) - 0.34, shade.getZ(i) + 1.56) + 0.012);
+    }
+    this.palmShadowMesh = new THREE.Mesh(shadeGeo, new THREE.MeshBasicMaterial({
+      map: makePalmShadowTexture(), transparent: true, depthWrite: false,
+    }));
+    this.palmShadowMesh.position.set(-0.34, 0, 1.56);
     this.palmShadowMesh.renderOrder = 1;
     this.scene.add(this.palmShadowMesh);
 
@@ -865,29 +850,55 @@ export class BeachLobbyScene {
     const bottleZ = 0.42;
     const groundY = this.getSandY(bottleX, bottleZ);
     this.coasterGroup = this.buildDriftwoodCoaster();
-    this.coasterGroup.position.set(bottleX + 0.03, groundY + 0.004, bottleZ + 0.02);
-    this.coasterGroup.rotation.set(0.04, 0.24, -0.02);
+    this.coasterGroup.position.set(bottleX + 0.03, groundY - 0.016, bottleZ + 0.02);
+    this.coasterGroup.rotation.set(-0.058, 0.46, -0.016);
     this.scene.add(this.coasterGroup);
 
     // 8. HERO SLENDER STUDIO-GLASS BACKLIT GOLDEN BEER BOTTLE + 90 FIZZY BUBBLES + SCULPTED JUICY LIME WEDGE!
     this.bottleGroup = this.buildBeerBottle();
     this.bottleGroup.scale.setScalar(0.50);
-    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.044, bottleZ + 0.01);
+    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.049, bottleZ + 0.01);
     this.bottleGroup.rotation.set(0.02, 0.22, -0.105);
     this.scene.add(this.bottleGroup);
 
     // 9. SCULPTED PEARLESCENT FLUTED SCALLOP SHELL & PLUMP ORGANIC 5-ARM STARFISH tilted cleanly toward camera!
     this.scallop = this.buildScallopShell();
     this.scallop.scale.setScalar(0.62);
-    this.scallop.position.set(bottleX + 0.27, this.getSandY(bottleX + 0.27, bottleZ + 0.18) + 0.036, bottleZ + 0.18);
+    this.scallop.position.set(bottleX + 0.27, this.getSandY(bottleX + 0.27, bottleZ + 0.18) + 0.046, bottleZ + 0.18);
     this.scallop.rotation.set(0.74, 0.32, -0.14);
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
     this.starfish.scale.setScalar(0.50);
-    this.starfish.position.set(bottleX + 0.42, this.getSandY(bottleX + 0.42, bottleZ + 0.22) + 0.022, bottleZ + 0.22);
+    this.starfish.position.set(bottleX + 0.42, this.getSandY(bottleX + 0.42, bottleZ + 0.22) + 0.035, bottleZ + 0.22);
     this.starfish.rotation.set(0.46, -0.34, 0.14);
     this.scene.add(this.starfish);
+
+    // Small fragments of shell and fallen blossoms clustered along the high-water line.
+    const fragments: THREE.BufferGeometry[] = [];
+    const colors = [0xd38956, 0xffeee0, 0xfaac7b, 0xc08958];
+    for (const [x, z, count] of [[-0.51, 0.92, 5], [0.18, 0.84, 6], [0.52, 0.33, 4], [0.34, 1.15, 3]]) {
+      for (let j = 0; j < count; j++) {
+        const px = x + 0.067 * Math.sin(j * 2.3 + x) + j * 0.018;
+        const pz = z + 0.11 * Math.cos(j * 1.74 + z);
+        const r = (0.019 + 0.006 * Math.sin(z * 13 + j)) / (1 + 0.38 * j);
+        const chip = buildSculptedCoastalBoulderGeo(r, r * 0.58, r * 0.72, j + 4);
+        const tint = new THREE.Color(colors[j % colors.length]);
+        const c = chip.getAttribute('color');
+        for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i)*tint.r, c.getY(i)*tint.g, c.getZ(i)*tint.b);
+        chip.translate(px, this.getSandY(px, pz), pz);
+        fragments.push(chip);
+      }
+    }
+    const blossom = buildAcnhWildflowerGeo(0xff8570, 0xffde68);
+    blossom.scale(0.54, 0.54, 0.54);
+    blossom.rotateX(0.39);
+    blossom.translate(0.227, this.getSandY(0.227, 0.47) + 0.012, 0.47);
+    fragments.push(blossom);
+    this.beachScatter = new THREE.Mesh(mergeSculptedGeos(fragments), makeAcnhMat({ vertexColors: true, roughness: 0.84 }));
+    this.beachScatter.castShadow = this.beachScatter.receiveShadow = true;
+    this.scene.add(this.beachScatter);
+    for (const g of fragments) g.dispose();
 
     // 9B. REAL RIGGED 3D CORAL CRAB PATROLLING THE GLOSSY WET TIDE STRIP (claws, tripod legs, footprints & tap jump!)
     this.crab = new BeachCrabActor();
@@ -895,12 +906,12 @@ export class BeachLobbyScene {
 
     // 10. DISTANT ACNH TERRACED-CLIFF TROPICAL ISLET (left) & CRISP WHITE SAILBOAT (right) — SITTING DIRECTLY ON y = 0 OCEAN!!
     this.island = this.buildDistantIsland();
-    this.island.scale.setScalar(1.32);
-    this.island.position.set(-4.72, -0.02, -21.2);
+    this.island.scale.setScalar(0.88);
+    this.island.position.set(-3.70, -0.02, -21.2);
     this.scene.add(this.island);
 
     this.sailboat = this.buildSailboat();
-    this.sailboat.scale.setScalar(1.38);
+    this.sailboat.scale.setScalar(0.94);
     this.sailboat.position.set(2.95, 0.0, -23.0);
     this.scene.add(this.sailboat);
 
@@ -935,8 +946,8 @@ export class BeachLobbyScene {
   private positionCornerPalms(aspect: number): void {
     // At z = 0.90 (dist 4.55 from cam z = 5.45), fov = 36 deg -> halfH = 4.55 * tan(18) = 1.478, halfW = halfH * aspect
     const halfW = 1.478 * Math.max(0.42, Math.min(0.75, aspect));
-    this.palmLeft.position.set(-halfW * 0.96, 2.44, 0.90);
-    this.palmRight.position.set(halfW * 1.04, 2.54, 0.90);
+    this.palmLeft.position.set(-halfW * 1.015, 2.51, 0.90);
+    this.palmRight.position.set(halfW * 1.10, 2.55, 0.90);
   }
 
   /** Builds a sculpted 3-plank weathered coastal driftwood coaster (organic rounded bevels, wood knots, normalMap, sand nestle & golden backlit glow)! */
@@ -949,13 +960,13 @@ export class BeachLobbyScene {
     const baseShad = new THREE.Mesh(
       new THREE.PlaneGeometry(0.96, 0.62),
       new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(122, 86, 48, 0.44)', 'rgba(122, 86, 48, 0.14)'),
+        map: makeSoftBlobTexture('rgba(79, 44, 30, 0.72)', 'rgba(107, 56, 31, 0.47)'),
         transparent: true,
         depthWrite: false,
       }),
     );
     baseShad.rotation.x = -Math.PI / 2;
-    baseShad.position.set(0.03, 0.002, 0.03);
+    baseShad.position.set(0.012, 0.026, 0.012);
     baseShad.renderOrder = 1;
     grp.add(baseShad);
 
@@ -963,7 +974,7 @@ export class BeachLobbyScene {
     const zOffsets = [-0.152, 0.0, 0.154];
     const lengths = [0.68, 0.72, 0.66];
     const widths = [0.132, 0.138, 0.130];
-    const thicks = [0.046, 0.050, 0.044];
+    const thicks = [0.058, 0.063, 0.055];
     const yRot = [0.022, -0.015, 0.026];
     const xJit = [-0.014, 0.008, -0.006];
 
@@ -972,7 +983,7 @@ export class BeachLobbyScene {
         {
           map: wood.map,
           normalMap: wood.normalMap,
-          normalScale: new THREE.Vector2(0.85, 0.85),
+          normalScale: new THREE.Vector2(0.68, 0.68),
           color: plankTints[i],
           vertexColors: true,
           roughness: 0.84,
@@ -1019,7 +1030,7 @@ export class BeachLobbyScene {
       [-0.31, -0.02, 0.07, 0.14],
     ] as Array<[number, number, number, number]>) {
       const drift = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), sandDriftMat);
-      drift.scale.set(rx, 0.022, rz);
+      drift.scale.set(rx, 0.012, rz);
       drift.position.set(sx, 0.0, sz);
       drift.receiveShadow = true;
       grp.add(drift);
@@ -1029,13 +1040,13 @@ export class BeachLobbyScene {
     const glowMat = new THREE.MeshBasicMaterial({
       map: makeRadialGlowTexture(),
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.53,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.44), glowMat);
     glowPlane.rotation.x = -Math.PI / 2;
-    glowPlane.position.set(-0.04, 0.060, -0.01);
+    glowPlane.position.set(0.067, 0.078, 0.018);
     glowPlane.renderOrder = 3;
     grp.add(glowPlane);
 
@@ -1117,6 +1128,7 @@ export class BeachLobbyScene {
       side: THREE.FrontSide,
     });
     const liqMesh = new THREE.Mesh(liqGeo, liqMat);
+    liqMesh.castShadow = true;
     liqMesh.renderOrder = 3;
     grp.add(liqMesh);
 
@@ -1194,6 +1206,7 @@ export class BeachLobbyScene {
     }
     foamGeo.computeVertexNormals();
     const foamMesh = new THREE.Mesh(foamGeo, foamMat);
+    foamMesh.castShadow = true;
     foamMesh.renderOrder = 5;
     grp.add(foamMesh);
 
@@ -1393,9 +1406,10 @@ export class BeachLobbyScene {
       {
         map: foliageTex.map,
         normalMap: foliageTex.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
+        normalScale: new THREE.Vector2(0.40, 0.40),
+        color: 0x9cddab,
         vertexColors: true,
-        roughness: 0.66,
+        roughness: 0.72,
       },
       0.10,
       0.08,
@@ -1462,7 +1476,7 @@ export class BeachLobbyScene {
     for (const g of turfGeos) g.dispose();
 
     // Iconic Curved Sculpted Ringed Coconut Palm perched on the left bluff crest (batched fronds -> 2 DC instead of 16!)
-    const palmX = -0.62;
+    const palmX = -0.16;
     const palmCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(palmX, 0.94, 0.08),
       new THREE.Vector3(palmX + 0.06, 1.34, 0.10),
@@ -1512,12 +1526,12 @@ export class BeachLobbyScene {
       tr.dispose();
 
       const cr = buildSculptedAcnhTreeCrownGeo(sc, seed);
-      foliageGeos.push(placeSculptedGeo(cr, [tx, ty + 0.08 * sc, tz]));
+      foliageGeos.push(placeSculptedGeo(cr, [tx, ty + 0.28 * sc, tz]));
       cr.dispose();
     };
-    addAcnhTree(0.46, 0.88, -0.06, 1.12, 1);
-    addAcnhTree(1.36, 0.62, -0.18, 0.86, 5);
-    addAcnhTree(2.26, 0.38, -0.30, 0.60, 11);
+    addAcnhTree(0.74, 0.88, -0.09, 0.79, 1);
+    addAcnhTree(1.36, 0.62, -0.18, 0.76, 5);
+    addAcnhTree(2.26, 0.38, -0.30, 0.54, 11);
 
     for (const [bx, by, bz, bs] of [
       [-0.08, 0.96, 0.42, 0.36],
@@ -1597,7 +1611,7 @@ export class BeachLobbyScene {
         normalScale: new THREE.Vector2(0.75, 0.75),
         vertexColors: true,
         emissive: new THREE.Color(0x4a7d12),
-        emissiveIntensity: 0.24, // warm backlit sunlit tropical leaf translucency!
+        emissiveIntensity: 0.16, // warm backlit sunlit tropical leaf translucency!
         roughness: 0.44,
         side: THREE.DoubleSide,
       },
@@ -1609,7 +1623,7 @@ export class BeachLobbyScene {
     if (side < 0) {
       // Continuous sculpted ringed coconut palm trunk curving gracefully into the upper-left corner (ZERO Lego cans!)
       const trunkCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.22, -0.88, -0.06),
+        new THREE.Vector3(-0.44, -1.35, -0.06),
         new THREE.Vector3(-0.14, -0.48, -0.05),
         new THREE.Vector3(-0.04, -0.10, -0.03),
         new THREE.Vector3(0.06, 0.26, -0.01),
@@ -1666,7 +1680,7 @@ export class BeachLobbyScene {
     this.coasterGroup.visible = isLobby;
     this.bottleGroup.visible = isLobby;
     this.scallop.visible = isLobby;
-    this.starfish.visible = isLobby;
+    this.starfish.visible = this.beachScatter.visible = isLobby;
     this.palmLeft.visible = isLobby;
     this.palmRight.visible = isLobby;
     this.palmShadowMesh.visible = isLobby;
@@ -1716,20 +1730,15 @@ export class BeachLobbyScene {
   applyWeather(w: BlendedWeather): void {
     // Preserve radiant Pixar turquoise-cerulean palette during bright daytime, while adapting seamlessly to sunset/rain/night!
     const dayBoost = Math.max(0, 1 - w.starStrength * 1.4 - w.petalStrength * 1.1 - w.rainStrength * 1.1);
-    const skyTopRef = new THREE.Color('#3b9eff');
-    const skyMidRef = new THREE.Color('#74c8ff');
-    const skyHorRef = new THREE.Color('#bdeaff');
-    const seaDeepRef = new THREE.Color('#198be0');
-    const seaMidRef = new THREE.Color('#1cc4cf');
-    const seaShallowRef = new THREE.Color('#4decd9');
 
     this.bgUniforms.uSkyTop.value.copy(w.skyTop).lerp(skyTopRef, dayBoost * 0.72);
     this.bgUniforms.uSkyMid.value.copy(w.skyMid).lerp(skyMidRef, dayBoost * 0.72);
     this.bgUniforms.uSkyHorizon.value.copy(w.skyLow).lerp(skyHorRef, dayBoost * 0.65);
-    this.bgUniforms.uCloudTop.value.copy(w.cloudTop);
+    this.scene.fog?.color.copy(this.bgUniforms.uSkyHorizon.value);
+    this.bgUniforms.uCloudTop.value.copy(w.cloudTop).multiplyScalar(1.20);
     this.bgUniforms.uCloudShade.value.copy(w.cloudShade);
     this.bgUniforms.uSunColor.value.copy(w.sunColor);
-    this.bgUniforms.uSunPos.value.set(w.sunX, w.sunY);
+    this.bgUniforms.uSunPos.value.set(w.sunX, w.sunY * 0.91);
     this.bgUniforms.uSunStrength.value = w.sunStrength;
     this.bgUniforms.uMoonPos.value.set(w.moonX, w.moonY);
     this.bgUniforms.uMoonStrength.value = w.moonStrength;
@@ -1742,14 +1751,21 @@ export class BeachLobbyScene {
     this.oceanUniforms.uFoamColor.value.copy(w.foamColor);
     this.oceanUniforms.uSunColor.value.copy(w.sunColor);
     this.oceanUniforms.uNightMix.value = w.starStrength;
+    this.oceanUniforms.uLightX.value = (w.sunX * w.sunStrength + w.moonX * w.moonStrength)
+      / Math.max(0.001, w.sunStrength + w.moonStrength)
+      * Math.min(1.10, this.camera.aspect * 1.02) * 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    this.oceanUniforms.uGlitter.value = Math.min(1, w.sunStrength * 2.1 + w.moonStrength * 0.5);
 
     this.bgUniforms.uSeaHorizon.value.copy(this.oceanUniforms.uSeaDeep.value);
 
     this.wetSandUniforms.uSkyReflect.value.copy(this.bgUniforms.uSkyHorizon.value);
-    this.wetSandUniforms.uWetSandBase.value.set('#deb98a').lerp(new THREE.Color('#6b6e8a'), w.starStrength * 0.55);
+    this.wetSandUniforms.uWetSandBase.value.set('#aa6c4d').lerp(wetShade, w.starStrength * 0.55);
 
     this.keyLight.color.copy(w.vistaSunColor);
-    this.keyLight.intensity = Math.max(1.10, Math.min(1.82, w.vistaSunInt * 0.74));
+    this.keyLight.intensity = w.vistaSunInt * 1.035;
+    this.keyLight.position.x = w.keyPos.x * 0.74;
+    (this.palmShadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.69 * dayBoost;
+    this.hemiLight.intensity = w.vistaHemiInt * 0.85;
     this.hemiLight.color.copy(w.vistaHemiSky);
     this.hemiLight.groundColor.copy(w.vistaHemiGround);
   }
@@ -1766,8 +1782,8 @@ export class BeachLobbyScene {
     if (this.mode === 'lobby') {
       const swayX = Math.sin(this.clock * 0.42) * 0.032;
       const swayY = Math.cos(this.clock * 0.36) * 0.012;
-      this.camera.position.set(0.0 + swayX, 0.88 + swayY, 5.45);
-      this.camera.lookAt(0.0, 0.80, -4.6);
+      this.camera.position.set(0.0 + swayX, 1.16 + swayY, 5.45);
+      this.camera.lookAt(0.0, 0.56, -4.6);
     } else {
       const swayX = Math.sin(this.clock * 0.35) * 0.05;
       this.camera.position.set(swayX, 1.02, 5.10);
@@ -1809,15 +1825,15 @@ export class BeachLobbyScene {
     }
 
     // Distant sailboat gently gliding & bobbing RIGHT ON the 3D ocean horizon!
-    this.sailboat.position.x = 2.95 + Math.sin(this.clock * 0.14) * 0.55;
-    this.sailboat.position.y = 0.0 + Math.sin(this.clock * 2.1) * 0.025;
+    this.sailboat.position.x = 2.48 + Math.sin(this.clock * 0.14) * 0.55;
+    this.sailboat.position.y = -0.055 + Math.sin(this.clock * 2.1) * 0.025;
     this.sailboat.rotation.z = Math.sin(this.clock * 1.7) * 0.04;
 
     // Gentle tropical sea breeze sway on corner botanical palms & foreground dappled shadow
     const swayL = Math.sin(this.clock * 1.15) * 0.028;
     this.palmLeft.rotation.z = swayL;
     this.palmRight.rotation.z = Math.cos(this.clock * 1.08 + 0.5) * 0.028;
-    this.palmShadowMesh.rotation.z = swayL * 0.6;
+    this.palmShadowMesh.position.x = -0.34 + swayL * 0.9;
 
     // Live rigged 3D coral crab scuttling along the glossy wet tide strip & waving claws!
     this.crab.update(cdt, {
@@ -1827,15 +1843,9 @@ export class BeachLobbyScene {
   }
 
   render(renderer: THREE.WebGLRenderer): void {
-    const prevAuto = renderer.autoClear;
-    renderer.setRenderTarget(null);
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, this.viewW, this.viewH);
-    renderer.autoClear = false;
-    renderer.clear(true, true, true);
+    // The composer has already cleared the full-size HDR target.
     renderer.render(this.bgScene, this.bgCam);
     renderer.clearDepth();
     renderer.render(this.scene, this.camera);
-    renderer.autoClear = prevAuto;
   }
 }

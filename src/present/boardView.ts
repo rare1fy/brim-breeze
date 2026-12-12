@@ -355,8 +355,14 @@ export class SalonBoardView {
     );
   }
 
+  private guestLevel = 1;
+
   setVistaTheme(id: VistaThemeId): void {
+    const before = this.vista.getTheme();
     this.vista.setTheme(id);
+    if (before !== id && (before === 'bamboo_cove' || id === 'bamboo_cove')) {
+      this.setLevelGuest(this.guestLevel, false);
+    }
   }
 
   getVistaTheme(): VistaThemeId {
@@ -415,12 +421,18 @@ export class SalonBoardView {
 
   /** Selects the per-level non-Shiba café guest peeking half-body behind the bar counter. */
   setLevelGuest(levelId: number, animateEntrance = true): GuestAnimalId {
-    const id = this.cafeGuest.setGuestForLevel(levelId, animateEntrance);
+    this.guestLevel = levelId;
+    if (this.vista.getTheme() === 'bamboo_cove') {
+      this.cafeGuest.setGuestById('red_panda', animateEntrance);
+    } else {
+      this.cafeGuest.setGuestForLevel(levelId, animateEntrance);
+    }
+    const id = this.cafeGuest.getActiveId();
     this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
     return id;
   }
 
-  /** Direct QA override to inspect any of the 5 non-Shiba guests behind the counter. */
+  /** Direct QA override to inspect any of the 6 non-Shiba guests behind the counter. */
   setGuestById(id: GuestAnimalId): void {
     this.cafeGuest.setGuestById(id, false);
     this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
@@ -689,7 +701,7 @@ export class SalonBoardView {
   slotWorldPos(row: number, col: number, slot: number): THREE.Vector3 {
     const base = this.cellWorldPos(row, col);
     const [ox, oz] = SLOT_OFFSETS[slot] ?? [0, 0];
-    return new THREE.Vector3(base.x + ox, 0.068, base.z + oz);
+    return new THREE.Vector3(base.x + ox, 0.077, base.z + oz);
   }
 
   resize(w: number, h: number): void {
@@ -853,7 +865,7 @@ export class SalonBoardView {
           const u = h.items[s];
           const inst = this.skuFactory.create(u.sku);
           const [ox, oz] = SLOT_OFFSETS[s];
-          inst.root.position.set(ox, 0.068, oz);
+          inst.root.position.set(ox, 0.077, oz);
           const yaw = computeSlotNaturalYaw(u.sku, s, u.uid + i * 7);
           inst.root.rotation.y = yaw;
           inst.root.userData.baseYaw = yaw;
@@ -1776,7 +1788,7 @@ export class SalonBoardView {
             const ease = iu * iu * (3 - 2 * iu);
             it.root.position.x = THREE.MathUtils.lerp(it.root.position.x, pk.pos.x, ease * 0.35);
             it.root.position.z = THREE.MathUtils.lerp(it.root.position.z, pk.pos.z, ease * 0.35);
-            it.root.position.y = 0.068 + Math.sin(iu * Math.PI * 0.65) * 0.38;
+            it.root.position.y = 0.077 + Math.sin(iu * Math.PI * 0.65) * 0.38;
             const shrink = 1 - Math.max(0, (iu - 0.55) / 0.45) * 0.42;
             it.root.scale.setScalar(shrink);
           }
@@ -1942,6 +1954,8 @@ export class SalonBoardView {
       }
     }
 
+    this.mats.palmShade.set(this.boardW * 0.5, this.boardD * 0.5,
+      Math.sin(this.clock * 0.83) * 0.065, Math.min(1, this.weatherState.sunStrength * 3));
     this.studio.update(this.clock);
     this.barRig?.update(cdt, this.musicPlaying);
     if (this.pendingGuestReaction) {

@@ -1526,7 +1526,7 @@ export class SkuModelFactory {
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('martini_glass')!, this.mats.glass);
-        glass.castShadow = false;
+        glass.castShadow = true;
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1562,7 +1562,7 @@ export class SkuModelFactory {
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('highball_glass')!, this.mats.glass);
-        glass.castShadow = false;
+        glass.castShadow = true;
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1592,7 +1592,7 @@ export class SkuModelFactory {
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('tulip_glass')!, this.mats.glass);
-        glass.castShadow = false;
+        glass.castShadow = true;
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1626,7 +1626,7 @@ export class SkuModelFactory {
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('coupe_glass')!, this.mats.glass);
-        glass.castShadow = false;
+        glass.castShadow = true;
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1653,12 +1653,12 @@ export class SkuModelFactory {
         inner.rotation.y = 1.68;
         const sponge = new THREE.Mesh(this.geos.get('berry_cake_sponge')!, this.spongeCrumbMat);
         sponge.castShadow = true;
-        sponge.receiveShadow = false;
+        sponge.receiveShadow = true;
         inner.add(sponge);
 
         const cream = new THREE.Mesh(this.geos.get('berry_cake_cream')!, this.mats.matteDessert);
         cream.castShadow = true;
-        cream.receiveShadow = false;
+        cream.receiveShadow = true;
         inner.add(cream);
 
         const slices = new THREE.Mesh(this.geos.get('berry_cake_slices')!, this.cutStrawberryMat);
@@ -1668,6 +1668,7 @@ export class SkuModelFactory {
         inner.add(calyx);
 
         const berry = new THREE.Mesh(this.geos.get('strawberry_amaou')!, this.strawberryMat);
+        berry.castShadow = true;
         berry.position.set(0, 0.222, 0.024);
         berry.rotation.set(-0.10, 0, 0);
         inner.add(berry);
@@ -1678,12 +1679,12 @@ export class SkuModelFactory {
       case 'caramel_pudding': {
         const matte = new THREE.Mesh(this.geos.get('pudding_matte')!, this.mats.matteDessert);
         matte.castShadow = true;
-        matte.receiveShadow = false;
+        matte.receiveShadow = true;
         inner.add(matte);
 
         const custard = new THREE.Mesh(this.geos.get('pudding_custard')!, this.custardMat);
         custard.castShadow = true;
-        custard.receiveShadow = false;
+        custard.receiveShadow = true;
         inner.add(custard);
 
         const gloss = new THREE.Mesh(this.geos.get('pudding_gloss')!, this.mats.glossyDessert);
@@ -1700,12 +1701,12 @@ export class SkuModelFactory {
         inner.rotation.y = 1.68;
         const crepeWedge = new THREE.Mesh(this.geos.get('matcha_crepe_wedge')!, this.matchaCrepeMats);
         crepeWedge.castShadow = true;
-        crepeWedge.receiveShadow = false;
+        crepeWedge.receiveShadow = true;
         inner.add(crepeWedge);
 
         const plateCream = new THREE.Mesh(this.geos.get('matcha_plate_cream')!, this.mats.matteDessert);
         plateCream.castShadow = true;
-        plateCream.receiveShadow = false;
+        plateCream.receiveShadow = true;
         inner.add(plateCream);
 
         const gloss = new THREE.Mesh(this.geos.get('matcha_gloss')!, this.mats.glossyDessert);
@@ -1717,7 +1718,7 @@ export class SkuModelFactory {
       case 'choco_cupcake': {
         const matte = new THREE.Mesh(this.geos.get('cupcake_matte')!, this.mats.matteDessert);
         matte.castShadow = true;
-        matte.receiveShadow = false;
+        matte.receiveShadow = true;
         inner.add(matte);
 
         const wafer = new THREE.Mesh(this.geos.get('wafer_roll_tex')!, this.waferRollMat);

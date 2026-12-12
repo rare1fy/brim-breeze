@@ -57,7 +57,7 @@ export function buildStudioLighting(
   // Soft warm sunlight card (left-upper sky)
   const sunCard = new THREE.Mesh(
     new THREE.CircleGeometry(2.7, 24),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.58, 1.50, 1.32) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.25, 1.85) }),
   );
   sunCard.position.set(-5.2, 7.4, 3.2);
   sunCard.lookAt(0, 0, 0);
@@ -66,7 +66,7 @@ export function buildStudioLighting(
   // Balanced clean ivory front studio bounce card (bright clean chibi faces + crisp 3D volume!)
   const frontCard = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 8.5),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.82, 0.80, 0.77) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.52, 0.46, 0.42) }),
   );
   frontCard.position.set(0, 3.8, 10.6);
   frontCard.lookAt(0, 0, 0);
@@ -75,7 +75,7 @@ export function buildStudioLighting(
   // Clean sunlit warm-ivory floor bounce (eliminates dark muddy brown underside reflections!)
   const sandFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(20, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.74, 0.68) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.48, 0.36, 0.28) }),
   );
   sandFloor.position.set(0, -6.5, 0);
   sandFloor.lookAt(0, 0, 0);
@@ -96,9 +96,9 @@ export function buildStudioLighting(
   keyLight.shadow.camera.right = 6.0;
   keyLight.shadow.camera.top = 7.0;
   keyLight.shadow.camera.bottom = -7.0;
-  keyLight.shadow.bias = -0.00035;
-  keyLight.shadow.normalBias = 0.028;
-  keyLight.shadow.radius = 4.0;
+  keyLight.shadow.bias = -0.00018;
+  keyLight.shadow.normalBias = 0.009;
+  keyLight.shadow.radius = shadowSize >= 2048 ? 1.85 : 1.12;
   scene.add(keyLight);
 
   // ── 3. Clean Front-Right Sky Bounce Fill Light ──
@@ -110,13 +110,16 @@ export function buildStudioLighting(
   const hemiLight = new THREE.HemisphereLight(0xf2faff, 0xfff2e4, 1.05);
   scene.add(hemiLight);
 
-  // ── 5. Zero Greasy Nightclub PointLights (kept muted for interface compatibility) ──
-  const lanternLeftLight = new THREE.PointLight(0xfff7e6, 0.0, 4.0, 2.0);
-  const lanternRightLight = new THREE.PointLight(0xfff7e6, 0.0, 4.0, 2.0);
-  const frontGlowLight = new THREE.PointLight(0xfffaf0, 0.0, 4.0, 2.0);
+  // Fixed light count avoids shader recompilation when the sun sets.
+  const lanternLeftLight = new THREE.PointLight(0xffb05c, 0, 4.9, 2);
+  const lanternRightLight = new THREE.PointLight(0xffcf88, 0, 5.2, 2);
+  const frontGlowLight = new THREE.PointLight(0xffdd9a, 0, 5.6, 2);
+  scene.add(lanternLeftLight, lanternRightLight, frontGlowLight);
 
-  const positionBarLights = (_boardW: number, _boardD: number) => {
-    // Pure sunlit island daylight needs zero artificial nightclub bulbs!
+  const positionBarLights = (boardW: number, boardD: number) => {
+    lanternLeftLight.position.set(-boardW * 0.36, 1.95, -boardD * 0.46);
+    lanternRightLight.position.set(boardW * 0.36, 2.15, -boardD * 0.24);
+    frontGlowLight.position.set(-0.24, 2.25, boardD * 0.54);
   };
 
   const applyWeather = (w: BlendedWeather) => {
@@ -129,6 +132,10 @@ export function buildStudioLighting(
     hemiLight.color.copy(w.hemiSky);
     hemiLight.groundColor.copy(w.hemiGround);
     hemiLight.intensity = w.hemiIntensity;
+    const lanterns = Math.min(1, w.starStrength + 0.46 * w.rainStrength + 0.16 * w.petalStrength);
+    lanternLeftLight.intensity = lanterns * 6.6;
+    lanternRightLight.intensity = lanterns * 7.2;
+    frontGlowLight.intensity = lanterns * 8.5;
   };
 
   const update = (_t: number) => {

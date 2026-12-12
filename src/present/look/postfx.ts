@@ -17,10 +17,11 @@ class DualBarScenePass extends Pass {
   private readonly mainScene: THREE.Scene;
   private readonly mainCamera: THREE.Camera;
   clearColor = new THREE.Color(0xbfeaf7);
+  drawBackdrop?: (renderer: THREE.WebGLRenderer) => boolean;
   lastCalls = 0;
   lastTris = 0;
   /** Backdrop softness in blur-target pixels (light ACNH-style distance softening so the sea sits behind the counter). */
-  vistaBlur = 0.32;
+  vistaBlur = 0.23;
   /** Resolution scale of the blurred backdrop target (1 = full res; lower adds extra softness). */
   vistaScale = 1.0;
 
@@ -57,7 +58,7 @@ class DualBarScenePass extends Pass {
   /** Aerial perspective: the backdrop is lifted a touch toward the horizon sky colour so its darks sit well
    *  above the foreground's (depth from value, not from heavy blur). */
   readonly hazeColor = new THREE.Color(0xb6defa);
-  hazeAmount = 0.12;
+  hazeAmount = 0.024;
   private readonly copyMat = new THREE.ShaderMaterial({
     uniforms: {
       tSrc: { value: null as THREE.Texture | null },
@@ -154,13 +155,20 @@ class DualBarScenePass extends Pass {
     renderer.setClearColor(this.clearColor, 1);
     renderer.clear(true, true, true);
 
+    // The beach uses the same linear target and display transform as the playable table.
+    if (this.drawBackdrop?.(renderer)) {
+      this.lastCalls = renderer.info.render.calls;
+      this.lastTris = renderer.info.render.triangles;
+      return;
+    }
+
     // 1. Render sunset ocean, wooden awning, fairy string lights & lush 3D palms into top band
     const v = this.getVistaScene();
     const vistaPxH = Math.min(rtH, Math.max(48, Math.ceil(rtH * v.frac) + Math.ceil(26 * dpr)));
     let vCalls = 0;
     let vTris = 0;
     if (target) {
-      // Backdrop goes through a soft half-res blur first, then is composited into the band
+      // Backdrop goes through a soft separable blur first, then is composited into the band
       const vs = this.renderBlurredVista(renderer, v.scene, v.camera, rtW, vistaPxH);
       vCalls = vs.calls;
       vTris = vs.tris;
@@ -384,10 +392,10 @@ export class MiamiPostPipeline {
     this.composer.addPass(this.scenePass);
 
     // Crisp joyful sparkle bloom (highlights glossy strawberry glints, cocktail sparkles & 3D stars cleanly!)
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.11, 0.34, 1.60);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.095, 0.30, 1.22);
     this.composer.addPass(this.bloomPass);
 
-    // Final ACES Filmic + Golden-Hour Split-Tone + Soft Vignette + Exact sRGB Output
+    // Final neutral tone mapping + Golden-Hour Split-Tone + Soft Vignette + Exact sRGB Output
     this.gradePass = new ShaderPass(SunsetGradeShader);
     (this.gradePass.uniforms.uResolution.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
     this.gradePass.renderToScreen = true;
@@ -425,6 +433,7 @@ export class MiamiPostPipeline {
     (u.uHighTint.value as THREE.Vector3).copy(w.highTint);
     (u.uLowTint.value as THREE.Vector3).copy(w.lowTint);
     this.scenePass.hazeColor.copy(w.skyLow);
+    this.scenePass.hazeAmount = 0.024 + w.rainStrength * 0.055;
   }
 
   resize(width: number, height: number, dpr: number): void {

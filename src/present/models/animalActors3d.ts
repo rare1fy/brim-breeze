@@ -298,7 +298,7 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
       map: tex,
       emissiveMap: tex,
       emissive: new THREE.Color(0xfffaf4),
-      emissiveIntensity: id === 'crab' ? 0.28 : 0.24,
+      emissiveIntensity: id === 'crab' ? 0.10 : 0.085,
       roughness: id === 'crab' ? 0.56 : 0.70,
       metalness: 0.0,
       envMapIntensity: id === 'crab' ? 0.42 : 0.36,
@@ -353,8 +353,8 @@ export function createRiggedAnimal(id: AnimalModelId): RiggedAnimalInstance {
 
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.castShadow = true;
-  // Disable self-shadowing so oversized chibi heads never cast pitch-dark shadows across their own chin & chest!
-  mesh.receiveShadow = false;
+  // Keep the chin and folded arms grounded. The albedo bounce above protects the face.
+  mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   root.add(mesh);
 
@@ -690,6 +690,7 @@ export class CafeGuestActor {
     puppy: 1.02,
     bunny: 1.09, // tall ears occupy upper 25% of unit height -> boost body scale so face & overalls match cast!
     bear: 1.00,
+    red_panda: 1.03,
   };
 
   constructor() {
@@ -715,7 +716,7 @@ export class CafeGuestActor {
     return this.state;
   }
 
-  /** Deterministically picks 1 of the 5 non-Shiba guest animals for the given level ID. */
+  /** Deterministically picks 1 of the 6 non-Shiba guest animals for the given level ID. */
   setGuestForLevel(levelId: number, animateEntrance = true): GuestAnimalId {
     const idx = (((levelId - 1) % CAFE_GUEST_IDS.length) + CAFE_GUEST_IDS.length) % CAFE_GUEST_IDS.length;
     const id = CAFE_GUEST_IDS[idx];
@@ -757,6 +758,7 @@ export class CafeGuestActor {
       puppy: -0.63,
       bunny: -0.72,
       bear: -0.62,
+      red_panda: -0.61,
     };
 
     this.basePos.set(centerX, yOffsets[this.activeId] ?? -0.64, barBackZ - 0.36);
@@ -1021,6 +1023,19 @@ export class CafeGuestActor {
     r.rotWorld('ForeArm_L', 0, 0, foreL_Rz);
     r.rotWorld('UpperArm_R', armR_Rx, armR_Ry, armR_Rz);
     r.rotWorld('ForeArm_R', 0, 0, foreR_Rz);
-    r.rotWorld('Tail', 0.10, tailRy, 0);
+    if (this.activeId === 'red_panda') {
+      // Keep the curling tail clear of the face as the head turns toward a dessert.
+      r.rotWorld('Tail', 0.04, tailRy * 0.42, 0.04 * halfBeat);
+      r.rotWorld('TailCurl', 0.05 * beat, 0, 0.09 * Math.sin(t * 2.6 - 0.6));
+      r.rotWorld('TailTip', 0, 0, 0.14 * Math.sin(t * 2.6 - 1.2) + tailRy * 0.21);
+      const phase = t % 7.2;
+      const closed = Math.min(Math.abs(phase - 2.4), Math.abs(phase - 5.9), Math.abs(phase - 6.19));
+      const blink = THREE.MathUtils.smoothstep(closed, 0.016, 0.114);
+      const open = 0.09 + (this.worried ? 0.63 : 0.91) * blink;
+      r.setBoneScale('Eye_L', 1, open, 1);
+      r.setBoneScale('Eye_R', 1, open, 1);
+    } else {
+      r.rotWorld('Tail', 0.10, tailRy, 0);
+    }
   }
 }

@@ -214,7 +214,7 @@ function bootstrap(): void {
     powerPreference: 'high-performance',
   });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.autoClear = false;
@@ -268,6 +268,8 @@ function bootstrap(): void {
     initH,
     initDpr,
   );
+
+  postfx.scenePass.drawBackdrop = (r) => boardView.renderActiveBackdrop(r);
 
   const goalPopTimers: Partial<Record<SkuId, number>> = {};
   boardView.setGoalTargetResolver((sku) => hud.getGoalChipScreenPos(sku));
@@ -558,7 +560,6 @@ function bootstrap(): void {
     hud.motion.resetForLevel(effective.id, 0, 0);
 
     boardView.setToolMode('none');
-    boardView.setLevelGuest(effective.id, !skipIntro);
     boardView.syncSnapshot(engine.getState(), true);
 
     if (save.autoWeather) {
@@ -570,6 +571,7 @@ function bootstrap(): void {
       boardView.setVistaTheme(save.vistaTheme);
       boardView.setTableTheme(save.tableTheme);
     }
+    boardView.setLevelGuest(effective.id, !skipIntro);
 
     screen = 'gameplay';
     returnScreen = 'gameplay';
@@ -2011,11 +2013,10 @@ function bootstrap(): void {
     }
 
     // Render active 3D scene (Live 3D Beach Diorama for U01/U02/Meta OR Live 3D Beach-Bar Board for Gameplay!)
-    if (!boardView.renderActiveBackdrop(renderer)) {
-      postfx.render();
-      lastBoardCalls = postfx.scenePass.lastCalls;
-      lastBoardTris = postfx.scenePass.lastTris;
-    }
+    postfx.applyWeather(boardView.weatherState);
+    postfx.render();
+    lastBoardCalls = postfx.scenePass.lastCalls;
+    lastBoardTris = postfx.scenePass.lastTris;
 
     renderer.setRenderTarget(null);
     renderer.setScissorTest(false);

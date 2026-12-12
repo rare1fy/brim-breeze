@@ -447,7 +447,7 @@ export class CoolerModelBank {
         map: ropeTex.map,
         normalMap: ropeTex.normalMap,
         normalScale: new THREE.Vector2(0.42, 0.42),
-        color: 0xfbe7c2,
+        color: 0xefcc93,
         roughness: 0.72,
       },
       0.08,
@@ -917,7 +917,7 @@ export class CoolerModelBank {
     const body = new THREE.Group();
     const bodyMesh = new THREE.Mesh(this.bodyGeo, this.mats.matteDessert);
     bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = false;
+    bodyMesh.receiveShadow = true;
     body.add(bodyMesh);
     root.add(body);
 
@@ -962,7 +962,7 @@ export class CoolerModelBank {
     const lid = new THREE.Group();
     const lidMesh = new THREE.Mesh(this.lidGeo, this.mats.matteDessert);
     lidMesh.castShadow = true;
-    lidMesh.receiveShadow = false;
+    lidMesh.receiveShadow = true;
     lid.add(lidMesh);
     lidPivot.add(lid);
     root.add(lidPivot);
@@ -1045,6 +1045,9 @@ export class CoolerModelBank {
       { root: l1Root, closedGroup: l1Closed, splitGroup: l1Split, leftPart: l1Left, rightPart: l1Right },
       { root: l2Root, closedGroup: l2Closed, splitGroup: l2Split, leftPart: l2Left, rightPart: l2Right, centerPart: l2Seal },
     ];
+    for (const { closedGroup } of ropeLayers) {
+      for (const part of closedGroup.children) part.castShadow = true;
+    }
     const ribbonLayers = [l0Root, l1Root, l2Root];
 
     const resetLayerTransform = (rl: CoolerRopeLayerRig) => {
