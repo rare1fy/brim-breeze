@@ -18,8 +18,6 @@ class DualBarScenePass extends Pass {
   private readonly mainCamera: THREE.Camera;
   clearColor = new THREE.Color(0xbfeaf7);
   drawBackdrop?: (renderer: THREE.WebGLRenderer) => boolean;
-  lastCalls = 0;
-  lastTris = 0;
   /** Backdrop softness in blur-target pixels (light ACNH-style distance softening so the sea sits behind the counter). */
   vistaBlur = 0.23;
   /** Resolution scale of the blurred backdrop target (1 = full res; lower adds extra softness). */
@@ -106,7 +104,7 @@ class DualBarScenePass extends Pass {
     camera: THREE.Camera,
     w: number,
     h: number,
-  ): { calls: number; tris: number } {
+  ): void {
     const hw = Math.max(2, Math.round(w * this.vistaScale));
     const hh = Math.max(2, Math.round(h * this.vistaScale));
     if (this.vistaRtA.width !== hw || this.vistaRtA.height !== hh) {
@@ -117,7 +115,6 @@ class DualBarScenePass extends Pass {
     renderer.setClearColor(this.clearColor, 1);
     renderer.clear(true, true, true);
     renderer.render(scene, camera);
-    const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
 
     this.quad.material = this.blurMat;
     const u = this.blurMat.uniforms;
@@ -129,7 +126,6 @@ class DualBarScenePass extends Pass {
     (u.uStep.value as THREE.Vector2).set(0, this.vistaBlur / hh);
     renderer.setRenderTarget(this.vistaRtA);
     renderer.render(this.quadScene, this.quadCam);
-    return stats;
   }
 
   override render(
@@ -157,21 +153,15 @@ class DualBarScenePass extends Pass {
 
     // The beach uses the same linear target and display transform as the playable table.
     if (this.drawBackdrop?.(renderer)) {
-      this.lastCalls = renderer.info.render.calls;
-      this.lastTris = renderer.info.render.triangles;
       return;
     }
 
     // 1. Render sunset ocean, wooden awning, fairy string lights & lush 3D palms into top band
     const v = this.getVistaScene();
     const vistaPxH = Math.min(rtH, Math.max(48, Math.ceil(rtH * v.frac) + Math.ceil(26 * dpr)));
-    let vCalls = 0;
-    let vTris = 0;
     if (target) {
       // Backdrop goes through a soft separable blur first, then is composited into the band
-      const vs = this.renderBlurredVista(renderer, v.scene, v.camera, rtW, vistaPxH);
-      vCalls = vs.calls;
-      vTris = vs.tris;
+      this.renderBlurredVista(renderer, v.scene, v.camera, rtW, vistaPxH);
       target.viewport.set(0, rtH - vistaPxH, rtW, vistaPxH);
       target.scissor.set(0, rtH - vistaPxH, rtW, vistaPxH);
       target.scissorTest = true;
@@ -189,8 +179,6 @@ class DualBarScenePass extends Pass {
       renderer.setScissor(0, cssH - vistaCssH, cssW, vistaCssH);
       renderer.setScissorTest(true);
       renderer.render(v.scene, v.camera);
-      vCalls = renderer.info.render.calls;
-      vTris = renderer.info.render.triangles;
     }
 
     // 2. Render full-viewport 3D Miami Beach Bar, Back-Bar Props & Puzzle Board over the vista
@@ -204,9 +192,6 @@ class DualBarScenePass extends Pass {
     }
     renderer.clearDepth();
     renderer.render(this.mainScene, this.mainCamera);
-
-    this.lastCalls = vCalls + renderer.info.render.calls;
-    this.lastTris = vTris + renderer.info.render.triangles;
   }
 }
 
@@ -334,13 +319,16 @@ const SunsetGradeShader = {
       float shadeSat = 1.0 + 0.05 * (1.0 - smoothstep(0.05, 0.36, l2));
       col = mix(vec3(l2), col, uSaturation * shadeSat);
 
+      // Preserve saturated midtones while giving lacquer, cream and glass a
+      // brighter shoulder. Keep the toe open on dark wood and moonlit water.
+      col *= mix(.91, 1.07, smoothstep(.045,.69,l2));
       col = neutralToneMap(max(col, vec3(0.0)));
 
       // Pure crisp sRGB conversion (no shadow-crushing S-curve!)
       vec3 srgb = clamp(linearToSrgb(col), 0.0, 1.0);
 
       vec2 dc = (vUv - vec2(0.5, 0.48)) * vec2(1.12, 1.04);
-      float vig = 1.0 - smoothstep(0.56, 1.18, length(dc)) * uVignette;
+      float vig = 1.0 - smoothstep(0.35, .91, length(dc)) * uVignette;
       srgb *= vig;
 
       // Tasteful gentle warm dim outside FTUE tutorial spotlights so unrelated scenery softly recedes without over-darkening!
@@ -428,8 +416,8 @@ export class MiamiPostPipeline {
     this.scenePass.clearColor.copy(w.clearColor);
     const u = this.gradePass.uniforms;
     u.uExposure.value = w.exposure;
-    u.uVignette.value = w.vignette;
-    u.uSaturation.value = w.saturation;
+    u.uVignette.value = w.vignette + .09 + w.starStrength * .16;
+    u.uSaturation.value = w.saturation * 1.035;
     (u.uHighTint.value as THREE.Vector3).copy(w.highTint);
     (u.uLowTint.value as THREE.Vector3).copy(w.lowTint);
     this.scenePass.hazeColor.copy(w.skyLow);

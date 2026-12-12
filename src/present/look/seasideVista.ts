@@ -333,8 +333,7 @@ export class MiamiSeasideVista {
   private readonly farIsletMat: THREE.MeshBasicMaterial;
   private readonly awningGroup = new THREE.Group();
   private readonly fairyGroup = new THREE.Group();
-  private readonly fairyBulbMats: THREE.MeshBasicMaterial[] = [];
-  private readonly fairyHalos: THREE.Sprite[] = [];
+  private updateGarland?: (clock: number, glow: number) => void;
   private readonly glowTex: THREE.CanvasTexture;
   private readonly sailboat: THREE.Group;
   private readonly gulls: Array<{ grp: THREE.Group; leftW: THREE.Mesh; rightW: THREE.Mesh; phase: number; baseY: number; speed: number }> = [];
@@ -1252,10 +1251,17 @@ export class MiamiSeasideVista {
 
   /** Builds a cute 1-draw-call pastel mint-and-cream striped scalloped beach cafe awning valance + sunset/night fairy bulbs! */
   private rebuildAwning(spanHalfW: number): void {
-    while (this.awningGroup.children.length > 0) this.awningGroup.remove(this.awningGroup.children[0]);
-    while (this.fairyGroup.children.length > 0) this.fairyGroup.remove(this.fairyGroup.children[0]);
-    this.fairyBulbMats.length = 0;
-    this.fairyHalos.length = 0;
+    for (const mesh of this.awningGroup.children) {
+      if (mesh instanceof THREE.Mesh) mesh.geometry.dispose();
+    }
+    this.awningGroup.clear();
+    for (const mesh of this.fairyGroup.children) {
+      if (!(mesh instanceof THREE.Mesh)) continue;
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
+    }
+    this.fairyGroup.clear();
 
     const parts: BakePart[] = [];
     const stripeW = 0.64;
@@ -1318,12 +1324,10 @@ export class MiamiSeasideVista {
     // Physical hemp-rope knot collars hugging BOTH palm trunks
     const knotGeo = new THREE.TorusGeometry(0.115, 0.024, 7, 14);
     knotGeo.rotateX(Math.PI * 0.5);
-    const knotMat = new THREE.MeshStandardMaterial({ color: 0x6e4e34, roughness: 0.85 });
-    const leftKnot = new THREE.Mesh(knotGeo, knotMat);
-    leftKnot.position.set(leftAnchorX, anchorY, anchorZ);
-    const rightKnot = new THREE.Mesh(knotGeo, knotMat);
-    rightKnot.position.set(rightAnchorX, anchorY, anchorZ);
-    this.fairyGroup.add(leftKnot, rightKnot);
+    const hardware: BakePart[] = [
+      { geo: knotGeo, color: 0x805836, pos: [leftAnchorX, anchorY, anchorZ] },
+      { geo: knotGeo, color: 0x805836, pos: [rightAnchorX, anchorY, anchorZ] },
+    ];
 
     // Smooth catenary cord points anchored firmly from left trunk knot -> sagging bay arc -> right trunk knot
     const cordPts: THREE.Vector3[] = [];
@@ -1336,43 +1340,42 @@ export class MiamiSeasideVista {
     }
     const cordCurve = new THREE.CatmullRomCurve3(cordPts);
     const cordGeo = new THREE.TubeGeometry(cordCurve, 32, 0.011, 6, false);
-    const cordMat = new THREE.MeshBasicMaterial({ color: 0x5c422f });
-    this.fairyGroup.add(new THREE.Mesh(cordGeo, cordMat));
-
-    // Hang warm vintage cafe bulbs & dark sockets cleanly along the interior of the palm-to-palm catenary cord
-    const bulbCount = Math.max(7, Math.min(11, Math.round(spanW * 2.1)));
-    const socketGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.036, 7);
-    const socketMat = new THREE.MeshBasicMaterial({ color: 0x433226 });
-    const bulbGeo = new THREE.SphereGeometry(0.044, 10, 8);
-    bulbGeo.scale(0.92, 1.18, 0.92);
-    for (let i = 0; i < bulbCount; i++) {
-      const u = 0.09 + (i / Math.max(1, bulbCount - 1)) * 0.82;
-      const pt = cordCurve.getPointAt(u);
-
-      const sock = new THREE.Mesh(socketGeo, socketMat);
-      sock.position.set(pt.x, pt.y - 0.018, pt.z);
-      this.fairyGroup.add(sock);
-
-      const bMat = new THREE.MeshBasicMaterial({ color: 0xffe8a8, transparent: true, opacity: 0.0 });
-      const bulb = new THREE.Mesh(bulbGeo, bMat);
-      bulb.position.set(pt.x, pt.y - 0.056, pt.z);
-      this.fairyGroup.add(bulb);
-      this.fairyBulbMats.push(bMat);
-
-      const hMat = new THREE.SpriteMaterial({
-        map: this.glowTex,
-        color: 0xffd268,
-        transparent: true,
-        opacity: 0.0,
+    hardware.push({ geo: cordGeo, color: 0x624732 });
+    const countLights = Math.max(7, Math.min(11, Math.round(spanW * 2.1)));
+    const socketGeo = new THREE.CylinderGeometry(.018, .025, .036, 6);
+    const bulbs = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(.046, 8, 5).scale(.92, 1.19, .92),
+      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), countLights,
+    );
+    const halos = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(.51, .51),
+      new THREE.MeshBasicMaterial({
+        map: this.glowTex, transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const halo = new THREE.Sprite(hMat);
-      halo.position.set(pt.x, pt.y - 0.056, pt.z + 0.03);
-      halo.scale.setScalar(0.38);
-      this.fairyGroup.add(halo);
-      this.fairyHalos.push(halo);
+      }), countLights,
+    );
+    const placement = new THREE.Matrix4();
+    for (let i = 0; i < countLights; i++) {
+      const p = cordCurve.getPointAt(.09 + .82*i/(countLights-1));
+      hardware.push({ geo: socketGeo, color: 0x44332a, pos: [p.x, p.y-.018, p.z] });
+      bulbs.setMatrixAt(i, placement.makeTranslation(p.x, p.y-.068, p.z));
+      halos.setMatrixAt(i, placement.makeTranslation(p.x, p.y-.068, p.z+.05));
     }
+    const fittings = new THREE.Mesh(bakeAndMerge(hardware), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    for (const g of [socketGeo, knotGeo, cordGeo]) g.dispose();
+    this.fairyGroup.add(fittings, bulbs, halos);
+    const tint = new THREE.Color();
+    this.updateGarland = (clock, glow) => {
+      bulbs.material.opacity = Math.min(1, glow * 1.45);
+      halos.material.opacity = glow * .68;
+      for (let i = 0; i < countLights; i++) {
+        const tw = .87 + .13 * Math.sin(clock * 2.8 + i * 1.1);
+        bulbs.setColorAt(i, tint.setRGB(2.3*tw, 1.46*tw, .54*tw));
+        halos.setColorAt(i, tint.setRGB(1.48*tw, .77*tw, .23*tw));
+      }
+      bulbs.instanceColor!.needsUpdate = true;
+      halos.instanceColor!.needsUpdate = true;
+    };
   }
 
   resize(width: number, bandHeight: number): void {
@@ -1483,13 +1486,7 @@ export class MiamiSeasideVista {
     if (this.fairyGroup.visible) {
       // Subtle gentle vertical breath matching the palm breeze sway so cord stays physically alive
       this.fairyGroup.position.y = Math.sin(this.clock * 1.1) * 0.006;
-      for (let i = 0; i < this.fairyBulbMats.length; i++) {
-        const tw = 0.84 + 0.16 * Math.sin(this.clock * 2.8 + i * 1.1);
-        this.fairyBulbMats[i].opacity = Math.min(1, fairyGlow * 1.15);
-        this.fairyBulbMats[i].color.setRGB(1.42 * tw, 1.16 * tw, 0.62 * tw);
-        (this.fairyHalos[i].material as THREE.SpriteMaterial).opacity = fairyGlow * 0.48 * tw;
-        this.fairyHalos[i].scale.setScalar(0.32 + fairyGlow * 0.14 * tw);
-      }
+      this.updateGarland?.(this.clock, fairyGlow);
     }
 
     // Update slanted rain streaks

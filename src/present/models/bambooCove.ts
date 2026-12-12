@@ -88,6 +88,66 @@ function makeCamelliaRosetteGeo(outerR: number, innerR: number, thick: number): 
   return g;
 }
 
+/** A closed, rounded ribbon. Distance along the bend drives the moving foam
+ * so the streaks flow continuously from the wheel to the foot of the cliff. */
+function createCascade() {
+  const path = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -.89, .64), new THREE.Vector3(0, -.89, .94),
+    new THREE.Vector3(0, -.99, 1.18), new THREE.Vector3(0, -1.22, 1.26),
+    new THREE.Vector3(0, -1.46, 1.30),
+  ]);
+  const rows = 10, cols = 24;
+  const pos: number[] = [], uv: number[] = [], indices: number[] = [];
+  for (let i = 0; i <= rows; i++) {
+    const t = i / rows;
+    const center = path.getPointAt(t), dir = path.getTangentAt(t);
+    for (let j = 0; j < cols; j++) {
+      const a = j * Math.PI * 2 / cols;
+      const x = Math.sin(a);
+      const bulge = .065 * Math.sign(Math.cos(a)) * Math.pow(Math.abs(Math.cos(a)), .48)
+        + .013 * Math.cos(x * 11 + .7*t) + .008 * Math.sin(21*x);
+      pos.push(x * (.414 + .082*t*t), center.y + dir.z*bulge, center.z - dir.y*bulge);
+      uv.push(.5+.5*x, t);
+      if (i < rows) {
+        const p = i*cols+j, q = i*cols+(j+1)%cols;
+        indices.push(p, p+cols, q, q, p+cols, q+cols);
+      }
+    }
+  }
+  const last = rows*cols;
+  for (let j=1; j<cols-1; j++) {
+    indices.push(0,j,j+1, last,last+j+1,last+j);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const flow = { value: 0 };
+  const mat = makeAcnhMat({ color: 0xffffff, roughness: .31 }, .08, .06);
+  const compile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'bamboo_cascade';
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer);
+    shader.uniforms.uFlow = flow;
+    shader.vertexShader = 'varying vec2 vFall;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vFall = uv;');
+    shader.fragmentShader = 'varying vec2 vFall; uniform float uFlow;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        float x = vFall.x;
+        float t = vFall.y;
+        float drift = t*12. - uFlow;
+        float ribbons = .5+.5*sin(x*28.+.23*sin(drift*.65)+.53*cos(x*48.));
+        float streaks = smoothstep(.68,.995,ribbons)*smoothstep(-.55,.85,sin(drift+6.*sin(x*11.)));
+        float froth = smoothstep(.75,.94,t+.045*sin(x*37.+uFlow));
+        vec3 fall = mix(vec3(.034,.36,.50),vec3(.19,.82,.79),ribbons*.43+.52*(1.-t));
+        diffuseColor.rgb *= mix(fall,vec3(.86,1.,.98),max(froth,streaks*.79));
+      `);
+  };
+  return { mesh: new THREE.Mesh(geo, mat), flow };
+}
+
 /** Builds the 竹影茶湾 (Bamboo Cove) vista using shared ACNH materials, sculpted islands & mobile-tight geometry. */
 export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
   const root = new THREE.Group();
@@ -237,17 +297,11 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
   for (const s of [-1, 1]) beam(wood, [s * 0.28, -0.72, 0.20], [0.12, 1.0, 0.14], s * 0.45);
   beam(honey, [0, -0.99, 0.25], [1.47, 0.11, 0.29]);
 
-  // Cascading turquoise waterfall pouring cleanly OVER the curved sculpted grass rim down into frothy shoreline splash!
+  const cascade = createCascade();
+  left.add(cascade.mesh);
   for (let i = -3; i <= 3; i++) {
-    const x = i * 0.132;
-    const stream = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(x, -0.89, 0.72),
-      new THREE.Vector3(x, -0.92, 1.02),
-      new THREE.Vector3(x, -1.08, 1.18),
-      new THREE.Vector3(x, -1.45 + 0.035 * Math.cos(i * 7), 1.24),
-    ]);
-    put(new THREE.TubeGeometry(stream, 6, 0.095, 5, false), i % 2 ? 0x67dddf : 0x56c8de, [0, 0, 0]);
-    oval(0xeaffff, [x, -1.41 + 0.03 * Math.sin(i * 7), 1.28], [0.136, 0.088, 0.125], 0, 6, 4);
+    const x = i * .132;
+    oval(0xeaffff, [x, -1.41 + 0.03 * Math.sin(i * 7), 1.36], [0.136, 0.10, 0.125], 0, 6, 4);
   }
   for (let i = 0; i < 6; i++) {
     const x = (i - 2.5) * 0.16;
@@ -370,6 +424,7 @@ export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
     },
     update(t: number, rain: number, night: number, dusk = 0) {
       const glow = Math.max(night, dusk * 0.72);
+      cascade.flow.value = t * 9.6;
       wheel.rotation.z = -t * (0.39 + rain * 0.24);
       silk.emissiveIntensity = 0.12 + 0.62 * glow + 0.08 * Math.sin(t * 2.0);
       const swayAmp = 0.14 + 0.10 * rain;

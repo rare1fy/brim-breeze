@@ -465,11 +465,16 @@ export class SalonAudio {
     }
   }
 
-  playPack(combo = 1): void {
+  playTide(returning: boolean, quick: boolean): void {
+    this.playBreezeWhoosh(quick ? 0.18 : 0.31, returning ? 1350 : 430, returning ? 430 : 1350, 0.065);
+  }
+
+  playPack(combo = 1, total = combo): void {
     // Layer rising musical island marimba + sparkle bell scaled to combo level (1..5+) over the ASMR pack core!
     const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
     const baseNote = pentatonic[Math.min(pentatonic.length - 1, Math.max(0, combo - 1))];
     this.playMarimbaNote(baseNote, 0.22, 0.13, 0.015, 0.26);
+    if (combo > 1 && combo < total) return;
     if (combo >= 2) {
       this.playSoftBell(baseNote * 1.5, 0.34, 0.085 + Math.min(0.05, combo * 0.012), 0.055);
       if (combo >= 3) {

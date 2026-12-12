@@ -98,7 +98,7 @@ export function buildStudioLighting(
   keyLight.shadow.camera.bottom = -7.0;
   keyLight.shadow.bias = -0.00018;
   keyLight.shadow.normalBias = 0.009;
-  keyLight.shadow.radius = shadowSize >= 2048 ? 1.85 : 1.12;
+  keyLight.shadow.radius = shadowSize >= 2048 ? 2.45 : 1.35;
   scene.add(keyLight);
 
   // ── 3. Clean Front-Right Sky Bounce Fill Light ──
@@ -125,13 +125,13 @@ export function buildStudioLighting(
   const applyWeather = (w: BlendedWeather) => {
     keyLight.position.copy(w.keyPos);
     keyLight.color.copy(w.keyColor);
-    keyLight.intensity = w.keyIntensity;
+    keyLight.intensity = w.keyIntensity * 1.08;
     fillLight.position.copy(w.fillPos);
     fillLight.color.copy(w.fillColor);
-    fillLight.intensity = w.fillIntensity;
+    fillLight.intensity = w.fillIntensity * 0.84;
     hemiLight.color.copy(w.hemiSky);
     hemiLight.groundColor.copy(w.hemiGround);
-    hemiLight.intensity = w.hemiIntensity;
+    hemiLight.intensity = w.hemiIntensity * 0.90;
     const lanterns = Math.min(1, w.starStrength + 0.46 * w.rainStrength + 0.16 * w.petalStrength);
     lanternLeftLight.intensity = lanterns * 6.6;
     lanternRightLight.intensity = lanterns * 7.2;

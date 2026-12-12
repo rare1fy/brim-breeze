@@ -94,14 +94,20 @@ float puffCloud(vec2 p, vec2 c, float s, out float shade) {
   float d6 = length((q - vec2(-0.78, -0.08)) * vec2(1.05, 1.45));
   float d = min(min(min(d1, d2), min(d3, d4)), min(d5, d6));
   // Break the repetitive silhouette with small sunlit turrets and a wispy underside.
-  float skirt = sin(q.x * 12.0) * 0.018 + sin(q.x * 22.0 + 0.7) * 0.012;
+  float skirt = sin(q.x * 12.0) * 0.027 + sin(q.x * 22.0 + 0.7) * 0.018;
+  vec2 curl = vec2(sin(q.x*19.0+q.y*12.0),cos(q.x*31.0-q.y*13.0));
+  d += .012*curl.x + .007*curl.y;
   d = min(d, length((q - vec2(0.66, 0.13)) * vec2(1.75, 2.0)));
   d = min(d, length((q - vec2(-0.37, 0.24)) * vec2(1.52, 1.95)));
   d += skirt * 0.52;
   float flatBottom = smoothstep(-0.25, -0.13, q.y + skirt);
   shade = clamp(0.22 + 0.71 * smoothstep(-0.19, 0.28, q.y + skirt - q.x * 0.09)
     + smoothstep(0.19, 0.41, d) * 0.19, 0.0, 1.0);
-  return (1.0 - smoothstep(0.365, 0.427, d)) * flatBottom;
+  // Overlapping scallops turn toward a high left light.
+  float roll = sin(q.x*12.8 + q.y*4.3 + skirt*8.0)*.5+.5;
+  float fringe = smoothstep(.26,.39,d);
+  shade = clamp(shade*.82 + .16*roll + .11*fringe - .18*(1.0-flatBottom),0.,1.);
+  return (1.0 - smoothstep(0.365, 0.418, d)) * flatBottom;
 }
 
 void main() {
@@ -172,7 +178,7 @@ void main() {
   float a = cp.x * 18.0 - uTime * 0.008;
   float bank = 0.008 + 0.006 * sin(a) + 0.004 * sin(2.6*a + 1.7) + 0.002 * sin(a*6.0);
   sky = mix(sky, uCloudTop, (1.0 - smoothstep(bank, bank+0.012, cp.y)) * 0.48 * (1.0 - uStarStrength));
-  vec3 cloudCol = mix(uCloudShade, uCloudTop, cShade);
+  vec3 cloudCol = mix(uCloudShade * vec3(.74,.82,.98), uCloudTop, cShade);
   float nightDim = mix(1.0, 0.48, uStarStrength);
   sky = mix(sky, cloudCol * nightDim, cl * smoothstep(-0.01, 0.04, cp.y) * 0.94);
 
@@ -290,11 +296,11 @@ void main() {
 
   // Distance depth curve: 0 at shoreline -> 1 at distant horizon (z = -45)
   float depthT = clamp(seaDist / 26.0, 0.0, 1.0);
-  float midT = smoothstep(0.02, 0.24, depthT);
+  float midT = smoothstep(0.012, 0.195, depthT);
   float farT = smoothstep(0.18, 0.78, depthT);
 
   // Luminous sunlit Caribbean turquoise gradient (linear space!)
-  vec3 shallowTint = mix(uSeaShallow, vec3(0.61, 0.84, 0.62), 0.46 * (1.0 - uNightMix));
+  vec3 shallowTint = mix(uSeaShallow, vec3(0.61, 0.84, 0.62), 0.30 * (1.0 - uNightMix));
   vec3 col = mix(shallowTint, uSeaMid, midT);
   col = mix(col, uSeaDeep, farT);
 
@@ -305,23 +311,29 @@ void main() {
   vec2 flow = uvSea * vec2(55.0, 274.0) + vec2(uTime * 0.08, uTime * 0.46);
   float cap = noise(flow + vec2(swell * 0.5, swell));
   float ripple = noise(flow * vec2(2.1, 3.5) - vec2(0.1, uTime * 0.65));
-  col *= 0.78 + 0.25 * swell + 0.16 * cap;
+  col *= 0.72 + 0.27 * swell + 0.20 * cap;
+  // Bands of darker water curl over sunlit sandbars.
+  float ridge = sin(wz*2.54 + wx*0.69 - uTime*.94 + swell*4.1) * .5 + .5;
+  col *= 1.0 - .17 * ridge * (1.0-farT);
+  col += uSeaShallow * smoothstep(.84,1.,ridge) * (.06+.13*cap) * (1.-farT);
   col = mix(col, uSkyHorizon, 0.12 * smoothstep(0.50, 0.88, cap) * smoothstep(0.4, 3.0, seaDist));
 
   // One refracted, broken caustic layer under the water, fading before the deep channel.
   float causticZone = smoothstep(0.18, 1.3, seaDist) * (1.0 - smoothstep(2.8, 9.0, seaDist));
   if (causticZone > 0.005) {
-    vec2 p = vec2(wx * 1.32, wz * 1.15 - uTime * 0.10);
-    p += vec2(swell, cap * 0.42 + 0.13*sin(wx*5.0 + uTime)) * 0.74;
+    vec2 p = vec2(wx * 1.62, wz * 1.33 - uTime * 0.12);
+    p += vec2(swell, cap * 0.21 + 0.13*sin(wx*5.0 + uTime)) * 0.57;
     float edge = voronoiEdge(p, uTime * 0.62);
-    float lace = (1.0 - smoothstep(0.01, 0.13, edge)) * smoothstep(0.26, 0.86, ripple);
-    col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.25;
+    float lace = (1.0 - smoothstep(0.008, 0.095, edge)) * (0.27 + 0.73*smoothstep(0.22, 0.74, ripple));
+    col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.42;
   }
 
-  float path = exp(-pow(abs(uvSea.x-uLightX) / (0.025 + uvSea.y * 0.33), 2.0));
-  float glints = smoothstep(0.735,0.865, ripple * 0.71 + cap * 0.29);
+  float path = exp(-pow(abs(uvSea.x-uLightX) / (0.020 + uvSea.y * 0.26), 2.0));
+  float glints = smoothstep(0.76,0.87, ripple * 0.71 + cap * 0.29);
+  float sunTrail = noise(flow * vec2(2.5,6.2) + vec2(cap*2.0,uTime*1.21));
+  float twinkle = smoothstep(.59,.81,sunTrail + .10*ripple) * smoothstep(.25,.73,cap);
   vec3 skyGlint = mix(uSunColor, vec3(0.63,0.84,1.0), uNightMix);
-  col += skyGlint * (0.072 * path + glints * (0.25 + path * 2.0)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
+  col += skyGlint * (path * (0.096 + twinkle*1.35) + glints * (0.27 + path * 2.1)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
 
   // A thin scalloped lip, draining holes and a second broken wave.
   float laceNoise = fbm(vec2(wx * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
@@ -331,7 +343,11 @@ void main() {
   float lacyCut = mainLip * (1.0 - 0.79 * smoothstep(0.40, 0.67, holes) * smoothstep(0.1, 0.3, foamWave));
   float breaker = abs(foamWave - 0.98 + sin(wx*4.2 + uTime*0.7)*0.14);
   float foamAmt = clamp(lacyCut + (1.0 - smoothstep(0.015,0.12,breaker)) * smoothstep(0.37,0.64,laceNoise)*0.65, 0.0,1.0);
-  col = mix(col, uFoamColor * 1.18, foamAmt);
+  float froth = noise(vec2(wx*33.,wz*38.+uTime*1.48)+laceNoise*3.);
+  float flecks = smoothstep(.63,.78,froth)*smoothstep(.35,.58,holes);
+  foamAmt = clamp(foamAmt + .74*flecks*(1.-smoothstep(.24,1.08,foamWave))
+       *smoothstep(-.09,.06,foamWave),0.,1.);
+  col = mix(col, uFoamColor * (1.03 + froth*.34), foamAmt);
 
   // Soft atmospheric perspective blending cleanly into the sky horizon at z -> -45!
   float horFog = smoothstep(0.42, 1.0, clamp(seaDist / 41.0, 0.0, 1.0));
@@ -365,13 +381,17 @@ void main() {
   float shoreDist = wz - sz;
 
   // Glossy sky-reflecting wet strip strongest right under the crab & just in front of the surf foam!
-  float band = smoothstep(-0.28, 0.01, shoreDist) * (1.0 - smoothstep(0.44, 0.8, shoreDist + 0.06*sin(wx*6.0+uTime)));
+  float tide = .08*sin(wx*5.1 + uTime*.75)+.034*sin(wx*13.0+uTime*.31);
+  float band = smoothstep(-0.28, 0.01, shoreDist) * (1.0 - smoothstep(.72, 1.06, shoreDist + tide));
   if (band < 0.01) discard;
 
   // Slightly wider reflective mirror tide pool on the right side (under our coral crab, like ref_3d_beach_lobby_v2!)
   float rightPool = smoothstep(-0.4, 0.55, wx) * 0.35 + 0.65;
   float sheen = smoothstep(0.0, 0.65, 1.0 - abs(shoreDist - 0.32) * 1.15);
-  vec3 col = mix(uWetSandBase, uSkyReflect, 0.32 + sheen * 0.24);
+  float wash = .5+.5*sin(82.*wz + 3.4*sin(wx*8.0) + uTime * 1.4);
+  float edge = exp(-abs(shoreDist+tide-.71)*72.);
+  vec3 col = mix(uWetSandBase, uSkyReflect, 0.19 + sheen * (0.21 + .085*wash));
+  col += uSkyReflect * (.18*edge + .08*pow(wash,12.)*sheen);
   float alpha = band * rightPool * 0.86;
 
   gl_FragColor = vec4(col, alpha);
@@ -471,11 +491,17 @@ void main() {
   vec3 glassCol = mix(baseGlass, specWhite, clamp(spec1 * 1.15 + spec2 * 0.92 + lipRing * 0.38, 0.0, 1.0));
 
   float alpha = clamp(
-    0.025 + fresnel * (0.65 + neckZone * 0.49) + deepRim * 0.30 + spec1 * 0.92 + spec2 * 0.68 + lipRing * 0.76,
+    0.034 + fresnel * (0.65 + neckZone * 0.49) + deepRim * 0.30 + spec1 * 0.92 + spec2 * 0.68 + lipRing * 0.76,
     0.0,
     0.95
   );
 
+  // Long window reflections taper at the shoulder and break around the rolled lip.
+  float stripe = smoothstep(.953,.999,dot(N,normalize(vec3(-.62,.01,.78))));
+  float thin = smoothstep(.995,.9997,dot(N,normalize(vec3(.77,.02,.64))));
+  float ribbon = (.37*stripe+.44*thin) * smoothstep(.06,.29,vLocalPos.y);
+  glassCol = mix(glassCol, specWhite, ribbon);
+  alpha = max(alpha,ribbon);
   gl_FragColor = vec4(glassCol, alpha);
   #include <colorspace_fragment>
 }
@@ -671,6 +697,8 @@ export class BeachLobbyScene {
   private readonly keyLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly oceanUniforms: Record<string, THREE.IUniform>;
+  private readonly moonlitSand = new THREE.Color(0x9db7e7);
+  private readonly sandMat: THREE.MeshStandardMaterial;
   private readonly wetSandUniforms: Record<string, THREE.IUniform>;
   private readonly beachScatter: THREE.Mesh;
   private readonly coasterGroup: THREE.Group;
@@ -798,6 +826,7 @@ export class BeachLobbyScene {
       roughness: 0.90,
       metalness: 0.0,
     });
+    this.sandMat = sandMat;
     const sandMesh = new THREE.Mesh(sandGeo, sandMat);
     sandMesh.position.set(0, 0, 1.85);
     sandMesh.receiveShadow = true;
@@ -869,9 +898,9 @@ export class BeachLobbyScene {
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
-    this.starfish.scale.setScalar(0.50);
-    this.starfish.position.set(bottleX + 0.42, this.getSandY(bottleX + 0.42, bottleZ + 0.22) + 0.035, bottleZ + 0.22);
-    this.starfish.rotation.set(0.46, -0.34, 0.14);
+    this.starfish.scale.setScalar(0.56);
+    this.starfish.position.set(bottleX + 0.52, this.getSandY(bottleX + 0.52, bottleZ + 0.24) + 0.034, bottleZ + 0.24);
+    this.starfish.rotation.set(0.57, 0.19, 0.09);
     this.scene.add(this.starfish);
 
     // Small fragments of shell and fallen blossoms clustered along the high-water line.
@@ -903,6 +932,7 @@ export class BeachLobbyScene {
     // 9B. REAL RIGGED 3D CORAL CRAB PATROLLING THE GLOSSY WET TIDE STRIP (claws, tripod legs, footprints & tap jump!)
     this.crab = new BeachCrabActor();
     this.scene.add(this.crab.root);
+    this.addTideReflection();
 
     // 10. DISTANT ACNH TERRACED-CLIFF TROPICAL ISLET (left) & CRISP WHITE SAILBOAT (right) — SITTING DIRECTLY ON y = 0 OCEAN!!
     this.island = this.buildDistantIsland();
@@ -924,6 +954,45 @@ export class BeachLobbyScene {
 
     this.positionCornerPalms(0.462);
     this.setMode('lobby');
+  }
+
+  /** Share the actual pose and skin. Compress the inverted silhouette toward
+   * the feet, breaking it up as the water film thins over the sand. */
+  private addTideReflection(): void {
+    const { mesh, root, skeleton } = this.crab.rig;
+    const mat = new THREE.MeshBasicMaterial({
+      map: (mesh.material as THREE.MeshStandardMaterial).map,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      opacity: .29,
+    });
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.tideTime = this.wetSandUniforms.uTime;
+      shader.uniforms.night = this.oceanUniforms.uNightMix;
+      shader.vertexShader = 'varying float heightInSurf; uniform float tideTime;\n' +
+        shader.vertexShader.replace('#include <project_vertex>', `
+          #include <project_vertex>
+          vec4 foot = projectionMatrix * modelViewMatrix * vec4(0.,0.,0.,1.);
+          float rise = gl_Position.y/gl_Position.w - foot.y/foot.w;
+          heightInSurf = max(0., transformed.y);
+          gl_Position.y = (foot.y/foot.w - rise*.34)*gl_Position.w;
+          float ripple = sin(rise*361. + tideTime*2.) + .6*sin(rise*692. - tideTime*1.5);
+          gl_Position.x += gl_Position.w * ripple * (.0015 + heightInSurf*.006);
+        `);
+      shader.fragmentShader = 'varying float heightInSurf; uniform float night;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          outgoingLight = mix(outgoingLight, vec3(.77,.56,.40),.22) * (1.-night*.63);
+          diffuseColor.a *= 1.-smoothstep(.06,.93,heightInSurf);
+          #include <opaque_fragment>
+        `);
+    };
+    const reflection = new THREE.SkinnedMesh(mesh.geometry, mat);
+    reflection.bind(skeleton, mesh.bindMatrix);
+    reflection.frustumCulled = false;
+    reflection.renderOrder = 1.5;
+    root.add(reflection);
   }
 
   /** Curving tropical beach shoreline Z(x) matching our 3D ocean shader! */
@@ -1348,7 +1417,7 @@ export class BeachLobbyScene {
         depthWrite: false,
       }),
     );
-    shad.rotation.x = -Math.PI / 2 - 0.58;
+    shad.rotation.x = -Math.PI / 2 - 0.61;
     shad.position.set(0.02, -0.054, 0.02);
     grp.add(shad);
 
@@ -1356,7 +1425,8 @@ export class BeachLobbyScene {
       {
         map: tex.map,
         normalMap: tex.normalMap,
-        normalScale: new THREE.Vector2(0.95, 0.95),
+        normalScale: new THREE.Vector2(0.82, 0.82),
+        color: 0xffaf7c,
         vertexColors: true,
         roughness: 0.68,
       },
@@ -1759,15 +1829,16 @@ export class BeachLobbyScene {
     this.bgUniforms.uSeaHorizon.value.copy(this.oceanUniforms.uSeaDeep.value);
 
     this.wetSandUniforms.uSkyReflect.value.copy(this.bgUniforms.uSkyHorizon.value);
-    this.wetSandUniforms.uWetSandBase.value.set('#aa6c4d').lerp(wetShade, w.starStrength * 0.55);
+    this.wetSandUniforms.uWetSandBase.value.set('#aa6c4d').lerp(wetShade, w.starStrength * 0.9);
 
     this.keyLight.color.copy(w.vistaSunColor);
-    this.keyLight.intensity = w.vistaSunInt * 1.035;
+    this.keyLight.intensity = w.vistaSunInt * (1.08 - .28*w.starStrength);
     this.keyLight.position.x = w.keyPos.x * 0.74;
     (this.palmShadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.69 * dayBoost;
     this.hemiLight.intensity = w.vistaHemiInt * 0.85;
     this.hemiLight.color.copy(w.vistaHemiSky);
     this.hemiLight.groundColor.copy(w.vistaHemiGround);
+    this.sandMat.color.setHex(0xfff1dd).lerp(this.moonlitSand, w.starStrength);
   }
 
   update(dt: number): void {

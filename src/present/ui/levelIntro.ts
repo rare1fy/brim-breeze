@@ -347,7 +347,6 @@ export class LevelIntroController {
       });
     }
 
-    this.callbacks.onRevealSound?.(this.tier);
     this.spawnInitialEntranceParticles(viewW, viewH);
   }
 
@@ -633,6 +632,7 @@ export class LevelIntroController {
       return changed;
     }
 
+    if (this.phase === 'enter' && this.totalT === 0) this.callbacks.onRevealSound?.(this.tier);
     this.totalT += cdt;
     this.phaseT += cdt;
     changed = true;

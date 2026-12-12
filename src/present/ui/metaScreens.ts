@@ -2,6 +2,7 @@
 // 100% reconstructed from our 106 Google AI Studio Nano Banana 3 native RGBA sprites + live BrimBreezeRounded typography.
 // Zero 2D scene backgrounds (rendered directly over live Three.js 3D Beach / Bar scenes!). Zero GM controls.
 
+import { dailyProgress, daysInMonth } from './dailyCalendar';
 import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
 import { SKU_BY_ID, SKU_LIST, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef } from '../../core/types';
@@ -551,7 +552,7 @@ function drawU02Lobby(
   const targetStars = (st.starChestTier + 1) * starsPerChest;
   const prevStars = st.starChestTier * starsPerChest;
   const curInTier = Math.max(0, st.totalStars - prevStars);
-  const chestFrac = Math.min(1, curInTier / starsPerChest);
+  const chestFrac = st.motion.chestBar.value;
   const canClaimChest = st.totalStars >= targetStars;
 
   st.motion.withButtonTransform(ctx, 'claim_star_chest', chestX + chestW * 0.5, chestY + chestH * 0.5, () => {
@@ -570,20 +571,21 @@ function drawU02Lobby(
     ctx.restore();
 
     // Center title + star counter + concentric striped teal progress bar
-    const rightBtnW = 68;
+    const rightBtnW = Math.min(68, chestW * 0.19);
     const barLeftX = chestX + 62;
     const barW2 = chestW - 62 - rightBtnW - 18;
     const titleY = chestY + chestH * 0.31;
     drawRoundedText(ctx, '海风星星礼盒', barLeftX, titleY, {
       weight: 900,
       size: Math.max(12.5, Math.min(14.5, chestW * 0.040)),
+      maxWidth: barW2 - 60,
       color: '#5a3d29',
       align: 'left',
     });
 
     const cntRightX = barLeftX + barW2;
     kit.drawContain(ctx, 'icon_star_filled', cntRightX - 46, titleY - 0.5, 13, 13);
-    drawRoundedText(ctx, `${Math.min(st.totalStars, targetStars)} / ${targetStars}`, cntRightX, titleY, {
+    drawRoundedText(ctx, `${Math.min(curInTier, starsPerChest)} / ${starsPerChest}`, cntRightX, titleY, {
       weight: 800,
       size: 12,
       color: canClaimChest ? '#d86624' : '#7b5b42',
@@ -733,24 +735,32 @@ function drawU02Lobby(
     drawRoundedText(ctx, `第 ${curLv} 关 · ${chName}`, W * 0.5, ctaY + ctaH * 0.695, {
       weight: 700,
       size: Math.max(12, Math.min(14, ctaH * 0.165)),
-      color: '#e8fff9',
+      color: '#fffef8',
+      shadowColor: 'rgba(13, 82, 67, 0.66)',
+      shadowBlur: 3,
+      shadowY: 1,
     });
   }, pulse);
   hits.push({ id: 'start_play', x: dockX, y: ctaY, w: dockW, h: ctaH });
 
   // Coral streak badge tilted top-right of main CTA with subtle lively tilt sway!
   if (st.streak > 0) {
-    const tagW = 86;
+    const tagW = 80 + Math.min(3, String(st.streak).length) * 6;
     const tagH = 38;
     const tagX = dockX + dockW - tagW + 6;
     const tagY = ctaY - 12;
-    const sway = Math.sin(st.clock * 3.1) * 0.045;
+    const sway = Math.sin(st.clock * 3.1) * 0.032;
     ctx.save();
-    ctx.translate(tagX + tagW * 0.5, tagY + tagH * 0.5);
+    ctx.translate(W * 0.5, ctaY + ctaH * 0.5);
+    const [pressX, pressY] = st.motion.getButtonScale('start_play');
+    ctx.scale(pulse * pressX, pulse * pressY);
+    ctx.translate(tagX + tagW * 0.5 - W * 0.5, tagY + tagH * 0.5 - ctaY - ctaH * 0.5);
     ctx.rotate(0.11 + sway);
     kit.drawPill(ctx, 'tag_streak_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.30);
     // tag_streak_coral measured face core_cy = 0.446 -> -0.054 * tagH
-    drawRoundedText(ctx, `🔥 ${st.streak}连胜`, 0, -tagH * 0.054, {
+    kit.drawContain(ctx, 'icon_crown_gold', -tagW * 0.29, -tagH * 0.065, 19, 17, -0.22);
+    drawRoundedText(ctx, `${st.streak}连胜`, 10, -tagH * 0.054, {
+      maxWidth: tagW - 34,
       weight: 800,
       size: 13.5,
       color: '#fffdf7',
@@ -1248,7 +1258,8 @@ function drawU09DailySpecial(
   const monthBadgeX = m.x + m.w * 0.48;
   const now = new Date();
   const monthNum = now.getMonth() + 1;
-  const dayNum = Math.max(1, Math.min(21, now.getDate()));
+  const dayNum = now.getDate();
+  const days = daysInMonth(now);
   kit.drawPill(ctx, 'pill_olive_badge', monthBadgeX, hdrY - 14, 62, 28, 0.34);
   drawRoundedText(ctx, `${monthNum}月`, monthBadgeX + 31, hdrY - 0.5, {
     weight: 900,
@@ -1284,7 +1295,7 @@ function drawU09DailySpecial(
     size: Math.max(17, m.w * 0.050),
     color: '#5a3d29',
   });
-  drawRichText(ctx, '完成 {amber:6份} 海边点单 · 冲榜积分 {coral:×2}', rightCx, banY + banH * 0.79, {
+  drawRichText(ctx, '完成 {amber:12份} 点单并开冰桶 · 积分 {coral:×2}', rightCx, banY + banH * 0.79, {
     weight: 800,
     keywordWeight: 900,
     size: 11.2,
@@ -1306,68 +1317,56 @@ function drawU09DailySpecial(
     color: '#5a3d29',
     align: 'left',
   });
-  const checkedCnt = st.dailyCheckedDays.length;
-  drawRoundedText(ctx, `${checkedCnt} / 15 天解锁限定黑胶`, banX + 28, progTop + 27, {
-    weight: 700,
-    size: 11,
-    color: '#7c5d46',
-    align: 'left',
+  const checkedSet = new Set(st.dailyCheckedDays);
+  const checkedCnt = checkedSet.size;
+  drawRoundedText(ctx, `已打卡 ${checkedCnt} 天`, banX + innerW - 6, progTop + 9, {
+    weight: 800, size: 13, color: '#17786e', align: 'right',
   });
 
-  const barY = progTop + Math.max(58, m.h * 0.105);
-  const barH = 14;
-  drawStripedProgress(ctx, kit, banX + 4, barY, innerW - 8, barH, Math.max(0, Math.min(1, st.motion.dailyBar.value)));
-
-  const milestones: Array<{ frac: number; icon: BrimSpriteId; label: string }> = [
-    { frac: 0.36, icon: 'icon_milestone_gift_7d', label: '7天' },
-    { frac: 0.63, icon: 'icon_vinyl_disc_note', label: '15天' },
-    { frac: 0.88, icon: 'icon_milestone_umbrella_30d', label: '30天' },
+  // Reward icons and bar share one scale. Leave room for the final badge at the end cap.
+  const barY = progTop + m.h * 0.094;
+  const barX = banX + 5;
+  const barW = innerW - 25;
+  const barH = 13;
+  const { ix, iw } = kit.getProgressInnerRect(barX, barY, barW, barH);
+  drawStripedProgress(ctx, kit, barX, barY, barW, barH, st.motion.dailyBar.value);
+  const milestones: [number, BrimSpriteId][] = [
+    [7, 'icon_milestone_gift_7d'], [15, 'icon_vinyl_disc_note'], [30, 'icon_milestone_umbrella_30d'],
   ];
-  for (const ms of milestones) {
-    const mx = banX + innerW * ms.frac;
-    kit.drawContain(ctx, ms.icon, mx, barY - 11, 30, 30);
-    kit.drawPill(ctx, 'pill_olive_badge', mx - 17, barY + 6, 34, 16, 0.34);
-    drawRoundedText(ctx, ms.label, mx, barY + 13.7, { weight: 800, size: 9.5, color: '#fffef8' });
+  for (const [day, icon] of milestones) {
+    if (day > days) continue;
+    const mx = ix + iw * dailyProgress(day, days);
+    const sz = Math.min(25, m.h * 0.047);
+    kit.drawContain(ctx, icon, mx, barY - sz * 0.54, sz, sz);
+    const lit = checkedCnt >= day && st.motion.dailyBar.value >= dailyProgress(day, days) - 0.005;
+    drawRoundedText(ctx, day + '天', mx, barY + 21, {
+      weight: 900, size: 11.5, color: lit ? '#12786c' : '#78553b',
+    });
   }
 
-  // 3×7 Calendar Grid (Days 1..21) — aspect-locked tiles + authentic leaf stamp on stamped days!
-  const calTop = barY + 30;
-  const ctaH = Math.max(44, m.h * 0.076);
+  // Consecutive days, including the final partial week of longer months.
+  const rows = Math.ceil(days / 7);
+  const calTop = barY + 35;
+  const ctaH = Math.max(42, m.h * 0.076);
   const ctaY = m.y + m.h - ctaH - m.h * 0.038;
-  const calGap = 5;
-  const cellW = (innerW - calGap * 6) / 7;
-  const maxRowH = (ctaY - calTop - 12 - calGap * 2) / 3;
-  const cellH = Math.min(cellW / 1.08, maxRowH);
-  const drawCellW = Math.min(cellW, cellH * 1.14);
-  const checkedSet = new Set(st.dailyCheckedDays);
-
-  for (let d = 1; d <= 21; d++) {
-    const r = Math.floor((d - 1) / 7);
-    const c = (d - 1) % 7;
-    const slotX = banX + c * (cellW + calGap);
-    const cx = slotX + (cellW - drawCellW) * 0.5;
-    const cy = calTop + r * (cellH + calGap);
+  const calGap = 3;
+  const cellW = innerW / 7;
+  const cellH = Math.min(cellW * 0.88, (ctaY - calTop - 9 - calGap * (rows - 1)) / rows);
+  const top = (calTop + ctaY - 9 - rows * cellH - (rows - 1) * calGap) / 2;
+  for (let d = 1; d <= days; d++) {
+    const cx = banX + ((d - 1) % 7 + 0.5) * cellW;
+    const cy = top + Math.floor((d - 1) / 7) * (cellH + calGap) + cellH * 0.5;
     const isToday = d === dayNum;
-    const isStamped = checkedSet.has(d);
-
-    const tileSprite: BrimSpriteId = isToday
-      ? 'cal_day_today_teal'
-      : isStamped
-        ? 'cal_day_stamped_green'
-        : 'cal_day_idle_cream';
-    kit.draw(ctx, tileSprite, cx, cy, drawCellW, cellH);
-
-    if (isToday) {
-      kit.drawContain(ctx, 'icon_crown_gold', cx + drawCellW * 0.36, cy - 2, 16, 13);
-    }
-    drawRoundedText(ctx, String(d), cx + drawCellW * 0.5, cy + cellH * (isStamped && !isToday ? 0.34 : 0.52), {
-      weight: 900,
-      size: Math.max(12, drawCellW * 0.34),
-      color: isToday ? '#fffef8' : '#5a3d29',
+    const stamped = checkedSet.has(d);
+    const sprite = isToday ? 'cal_day_today_teal' : stamped ? 'cal_day_stamped_green' : 'cal_day_idle_cream';
+    kit.drawContain(ctx, sprite, cx, cy, cellW - 2, cellH);
+    drawRoundedText(ctx, String(d), cx, cy + 0.5, {
+      weight: 900, size: Math.min(15, cellH * 0.48), color: isToday ? '#fffef8' : '#5a3d29',
     });
-    // Authentic mint leaf stamp below day number on checked days (matches U09 mockup!)
-    if (isStamped && !isToday) {
-      kit.drawContain(ctx, 'icon_leaf_mint', cx + drawCellW * 0.5, cy + cellH * 0.72, cellH * 0.36, cellH * 0.36);
+    if (stamped || isToday) {
+      const size = cellH * 0.44;
+      kit.drawContain(ctx, stamped ? 'icon_leaf_mint' : 'icon_crown_gold',
+        cx + cellH * 0.38, cy - cellH * 0.31, size, size, 0.12);
     }
   }
 
@@ -2278,7 +2277,7 @@ function drawU13PauseNookPhone(
   });
   drawRoundedText(
     ctx,
-    fromGameplay ? `第 ${st.level.id} 关 · ${chName}` : '满杯海风 · Brim & Breeze',
+    fromGameplay ? (st.level.id === 999 ? '每日挑战' : `第 ${st.level.id} 关 · ${chName}`) : '满杯海风 · Brim & Breeze',
     W * 0.5,
     phY + phH * 0.196,
     { weight: 700, size: Math.max(12, phW * 0.040), color: '#9c7c60' },
@@ -2451,6 +2450,79 @@ function drawU13PauseNookPhone(
 }
 
 // ── U14: 通关集章冲榜卡 (Choreographed Victory Stamp Card: Elastic Pop, Rolling Score, 3-Star Sunbursts!) ──
+function victoryLayout(W: number, H: number, safe: SafeArea) {
+  // Lock strictly to panel_nook_miles_card native 1387x1626 aspect ratio (0.8530) — ZERO squash!
+  const maxW = Math.min(W * 0.90, 374);
+  const maxH = Math.max(360, H - safe.top - safe.bottom - 90);
+  const { w: cW, h: cH } = fitAspectRect(maxW, maxH, 1387 / 1626);
+  const cX = (W - cW) * 0.5;
+  const cY = Math.max(safe.top + 48, (H - cH) * 0.52);
+
+  // 3 Arched Stamp Wells locked strictly to native 1258x491 ratio so all 3 wells are PERFECT circles!
+  const wellW = cW * 0.86;
+  const wellH = wellW * (491 / 1258);
+  const wellX = W * 0.5 - wellW * 0.5;
+  const wellY = cY + cH * 0.345;
+
+
+  const wellSpots = [
+    { cx: wellX + wellW * 0.168, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.28 },
+    { cx: wellX + wellW * 0.500, cy: wellY + wellH * 0.44, sz: wellH * 0.56, delay: 0.52 },
+    { cx: wellX + wellW * 0.832, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.76 },
+  ];
+  return { cX, cY, cW, cH, wellX, wellY, wellW, wellH, wellSpots };
+}
+
+// The same stars lift off the table and settle into their sockets, even as the
+// card springs in behind them. No second set of stars is spawned on screen change.
+export function drawVictoryStars(
+  ctx: CanvasRenderingContext2D, W: number, H: number, safe: SafeArea,
+  kit: BrimSpriteKit, time: number, earned: number,
+): void {
+  const { wellSpots, wellW } = victoryLayout(W, H, safe);
+  const clamp = (n: number) => Math.max(0, Math.min(1, n));
+  for (let i = 0; i < earned; i++) {
+    const sp = wellSpots[i];
+    const side = i - (earned - 1) / 2;
+    const u = clamp((time + 1.25 - i * 0.13) / 0.52);
+    if (u === 0) continue;
+    const lift = easeOutBack(u, 1.35);
+    const drop = clamp(1 + (time - sp.delay) / 0.32);
+    const drift = 1 - drop * drop * (3 - 2 * drop);
+    const impact = clamp((time - sp.delay) / 0.32);
+    const x = sp.cx + (W / 2 + side * wellW * 0.312 - sp.cx) * drift;
+    const y = sp.cy + drift * (sp.sz * (1.25 - 1.64 * lift) + 3.2 * Math.sin(time * 7 + i * 1.3));
+    const size = sp.sz * lift * (1 + 0.16 * drift + 0.22 * jellyWave(impact, 1.85, 4.2));
+    const roll = drift * (side * 0.17 + 0.09 * Math.sin(time * 6 + i) + (1 - lift) * 0.78);
+    if (drift > 0) {
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 1.02);
+      glow.addColorStop(0, 'rgba(255,248,171,0.84)');
+      glow.addColorStop(1, 'rgba(255,238,125,0)');
+      ctx.save();
+      ctx.globalAlpha *= drift * Math.min(1, u * 3.2);
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - size * 1.1, y - size * 1.1, size * 2.2, size * 2.2);
+      ctx.restore();
+    }
+    if (impact > 0 && impact < 1) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - impact;
+      ctx.strokeStyle = '#ffd954';
+      ctx.lineWidth = 3.5 - impact * 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, size * (0.34 + impact * 0.54), 0, Math.PI * 2);
+      ctx.stroke();
+      for (let r = 0; r < 6; r++) {
+        const angle = (r / 6) * Math.PI * 2 + impact * 0.45;
+        const d = size * (0.44 + impact * 0.50);
+        kit.drawContain(ctx, 'vfx_pt_star_gold', x + Math.cos(angle) * d, y + Math.sin(angle) * d, 11, 11, angle);
+      }
+      ctx.restore();
+    }
+    kit.drawContain(ctx, 'icon_star_filled', x, y, size, size, roll);
+  }
+}
+
 function drawU14VictoryCard(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -2486,12 +2558,7 @@ function drawU14VictoryCard(
     ctx.restore();
   }
 
-  // Lock strictly to panel_nook_miles_card native 1387x1626 aspect ratio (0.8530) — ZERO squash!
-  const maxW = Math.min(W * 0.90, 374);
-  const maxH = Math.max(360, H - safe.top - safe.bottom - 90);
-  const { w: cW, h: cH } = fitAspectRect(maxW, maxH, 1387 / 1626);
-  const cX = (W - cW) * 0.5;
-  const cY = Math.max(safe.top + 48, (H - cH) * 0.52);
+  const { cX, cY, cW, cH, wellX, wellY, wellW, wellH, wellSpots } = victoryLayout(W, H, safe);
 
   // Juicy Q-bouncy elastic card entrance (`0.76 -> 1.055 -> 0.99 -> 1.0`) + subtle star-slam impact nudge!
   const popU = Math.min(1, st.winAnimT / 0.36);
@@ -2511,7 +2578,7 @@ function drawU14VictoryCard(
   const chNum = Math.floor((st.level.id - 1) / 5) + 1;
   const chName = CHAPTER_THEMES[Math.min(CHAPTER_THEMES.length - 1, chNum - 1)] ?? '海风序曲';
   const isChapterBoss = st.level.id % 5 === 0;
-  const ribCopy = isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
+  const ribCopy = st.level.id === 999 ? '每日挑战 · 今日达成' : isChapterBoss ? `第 ${chNum} 章「${chName}」制霸` : `第 ${st.level.id} 关 · ${chName}`;
   drawArcedRoundedText(ctx, ribCopy, W * 0.5, cY + cH * 0.075, cH * 0.015, {
     weight: 900,
     size: Math.max(14, cW * 0.047),
@@ -2551,55 +2618,10 @@ function drawU14VictoryCard(
   );
   ctx.restore();
 
-  // 3 Arched Stamp Wells locked strictly to native 1258x491 ratio so all 3 wells are PERFECT circles!
-  const wellW = cW * 0.86;
-  const wellH = wellW * (491 / 1258);
-  const wellX = W * 0.5 - wellW * 0.5;
-  const wellY = cY + cH * 0.345;
   kit.draw(ctx, 'stamp_wells_arch_3x', wellX, wellY, wellW, wellH);
-
-  const wellSpots = [
-    { cx: wellX + wellW * 0.168, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.28 },
-    { cx: wellX + wellW * 0.500, cy: wellY + wellH * 0.44, sz: wellH * 0.56, delay: 0.52 },
-    { cx: wellX + wellW * 0.832, cy: wellY + wellH * 0.56, sz: wellH * 0.44, delay: 0.76 },
-  ];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < wellSpots.length; i++) {
     const sp = wellSpots[i];
-    const earned = i < st.lastEarnedStars;
-    // Always show soft empty placeholder well underneath before earned star stamps down!
-    kit.drawContain(ctx, 'icon_star_empty', sp.cx, sp.cy, sp.sz * 0.80, sp.sz * 0.80, 0, earned ? 0.32 : 0.55);
-
-    if (earned) {
-      const lt = Math.max(0, Math.min(1, (st.winAnimT - sp.delay) / 0.36));
-      if (lt > 0) {
-        // Golden sunburst halo ring + 6 sparkling star rays radiating right on star stamp impact!
-        if (lt < 0.88) {
-          const ringU = lt / 0.88;
-          const ringR = sp.sz * (0.36 + ringU * 0.62);
-          ctx.save();
-          ctx.globalAlpha = (1 - ringU) * 0.78;
-          ctx.strokeStyle = '#ffd954';
-          ctx.lineWidth = Math.max(1.5, 4.5 * (1 - ringU));
-          ctx.beginPath();
-          ctx.arc(sp.cx, sp.cy, ringR, 0, Math.PI * 2);
-          ctx.stroke();
-          for (let r = 0; r < 6; r++) {
-            const ang = (r / 6) * Math.PI * 2 + ringU * 0.45;
-            const d = sp.sz * (0.32 + ringU * 0.52);
-            const sx = sp.cx + Math.cos(ang) * d;
-            const sy = sp.cy + Math.sin(ang) * d;
-            kit.drawContain(ctx, 'vfx_pt_star_gold', sx, sy, 12 * (1 - ringU * 0.4), 12 * (1 - ringU * 0.4), ang, 1 - ringU);
-          }
-          ctx.restore();
-        }
-        // Juicy Q-bouncy elastic star stamp slam (`0.18 -> 1.38 -> 0.94 -> 1.0`) + playful spin snap!
-        const pop = easeOutBack(Math.min(1, lt * 1.25), 2.65);
-        const w = jellyWave(lt, 2.2, 4.4);
-        const sc = (0.18 + 0.82 * pop) * (1 + w * 0.08);
-        const rot = (1 - Math.min(1, lt * 1.6)) * (i === 1 ? -0.34 : i === 0 ? -0.42 : 0.42);
-        kit.drawContain(ctx, 'icon_star_filled', sp.cx, sp.cy, sp.sz * sc, sp.sz * sc, rot);
-      }
-    }
+    kit.drawContain(ctx, 'icon_star_empty', sp.cx, sp.cy, sp.sz * 0.80, sp.sz * 0.80, 0, i < st.lastEarnedStars ? 0.32 : 0.55);
   }
 
   // Mint Rank-Up Celebration Line centered inside panel_nook_miles_card's native pale-mint strip well!
@@ -2631,7 +2653,7 @@ function drawU14VictoryCard(
   const ctaAlpha = Math.min(1, ctaPopU / 0.35);
 
   ctx.save();
-  ctx.globalAlpha = ctaAlpha;
+  ctx.globalAlpha *= ctaAlpha;
   st.motion.withButtonTransform(ctx, 'restart_level', stripX + repW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
     drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.495, {
@@ -2640,21 +2662,21 @@ function drawU14VictoryCard(
       color: '#5a3d29',
     });
   }, ctaSc);
-  hits.push({ id: 'restart_level', x: stripX, y: btnY, w: repW, h: btnH });
+  if (ctaPopU >= 0.5) hits.push({ id: 'restart_level', x: stripX, y: btnY, w: repW, h: btnH });
 
   const nextX = stripX + repW + gap;
   const nextBreath = ctaPopU >= 1 ? 1 + Math.sin(st.clock * 3.0) * 0.016 : ctaSc;
   st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
-    const nextLabel = st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
+    const nextLabel = st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
     drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),
       color: '#fffef8',
     });
   }, nextBreath);
-  hits.push({ id: 'next_level', x: nextX, y: btnY, w: nextW, h: btnH });
+  if (ctaPopU >= 0.5) hits.push({ id: 'next_level', x: nextX, y: btnY, w: nextW, h: btnH });
   ctx.restore();
 
   ctx.restore();

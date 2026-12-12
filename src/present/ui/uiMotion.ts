@@ -5,6 +5,7 @@
 // - Elastic pop-in choreography for ALL modals (Pause, Victory, Rescue, Map, Book, Daily, Leaderboard, Jukebox)
 // - Goal-arrival card squish, star-milestone pop + mini HUD sparkle bursts, animated stamp dots, and smooth toggles!
 
+import { dailyProgress, daysInMonth } from './dailyCalendar';
 import type { SkuId } from '../../core/skus';
 import type { UiScreenId } from './metaScreens';
 
@@ -136,6 +137,7 @@ export class UiMotionController {
   readonly bgmBar = new SpringScalar(0.8, 220, 22);
   readonly sfxBar = new SpringScalar(1.0, 220, 22);
   readonly hapticsToggle = new SpringScalar(1, 240, 20);
+  readonly chestBar = new SpringScalar(0, 158, 20);
   readonly dailyBar = new SpringScalar(0, 140, 16);
 
   // Modal entrance choreography (0 -> 1 over ~0.38s)
@@ -414,6 +416,7 @@ export class UiMotionController {
       sfxVolume: number;
       muted: boolean;
       hapticsOn: boolean;
+      chestFraction: number;
       dailyCheckedCount: number;
       starTrackGeom?: { x: number; y: number; w: number } | null;
     },
@@ -575,7 +578,11 @@ export class UiMotionController {
     this.bgmBar.setTarget(params.muted ? 0 : params.bgmVolume);
     this.sfxBar.setTarget(params.muted ? 0 : params.sfxVolume);
     this.hapticsToggle.setTarget(params.hapticsOn ? 1 : 0);
-    this.dailyBar.setTarget(Math.min(1, params.dailyCheckedCount / 15));
+    this.chestBar.setTarget(params.chestFraction);
+    if (this.chestBar.step(cdt)) active = true;
+    if (params.screen === 'daily') {
+      this.dailyBar.setTarget(dailyProgress(params.dailyCheckedCount, daysInMonth(new Date())));
+    }
     if (this.bgmBar.step(cdt)) active = true;
     if (this.sfxBar.step(cdt)) active = true;
     if (this.hapticsToggle.step(cdt)) active = true;

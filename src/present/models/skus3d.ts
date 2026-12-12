@@ -23,6 +23,7 @@ export interface SkuMeshInstance {
   liquidUniforms?: LiquidUniforms;
   /** Desserts get playful Q-bounce squash & stretch physics */
   isDessert: boolean;
+  contact: THREE.Mesh;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -712,7 +713,7 @@ function buildPeachWedgeGeo(radius = 0.074, thick = 0.012): THREE.BufferGeometry
     bevelThickness: 0.0055,
     bevelSize: 0.0055,
     bevelSegments: 2,
-    curveSegments: 14,
+    curveSegments: 6,
   });
   geo.translate(0, 0, -thick * 0.5);
   geo.computeVertexNormals();
@@ -736,7 +737,7 @@ function buildBendyStrawGeo(height = 0.34, bendAmt = 0.075): THREE.BufferGeometr
     new THREE.Vector3(0.005, height * 0.78, 0),
     new THREE.Vector3(bendAmt, height * 0.96, 0.01),
   ]);
-  return new THREE.TubeGeometry(curve, 14, 0.0125, 7, false);
+  return new THREE.TubeGeometry(curve, 9, 0.0125, 6, false);
 }
 
 /** Builds a plump rounded bevel ice cube pillow. */
@@ -832,7 +833,7 @@ function buildChibiCakeWedgeGeo(width: number, length: number, height: number, b
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 5,
   });
   geo.rotateX(-Math.PI / 2);
   geo.computeVertexNormals();
@@ -880,7 +881,7 @@ function buildCutStrawberryHalfGeo(w = 0.044, h = 0.038, depth = 0.011): THREE.B
     bevelThickness: 0.0035,
     bevelSize: 0.003,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 5,
   });
   geo.translate(0, 0, -depth * 0.45);
   geo.computeVertexNormals();
@@ -904,8 +905,8 @@ function buildDessertSaucerParts(radius = 0.132): BakePart[] {
     new THREE.Vector2(radius * 0.72, 0.012),
     new THREE.Vector2(0.001, 0.012),
   ];
-  const bowlGeo = applyVerticalAo(new THREE.LatheGeometry(bowlPts, 26), 0, 0.024, 0.90, 1.0);
-  const rimTorus = new THREE.TorusGeometry(radius * 0.955, 0.0065, 7, 26);
+  const bowlGeo = applyVerticalAo(new THREE.LatheGeometry(bowlPts, 18), 0, 0.024, 0.90, 1.0);
+  const rimTorus = new THREE.TorusGeometry(radius * 0.955, 0.0065, 5, 18);
   // Caller disposes geometries after bakeAndMerge
   return [
     { geo: bowlGeo, color: 0xfffcf6, ao: [0, 0.024, 0.92, 1.0] },
@@ -939,6 +940,7 @@ export class SkuModelFactory {
 
   constructor(mats: SalonMaterialBank) {
     this.mats = mats;
+    this.contactMat.map = mats.shadowTex;
 
     // Hand-painted procedural micro-materials (128px/256px RAM canvases -> 0 KB extra bundle size!)
     const limeTex = makeCitrusWheelTexture('#29a838', '#f8fae8', '#7be840', '#d8ff7a');
@@ -1092,7 +1094,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.034, 0.184),
         new THREE.Vector2(0.001, 0.180),
       ];
-      return buildFlutedLatheGeo(pts, 26, 14, 0.012, 0.208, 0.302);
+      return buildFlutedLatheGeo(pts, 20, 10, 0.012, 0.208, 0.302);
     });
     this.g('martini_liquid', () => {
       const pts = [
@@ -1103,7 +1105,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.076, 0.293),
         new THREE.Vector2(0.001, 0.292),
       ];
-      return new THREE.LatheGeometry(pts, 22);
+      return new THREE.LatheGeometry(pts, 16);
     });
     const sugarRimGeo = new THREE.TorusGeometry(0.124, 0.0075, 8, 22);
     this.g('martini_rim', () =>
@@ -1139,7 +1141,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.084, 0.048),
         new THREE.Vector2(0.001, 0.044),
       ];
-      return buildFlutedLatheGeo(pts, 26, 12, 0.010, 0.060, 0.300);
+      return buildFlutedLatheGeo(pts, 20, 10, 0.010, 0.060, 0.300);
     });
     this.g('highball_liquid', () => {
       const pts = [
@@ -1151,7 +1153,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.062, 0.289),
         new THREE.Vector2(0.001, 0.288),
       ];
-      return new THREE.LatheGeometry(pts, 22);
+      return new THREE.LatheGeometry(pts, 16);
     });
     this.g('mojito_ice', () =>
       mergePlainParts([
@@ -1191,7 +1193,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.024, 0.126),
         new THREE.Vector2(0.001, 0.122),
       ];
-      return buildFlutedLatheGeo(pts, 26, 12, 0.010, 0.158, 0.292);
+      return buildFlutedLatheGeo(pts, 20, 10, 0.010, 0.158, 0.292);
     });
     this.g('tulip_liquid', () => {
       const pts = [
@@ -1203,10 +1205,10 @@ export class SkuModelFactory {
         new THREE.Vector2(0.052, 0.311),
         new THREE.Vector2(0.001, 0.310),
       ];
-      return new THREE.LatheGeometry(pts, 22);
+      return new THREE.LatheGeometry(pts, 16);
     });
     this.g('bellini_peach_wedge', () => buildPeachWedgeGeo(0.066, 0.012));
-    const belliniRimGeo = new THREE.TorusGeometry(0.088, 0.0065, 8, 22);
+    const belliniRimGeo = new THREE.TorusGeometry(0.088, 0.0065, 5, 18);
     this.g('bellini_rim', () =>
       bakeAndMerge([{ geo: belliniRimGeo, color: 0xffead0, pos: [0, 0.334, 0], rot: [Math.PI / 2, 0, 0] }]),
     );
@@ -1228,7 +1230,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.104, 0.056),
         new THREE.Vector2(0.001, 0.048),
       ];
-      return buildFlutedLatheGeo(pts, 26, 14, 0.018, 0.058, 0.260);
+      return buildFlutedLatheGeo(pts, 20, 10, 0.018, 0.058, 0.260);
     });
     this.g('coupe_liquid', () => {
       const pts = [
@@ -1240,7 +1242,7 @@ export class SkuModelFactory {
         new THREE.Vector2(0.058, 0.273),
         new THREE.Vector2(0.001, 0.272),
       ];
-      return new THREE.LatheGeometry(pts, 22);
+      return new THREE.LatheGeometry(pts, 16);
     });
     this.g('coupe_ice', () =>
       mergePlainParts([
@@ -1494,7 +1496,30 @@ export class SkuModelFactory {
     beadGeo.dispose();
   }
 
+  private readonly contactGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private readonly contactMat = new THREE.MeshBasicMaterial({
+    color: 0x462333, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+  });
+
   create(sku: SkuId): SkuMeshInstance {
+    const item = this.buildItem(sku);
+    item.root.traverse(o => {
+      if (o instanceof THREE.Mesh && !Array.isArray(o.material)) {
+        if (o.material instanceof THREE.ShaderMaterial) o.userData.drinkRecipe = sku;
+        o.userData.counterBatch = true;
+      }
+    });
+    // One shared soft contact under the foot or saucer, following the tray during drag.
+    const contact = new THREE.Mesh(this.contactGeo, this.contactMat);
+    contact.userData.counterBatch = true;
+    contact.scale.setScalar(item.isDessert ? 0.46 : 0.37);
+    contact.position.set(0.009, 0.003, -0.006);
+    contact.renderOrder = -1;
+    item.root.add(contact);
+    return { ...item, contact };
+  }
+
+  private buildItem(sku: SkuId): Omit<SkuMeshInstance, 'contact'> {
     const root = new THREE.Group();
     root.name = `sku_${sku}`;
     const inner = new THREE.Group();
@@ -1526,7 +1551,7 @@ export class SkuModelFactory {
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('martini_glass')!, this.mats.glass);
-        glass.castShadow = true;
+        // The liquid casts the silhouette. Clear glass transmits the sunlight.
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1562,7 +1587,7 @@ export class SkuModelFactory {
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('highball_glass')!, this.mats.glass);
-        glass.castShadow = true;
+        // The liquid casts the silhouette. Clear glass transmits the sunlight.
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1592,7 +1617,7 @@ export class SkuModelFactory {
         inner.add(liq);
 
         const glass = new THREE.Mesh(this.geos.get('tulip_glass')!, this.mats.glass);
-        glass.castShadow = true;
+        // The liquid casts the silhouette. Clear glass transmits the sunlight.
         glass.renderOrder = 3;
         inner.add(glass);
 
@@ -1626,7 +1651,7 @@ export class SkuModelFactory {
         inner.add(ice);
 
         const glass = new THREE.Mesh(this.geos.get('coupe_glass')!, this.mats.glass);
-        glass.castShadow = true;
+        // The liquid casts the silhouette. Clear glass transmits the sunlight.
         glass.renderOrder = 3;
         inner.add(glass);
 

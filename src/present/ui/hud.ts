@@ -16,6 +16,7 @@ import type { VistaThemeId } from '../look/seasideVista';
 import type { WeatherId } from '../look/weather';
 import {
   drawMetaScreen,
+  drawVictoryStars,
   type HitRegion,
   type MetaRenderState,
   type UiScreenId,
@@ -31,6 +32,7 @@ import { drawRichText } from './richText';
 import { BrimVfxOverlay, type SpawnVfxOptions, type VfxEventKind } from './vfxOverlay';
 import { easeOutBack, easeOutCubic, jellyWave, UiMotionController } from './uiMotion';
 import { LevelIntroController, type IntroGoalItem } from './levelIntro';
+import { TideTransition } from './tideTransition';
 import { NarratorOverlayController } from './narratorOverlay';
 
 export type { HitRegion, UiScreenId };
@@ -95,7 +97,6 @@ export interface HudRenderState {
   tutorial: TutorialOverlayState | null;
   idleHint: IdleHintState | null;
   lowSpaceCellPt: [number, number] | null;
-  goalPopTimers: Partial<Record<SkuId, number>>;
   winAnimT: number;
   lastEarnedStars: number;
   maxComboThisLevel: number;
@@ -104,6 +105,7 @@ export interface HudRenderState {
 }
 
 export class SalonHud {
+  readonly tide = new TideTransition();
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
   private readonly canvas: HTMLCanvasElement;
@@ -132,6 +134,7 @@ export class SalonHud {
   private lastLowSpacePt: [number, number] | null = null;
 
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
+  private orderSlots: SkuId[] = [];
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private primaryGoalCenter: [number, number] = [206, 92];
   private coolerGoalCenter: [number, number] | null = null;
@@ -239,12 +242,20 @@ export class SalonHud {
     opts?: SpawnVfxOptions,
   ): void {
     const uiTarget = targetPt ? this.toUiPt(targetPt) : targetPt;
-    this.vfx.spawn(kind, x / this.uiScale, y / this.uiScale, this.uiW, scoreText, uiTarget, opts);
+    const cheer = kind === 'combo2' || kind === 'combo3' || kind === 'perfect_clear' || kind === 'level_clear';
+    const [cx, cy] = cheer ? this.cheerAnchor(y) : this.toUiPt([x, y]);
+    this.vfx.spawn(kind, cx, cy, this.uiW, scoreText, uiTarget, opts);
     this.dirty = true;
   }
 
-  spawnPinnedComboDemo(cssX: number, cssY: number): void {
-    this.vfx.spawnPinnedComboDemo(cssX / this.uiScale, cssY / this.uiScale, this.uiW);
+  private cheerAnchor(cssY: number): [number, number] {
+    const y = Math.max(this.goalHudBottomY + 43, cssY / this.uiScale);
+    return [this.uiW * 0.804, Math.min(y, this.uiH * 0.296 - 43)];
+  }
+
+  spawnPinnedComboDemo(cssY: number): void {
+    const [cx, cy] = this.cheerAnchor(cssY);
+    this.vfx.spawnPinnedComboDemo(cx, cy, this.uiW);
     this.dirty = true;
   }
 
@@ -379,7 +390,7 @@ export class SalonHud {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
 
     if (st.screen === 'gameplay') {
-      if (this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH)) {
+      if ((!this.tide.revealing || this.tide.progress >= 0.42) && this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH)) {
         this.dirty = true;
       }
       if (this.narrator.update(cdt)) {
@@ -493,6 +504,7 @@ export class SalonHud {
       sfxVolume: st.sfxVolume,
       muted: st.muted,
       hapticsOn: st.hapticsOn,
+      chestFraction: Math.min(1, Math.max(0, (st.totalStars - st.starChestTier * 15) / 15)),
       dailyCheckedCount: st.dailyCheckedDays.length,
       starTrackGeom: this.lastStarTrackGeom,
     });
@@ -567,7 +579,6 @@ export class SalonHud {
   }
 
   renderIfNeeded(state: HudRenderState): void {
-    const hasGoalPop = Object.values(state.goalPopTimers).some((v) => (v ?? 0) > 0);
     const hasWinAnim = state.screen === 'victory' && state.winAnimT < 2.6;
     const isAnimatedScreen =
       state.screen === 'splash' ||
@@ -591,17 +602,24 @@ export class SalonHud {
       this.lowSpaceAlpha > 0.005 ||
       this.motion.modalOpenT < 1 ||
       this.motion.sparkles.length > 0 ||
-      hasGoalPop ||
       hasWinAnim;
 
     const breezeTick =
-      state.screen === 'gameplay' &&
+      (state.screen === 'gameplay' || state.screen === 'victory') &&
       state.clock - this.lastBreezeTick >= 0.05;
 
     if (!this.dirty && !isAnimatedScreen && !breezeTick) return;
     this.dirty = false;
     if (breezeTick) this.lastBreezeTick = state.clock;
     this.draw(state);
+    if (this.tide.active) {
+      const ctx = this.ctx;
+      ctx.save();
+      const scale = this.dpr * this.uiScale;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      this.tide.draw(ctx, this.uiW, this.uiH);
+      ctx.restore();
+    }
     this.tex.needsUpdate = true;
   }
 
@@ -635,7 +653,12 @@ export class SalonHud {
     // 2. Gameplay HUD (always drawn in gameplay, and kept cleanly behind U13/U14/U15 overlays!)
     const isModalOverGameplay = st.screen === 'pause' || st.screen === 'victory' || st.screen === 'rescue';
     const gameplayHits: HitRegion[] = isModalOverGameplay ? [] : this.hits;
-    this.drawGameplayHud(ctx, W, H, st, gameplayHits, isModalOverGameplay);
+    if (st.screen !== 'victory' && (st.screen !== 'pause' || st.returnScreen !== 'lobby')) {
+      ctx.save();
+      if (st.winAnimT < 0) ctx.globalAlpha *= Math.min(1, -st.winAnimT / 0.34);
+      this.drawGameplayHud(ctx, W, H, st, gameplayHits, isModalOverGameplay);
+      ctx.restore();
+    }
 
     // 2.5 Soft pre-rescue coral edge glow when board is completely full (lets player see why before Rescue pops!)
     if (!isModalOverGameplay && (st.boardFullPulse ?? 0) > 0.01) {
@@ -678,6 +701,10 @@ export class SalonHud {
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
     if (isModalOverGameplay) {
       drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, this.toMetaState(st), this.hits);
+    }
+
+    if (st.screen === 'victory' || (st.screen === 'gameplay' && st.winAnimT < 0)) {
+      drawVictoryStars(ctx, W, H, this.uiSafe, this.kit, st.winAnimT, st.lastEarnedStars);
     }
 
     // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out + rich-text bouncy keywords!
@@ -812,16 +839,22 @@ export class SalonHud {
     const toolRect = st.toolTargetRect ?? this.lastToolTargetRect;
     if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && toolRect) {
       const [rx, ry, rw, rh] = this.toUiRect(toolRect);
-      const pad = 10 + Math.sin(st.clock * 7.0) * 2.5;
-      this.kit.draw(
-        ctx,
-        'tool_target_dashed_box',
-        rx - pad,
-        ry - pad,
-        rw + pad * 2,
-        rh + pad * 2,
-        this.toolHintAlpha,
-      );
+      // A single frame follows the actual footprint, even for a full-height column.
+      const pad = 3 + Math.sin(st.clock * 5.2) * 1.25;
+      ctx.save();
+      ctx.globalAlpha *= this.toolHintAlpha;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      roundRectPath(ctx, rx - pad, ry - pad, rw + pad * 2, rh + pad * 2, Math.min(15, rw * 0.17));
+      ctx.strokeStyle = '#fff7db';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.setLineDash([7, 6]);
+      ctx.lineDashOffset = -st.clock * 18;
+      ctx.strokeStyle = '#df503c';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
     }
 
     // ── 5. Subtle Idle Hint Arc (smoothly faded in/out!) ──
@@ -857,45 +890,22 @@ export class SalonHud {
     const dockSoften = this.intro.getBackdropState().dockSoften01;
     const dockY = H - this.uiSafe.bottom - btnH - Math.max(8, H * 0.012) + dockSoften * 10;
 
-    // U06 Active Tool Hint Cloud cleanly positioned above the 4 bottom pebbles with smooth slide/fade!
+    // A single line fits in the wooden apron on short screens without hiding reserve trays.
     const shownTool = st.activeTool ?? this.lastActiveTool;
     if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && (shownTool === 'smash' || shownTool === 'clearCol')) {
-      const hintW = Math.min(W * 0.88, 356);
-      const hintH = hintW * (261 / 1165);
-      const hintX = (W - hintW) * 0.5;
-      const slideY = (1 - easeOutBack(this.toolHintAlpha, 1.25)) * 12;
-      const hintY = dockY - hintH - 8 + slideY;
-      ctx.save();
-      ctx.globalAlpha = this.toolHintAlpha;
-      this.kit.draw(ctx, 'tool_hint_cloud_blank', hintX, hintY, hintW, hintH);
-
-      // Measured coral pill tab inside tool_hint_cloud_blank: cx=0.155, cy=0.305, tilt=-0.115 rad
       const isHammer = shownTool === 'smash';
+      const hintW = Math.min(W * 0.83, isHammer ? 288 : 260);
+      const hintH = isShort ? 32 : 38;
+      const hintY = dockY - hintH - 12 + (1 - easeOutBack(this.toolHintAlpha, 1.25)) * 6;
       ctx.save();
-      ctx.translate(hintX + hintW * 0.155, hintY + hintH * 0.305);
-      ctx.rotate(-0.115);
-      drawRoundedText(ctx, isHammer ? '碎盘锤' : '清整列', 0, 0, {
-        weight: 900,
-        size: Math.max(10.8, hintH * 0.175),
-        color: '#fffef8',
-        maxWidth: hintW * 0.18,
-      });
-      ctx.restore();
-
+      ctx.globalAlpha *= this.toolHintAlpha;
+      this.kit.drawPill(ctx, 'pill_secondary_cream', (W - hintW) / 2, hintY, hintW, hintH, 0.32);
       const copy = isHammer
-        ? '点选要敲开的{amber:冰桶}或{teal:占格托盘} · 再点{coral:取消}'
-        : '点选要横扫的{blue:整列格子}并松开{amber:冰桶} · 再点{coral:取消}';
-      drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.625, {
-        weight: 800,
-        keywordWeight: 900,
-        size: Math.max(11.6, Math.min(13.6, hintW * 0.037)),
-        baseColor: '#5a3d29',
-        align: 'center',
-        valign: 'middle',
-        maxWidth: hintW - 28,
-        maxLines: 1,
-        clock: st.clock,
-        keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
+        ? '选{amber:冰桶}或{teal:托盘} · 再点锤子取消'
+        : '选一列清除 · 再点{teal:魔棒}取消';
+      drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.46, {
+        weight: 800, keywordWeight: 900, size: isShort ? 13 : 14, baseColor: '#5a3d29',
+        align: 'center', valign: 'middle', maxWidth: hintW - 26, maxLines: 1, clock: st.clock,
       });
       ctx.restore();
     }
@@ -946,8 +956,9 @@ export class SalonHud {
       const t = tools[i];
       const slotX = dockX + i * (btnW + dockGap);
       const bx = slotX + (btnW - drawBtnW) * 0.5;
-      const activeBob = t.active ? Math.sin(st.clock * 5.2) * 2.4 : 0;
-      const lift = (t.active ? -6 : 0) + activeBob;
+      const activeBob = Math.sin(st.clock * 5.2) * 1.5;
+      const highlighted = shownTool && t.id === 'tool_' + shownTool;
+      const lift = highlighted ? (-4 + activeBob) * this.toolHintAlpha : 0;
       const by = dockY + lift;
       const btnCx = bx + drawBtnW * 0.5;
       const btnCy = by + btnH * 0.5;
@@ -956,13 +967,13 @@ export class SalonHud {
         ctx.save();
         const baseAlpha = !t.enabled && !t.active ? 0.70 : 1.0;
         const dockDim = Math.max(dockSoften * 0.52, this.ftueArcAlpha * 0.34);
-        ctx.globalAlpha = baseAlpha * (1 - dockDim);
+        ctx.globalAlpha *= baseAlpha * (1 - dockDim);
         ctx.shadowColor = 'rgba(66, 42, 20, 0.24)';
         ctx.shadowBlur = 9;
         ctx.shadowOffsetY = 3;
         this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
         ctx.shadowColor = 'transparent';
-        if (t.active) {
+        if (highlighted && this.toolHintAlpha > 0) {
           const haloPulse = 1 + Math.sin(st.clock * 6.0) * 0.045;
           this.kit.drawContain(
             ctx,
@@ -970,7 +981,7 @@ export class SalonHud {
             btnCx,
             btnCy,
             drawBtnW * 1.18 * haloPulse,
-            btnH * 1.24 * haloPulse,
+            btnH * 1.18 * haloPulse, 0, this.toolHintAlpha,
           );
         }
 
@@ -981,7 +992,7 @@ export class SalonHud {
         ctx.shadowOffsetY = 2.5;
         this.kit.drawContain(ctx, t.icon, btnCx, by + btnH * 0.34, icSize, icSize);
         ctx.restore();
-        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.74, {
+        drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.715, {
           weight: 900,
           size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
           color: '#5a3d29',
@@ -995,6 +1006,7 @@ export class SalonHud {
           const popT = this.motion.getToolBadgePop(t.id);
           const badgeSc = popT < 1 ? 1 + jellyWave(popT, 2.2, 4.4) * 0.42 : 1;
           ctx.save();
+          ctx.globalAlpha *= 1 - dockDim;
           ctx.translate(dotX, dotY);
           ctx.scale(badgeSc, badgeSc);
           if (t.count > 0) {
@@ -1323,12 +1335,22 @@ export class SalonHud {
 
     if (useModeB) {
       // Mode B+ Lively Bespoke NB3 Peach-Coral & Seafoam-Mint Order Cards (locked native ratios!)
-      const sorted = [...st.level.quotas].sort((a, b) => {
-        const aDone = (st.snap.quotaDone[a.sku] ?? 0) >= a.need ? 1 : 0;
-        const bDone = (st.snap.quotaDone[b.sku] ?? 0) >= b.need ? 1 : 0;
-        return aDone - bDone;
-      });
-      const pair = sorted.slice(0, 2);
+      // Keep each order in its own slot until delivery and its bounce have finished.
+      // On undo, a previously completed order may need to rejoin the visible pair.
+      const quotas = st.level.quotas;
+      if (!st.snap.moves || this.orderSlots.length === 0 || this.orderSlots.some(id => !quotas.some(q => q.sku === id))) {
+        this.orderSlots = quotas.slice(0, 2).map(q => q.sku);
+      }
+      if (quotas.length > 2 && !this.vfx.hasActiveArcs()) {
+        for (let i = 0; i < this.orderSlots.length; i++) {
+          const id = this.orderSlots[i];
+          const current = quotas.find(q => q.sku === id)!;
+          if ((st.snap.quotaDone[id] ?? 0) < current.need || this.motion.getSkuCardBounce(id) < 1) continue;
+          const next = quotas.find(q => !this.orderSlots.includes(q.sku) && (st.snap.quotaDone[q.sku] ?? 0) < q.need);
+          if (next) this.orderSlots[i] = next.sku;
+        }
+      }
+      const pair = this.orderSlots.map(id => quotas.find(q => q.sku === id)!);
       const sprites: [BrimSpriteId, BrimSpriteId] = ['hud_bplus_order_coral', 'hud_bplus_goal_mint'];
       const asp0 = this.kit.aspect(sprites[0]);
       const asp1 = this.kit.aspect(sprites[1]);
@@ -1345,10 +1367,9 @@ export class SalonHud {
         const cardW = widths[i];
         const realDone = Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0);
         const qDone = Math.min(q.need, this.motion.getDisplayedSkuDone(q.sku, realDone));
-        const popT = st.goalPopTimers[q.sku] ?? 0;
         const cardBounceT = this.motion.getSkuCardBounce(q.sku);
         const cardWave = cardBounceT < 1 ? jellyWave(cardBounceT, 2.3, 4.4) : 0;
-        const popSc = (popT > 0 ? 1 + Math.sin(popT * Math.PI) * 0.22 : 1) * (1 + cardWave * 0.18);
+        const popSc = 1 + cardWave * 0.18;
         const cardCx = curX + cardW * 0.5;
         const cardCy = cy + (i === 0 ? -0.5 + bob2 : 1.0 + bob3);
         const tilt = i === 0 ? -0.022 : 0.024;

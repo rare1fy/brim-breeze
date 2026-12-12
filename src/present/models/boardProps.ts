@@ -222,8 +222,8 @@ export class BoardPropFactory {
       bevelEnabled: true,
       bevelThickness: 0.018,
       bevelSize: 0.018,
-      bevelSegments: 3,
-      curveSegments: 12,
+      bevelSegments: 2,
+      curveSegments: 6,
     });
     trayBase.rotateX(-Math.PI / 2);
     // Clean normalized top-down planar UVs across the entire tray so porcelain / Azulejo / driftwood / gingham maps crisply!
@@ -247,7 +247,7 @@ export class BoardPropFactory {
       bevelThickness: 0.009,
       bevelSize: 0.009,
       bevelSegments: 2,
-      curveSegments: 10,
+      curveSegments: 5,
     });
     rimGeo.rotateX(-Math.PI / 2);
     rimGeo.translate(0, 0.062, 0);
@@ -263,7 +263,7 @@ export class BoardPropFactory {
       bevelThickness: 0.004,
       bevelSize: 0.004,
       bevelSegments: 1,
-      curveSegments: 10,
+      curveSegments: 5,
     });
     cGeo.rotateX(-Math.PI / 2);
     const cPos = cGeo.attributes.position;
@@ -283,15 +283,15 @@ export class BoardPropFactory {
       bevelEnabled: true,
       bevelThickness: 0.007,
       bevelSize: 0.007,
-      bevelSegments: 2,
-      curveSegments: 10,
+      bevelSegments: 1,
+      curveSegments: 5,
     });
     crGeo.rotateX(-Math.PI / 2);
     this.coasterRimGeo = crGeo;
 
     // 3. Cute Natural Birch Cake-Stand Cloche Lock + Biscuit-Cream Wooden Number Token
     const clocheBasePlate = new THREE.CylinderGeometry(0.44, 0.48, 0.056, 24);
-    const clocheWoodRing = new THREE.TorusGeometry(0.44, 0.018, 8, 24);
+    const clocheWoodRing = new THREE.TorusGeometry(0.44, 0.018, 5, 22);
     this.clocheBaseMergedGeo = bakeAndMerge([
       { geo: clocheBasePlate, color: 0xe6c394, ao: [-0.028, 0.028, 0.84, 1.0], pos: [0, 0.028, 0] },
       { geo: clocheWoodRing, color: 0xf4dcba, pos: [0, 0.056, 0], rot: [Math.PI / 2, 0, 0] },
@@ -309,7 +309,7 @@ export class BoardPropFactory {
       new THREE.Vector2(0.001, 0.58),
     ];
     this.clocheGeo = new THREE.LatheGeometry(clochePts, 28);
-    this.clocheKnobGeo = new THREE.SphereGeometry(0.062, 14, 12);
+    this.clocheKnobGeo = new THREE.SphereGeometry(0.062, 10, 7);
     this.clocheCoinGeo = new THREE.CylinderGeometry(0.195, 0.205, 0.048, 24);
 
     // 4. High-Craft Articulated 3D Beach Ice Cooler (hollow ice interior, rear hinge, flip clasp, braided ropes) & Pack Hamper
@@ -328,6 +328,7 @@ export class BoardPropFactory {
     const root = new THREE.Group();
     const base = new THREE.Mesh(this.coasterGeo, this.mats.coasterBase);
     base.receiveShadow = true;
+    base.userData.counterBatch = true;
     root.add(base);
     return { root, base };
   }
@@ -345,24 +346,32 @@ export class BoardPropFactory {
   createServingTray(): THREE.Group {
     const grp = new THREE.Group();
     const base = new THREE.Mesh(this.trayBodyGeo, this.mats.trayBody);
+    base.userData.counterBatch = true;
     base.castShadow = true;
     base.receiveShadow = true;
     grp.add(base);
     const rim = new THREE.Mesh(this.trayRimGeo, this.mats.trayRim);
-    rim.castShadow = true;
+    rim.userData.counterBatch = true; // The raised lip shares the base silhouette in the shadow map.
     rim.receiveShadow = true;
     grp.add(rim);
     return grp;
   }
 
   createGiftBox(initialLayers: number): GiftBox3D {
-    return this.coolerBank.createCoolerBox(initialLayers);
+    const box = this.coolerBank.createCoolerBox(initialLayers);
+    box.root.traverse(o => {
+      if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.material.transparent) {
+        o.userData.counterBatch = true;
+      }
+    });
+    return box;
   }
 
   createClocheLock(needPacks: number): ClocheLock3D {
     const root = new THREE.Group();
 
     const basePlate = new THREE.Mesh(this.clocheBaseMergedGeo, this.mats.matteDessert);
+    basePlate.userData.counterBatch = true;
     basePlate.castShadow = true;
     basePlate.receiveShadow = true;
     root.add(basePlate);
@@ -372,6 +381,7 @@ export class BoardPropFactory {
     coinGrp.position.set(0, 0.17, 0.04);
     coinGrp.rotation.x = 0.52;
     const coinMesh = new THREE.Mesh(this.clocheCoinGeo, this.mats.gold);
+    coinMesh.userData.counterBatch = true;
     coinMesh.castShadow = true;
     coinMesh.receiveShadow = true;
     coinGrp.add(coinMesh);
@@ -396,11 +406,13 @@ export class BoardPropFactory {
     const dome = new THREE.Group();
     dome.position.y = 0.054;
     const glassMesh = new THREE.Mesh(this.clocheGeo, this.mats.frostedCloche);
+    glassMesh.userData.counterBatch = true;
     glassMesh.renderOrder = 3;
     dome.add(glassMesh);
 
     const knob = new THREE.Mesh(this.clocheKnobGeo, this.mats.gold);
     knob.position.y = 0.62;
+    knob.userData.counterBatch = true;
     knob.castShadow = true;
     dome.add(knob);
     root.add(dome);
@@ -591,7 +603,7 @@ export class BoardPropFactory {
 
     // Theme 2: Mosaic Tile — 3D Terracotta Bullnose Coping Bricks framing board + shelf + Cobalt Corner Medallions!
     const mosaicParts: BakePart[] = [];
-    const brickXGeo = new RoundedBoxGeometry(0.32, 0.056, 0.105, 2, 0.022);
+    const brickXGeo = new RoundedBoxGeometry(0.32, 0.056, 0.105, 1, 0.022);
     const brickZGeo = new RoundedBoxGeometry(0.105, 0.056, 0.32, 2, 0.022);
     const terracottaPalette = [0xc97859, 0xd48766, 0xbf6e50];
     const nBX = Math.max(8, Math.round(matW / 0.35));
@@ -781,12 +793,12 @@ export class BoardPropFactory {
     mintParts.push({ geo: lidOuter, color: 0x6cc2a6, ao: [-0.37, 0.37, 0.90, 1.0], pos: [0, 0.64, -0.46], rot: [-0.12, 0, 0] });
 
     // Cozy milk-cream padded lining clearly visible inside the open suitcase lid (matches NB3 mockup!)
-    const lidInner = new RoundedBoxGeometry(0.94, 0.64, 0.06, 3, 0.03);
+    const lidInner = new RoundedBoxGeometry(0.94, 0.64, 0.06, 1, 0.03);
     mintParts.push({ geo: lidInner, color: 0xfff8ea, ao: [-0.31, 0.31, 0.90, 1.0], pos: [0, 0.64, -0.34], rot: [-0.12, 0, 0] });
 
     // The same rising sun and two rollers as the bottle label, inlaid in the case lining.
     const sun = new THREE.CircleGeometry(0.107, 24, 0, Math.PI);
-    const rays = new RoundedBoxGeometry(0.024, 0.061, 0.012, 2, 0.006);
+    const rays = new RoundedBoxGeometry(0.024, 0.061, 0.012, 1, 0.006);
     mintParts.push({ geo: sun, color: 0xffad42, pos: [0, 0.664, -0.298], rot: [-0.12, 0, 0] });
     for (let i = -2; i <= 2; i++) {
       const angle = i * 0.62;

@@ -505,14 +505,37 @@ export function createCoasterPocketTexture(woodSource: HTMLCanvasElement): THREE
 
   // Clean carved creamy-maple wooden pocket recess (matches NB3 ACNH carved board!):
   // Soft warm rosy-peach inner shadow on top/left walls + sunlit cream catch-light on bottom/right!
-  ctx.fillStyle = 'rgba(202, 152, 114, 0.14)';
+  ctx.fillStyle = 'rgba(156, 94, 75, 0.20)';
   ctx.fillRect(0, 0, size, size);
 
-  const edgeW = 46;
+  // A shallow pressed maker's mark repeats the sunrise on the record player.
+  // Draw once into each recess texture so it stays beneath trays and hover feedback.
+  ctx.save();
+  ctx.translate(size / 2, size / 2);
+  ctx.scale(1, -1.32);
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  for (const dy of [2.7, 0]) {
+    ctx.strokeStyle = dy ? 'rgba(255,250,215,0.33)' : 'rgba(108,66,37,0.19)';
+    ctx.beginPath();
+    ctx.arc(0, dy, 13, Math.PI, 2*Math.PI);
+    for (let i = 1; i <= 5; ++i) {
+      const a = Math.PI * i / 6;
+      ctx.moveTo(Math.cos(a)*21, dy-Math.sin(a)*21);
+      ctx.lineTo(Math.cos(a)*26, dy-Math.sin(a)*26);
+    }
+    for (const y of [5,14]) {
+      ctx.moveTo(-25, y+dy);
+      ctx.bezierCurveTo(-6,y-9+dy,6,y+9+dy,25,y+dy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  const edgeW = 56;
   const drawShadeEdge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number, a0: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
     g.addColorStop(0, `rgba(99, 51, 36, ${a0})`);
-    g.addColorStop(0.42, `rgba(149, 92, 65, ${a0 * 0.42})`);
+    g.addColorStop(0.42, `rgba(149, 92, 65, ${a0 * 0.55})`);
     g.addColorStop(1, 'rgba(196, 150, 112, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(rx, ry, rw, rh);
@@ -637,7 +660,13 @@ function enhanceCrystalGlass(
         float crystal = max(foot, stem) * (1.0 - smoothstep(0.106, 0.16, vVessel.y))
           * (1.0 - smoothstep(0.12, 0.16, length(vVessel.xz)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.045, 0.27, 0.33) + vec3(1.4) * glint, 0.76 * crystal);
-        gl_FragColor.a = max(gl_FragColor.a, 0.55 * crystal);
+        gl_FragColor.a = max(gl_FragColor.a, 0.69 * crystal);
+        // Paired softbox highlights on the top of the cloche, away from the number.
+        float dome = smoothstep(0.33,0.48,vVessel.y);
+        float sheen = smoothstep(0.979, 0.996, dot(N,normalize(vec3(-0.51,0.58,0.63))));
+        sheen += 0.7 * smoothstep(0.995,0.999,dot(N,normalize(vec3(-0.28,0.61,0.74))));
+        gl_FragColor.rgb += vec3(1.20,1.14,1.06) * sheen * dome;
+        gl_FragColor.a = max(gl_FragColor.a, dome * sheen * 0.65);
       }
       #include <dithering_fragment>
       `,
@@ -971,9 +1000,17 @@ export function createSloshLiquidMaterial(
         float spanY = max(0.001, uYMax - uYMin);
         float h = clamp((p.y - uYMin) / spanY, 0.0, 1.0);
         float topMask = smoothstep(0.50, 1.0, h);
-        float tiltMag = length(uTilt);
+        vec2 tilt = uTilt;
+        mat4 vessel = modelMatrix;
+        #ifdef USE_INSTANCING
+          vessel = modelMatrix * instanceMatrix;
+          #ifdef USE_INSTANCING_COLOR
+            tilt = instanceColor.xy;
+          #endif
+        #endif
+        float tiltMag = length(tilt);
         // Wall-safe slosh: scales cleanly with spanY and tucks upper edge slightly inward so liquid NEVER clips glass!
-        float slosh = clamp((p.x * uTilt.x + p.z * uTilt.y) * 0.85, -0.030, 0.030) * topMask;
+        float slosh = clamp((p.x * tilt.x + p.z * tilt.y) * 0.85, -0.030, 0.030) * topMask;
         float ripple = (sin(uTime * 5.6 + p.x * 34.0 + p.z * 28.0) * 0.0028 +
                         cos(uTime * 4.1 - p.x * 24.0 + p.z * 32.0) * 0.0020) * (0.45 + min(1.4, tiltMag * 2.2)) * smoothstep(0.75, 1.0, h);
         p.y += slosh + ripple;
@@ -985,11 +1022,11 @@ export function createSloshLiquidMaterial(
         // Tilt the top-surface normal subtly with the physical slosh plane so specular glints rock with the drink!
         vec3 nLoc = normal;
         if (nLoc.y > 0.5) {
-          nLoc = normalize(nLoc + vec3(-uTilt.x * 0.45, 0.0, -uTilt.y * 0.45));
+          nLoc = normalize(nLoc + vec3(-tilt.x * 0.45, 0.0, -tilt.y * 0.45));
         }
         vLocalNormal = nLoc;
-        vec4 worldPos = modelMatrix * vec4(p, 1.0);
-        vNormalW = normalize(mat3(modelMatrix) * nLoc);
+        vec4 worldPos = vessel * vec4(p, 1.0);
+        vNormalW = normalize(mat3(vessel) * nLoc);
         vViewDir = normalize(cameraPosition - worldPos.xyz);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -1040,9 +1077,13 @@ export function createSloshLiquidMaterial(
         // 2. Beer-Lambert optical core translucency (deeper jewel saturation near rim, bright sunlit core!)
         float coreTrans = pow(ndv, 1.35) * (1.0 - uCloudiness * 0.55) * (1.0 - isTop);
         float causticCore = smoothstep(0.08, 0.62, vH) * (1.0 - smoothstep(0.64, 0.98, vH)) * coreTrans;
-        vec3 sideCol = gradCol * (0.72 + 0.42 * ndl) + uGlowColor * (causticCore * 0.22 + fresnel * 0.16);
+        // Dense syrup at the base, brighter light through the thin upper shoulder.
+        vec3 sideCol = gradCol * (0.46 + 0.66 * ndl) + uGlowColor * (causticCore * 0.15 + fresnel * 0.11);
+        sideCol *= 0.70 + 0.32 * smoothstep(0.08, 0.72, vH);
+        float gleam = smoothstep(0.86,0.98,dot(N, normalize(vec3(-0.60,0.08,0.795))));
+        sideCol += mix(uGlowColor, vec3(1.0), 0.66) * gleam * 0.24;
         // Subtle sunlit bottom refraction bounce right above the thick crystal glass base!
-        float baseBounce = smoothstep(0.24, 0.0, vH) * (0.16 - uCloudiness * 0.08);
+        float baseBounce = (1.0 - smoothstep(0.0, 0.24, vH)) * (0.16 - uCloudiness * 0.08);
         sideCol += uGlowColor * baseBounce;
 
         // 3. Rising cylindrical effervescent micro-carbonation bubbles!
@@ -1054,7 +1095,7 @@ export function createSloshLiquidMaterial(
           float rnd = hash21(bCell);
           vec2 off = vec2(hash21(bCell + 11.3) - 0.5, hash21(bCell + 27.1) - 0.5) * 0.45;
           float dB = length(bF - off);
-          float bub = smoothstep(0.16, 0.04, dB) * step(0.45, rnd) * smoothstep(0.05, 0.30, vH);
+          float bub = (1.0 - smoothstep(0.04, 0.16, dB)) * step(0.45, rnd) * smoothstep(0.05, 0.30, vH);
           sideCol += mix(uGlowColor, vec3(1.0), 0.72) * bub * 0.52 * uBubbleStrength;
         }
 
@@ -1252,6 +1293,14 @@ function createThemeTrayTextures(theme: TableThemeId): {
     ctx.stroke();
   }
 
+  // Inset glaze: warm occlusion by the lip and a thin band of reflected light.
+  for (let j = 0; j < 4; j++) {
+    ctx.strokeStyle = 'rgba(104,58,32,0.048)';
+    ctx.lineWidth = 32 - 7*j;
+    ctx.beginPath();
+    ctx.roundRect(26, 26, size-52, size-52, 70);
+    ctx.stroke();
+  }
   // Paint 6 ultra-subtle delicate ceramic slot indentations (matches original crisp white plate look!)
   const xs = [0.205, 0.50, 0.795];
   const zs = [0.27, 0.73];
@@ -1261,8 +1310,13 @@ function createThemeTrayTextures(theme: TableThemeId): {
       const cy = fz * size;
       const rx = 54;
       const ry = 62;
-      ctx.fillStyle = theme === 'honey_wood' ? 'rgba(208, 190, 166, 0.22)' : 'rgba(116, 92, 68, 0.08)';
       ctx.beginPath();
+      const well = ctx.createLinearGradient(cx, cy-ry, cx, cy+ry);
+      well.addColorStop(0, 'rgba(124,77,45,0.22)');
+      well.addColorStop(.25, 'rgba(155,97,68,0.12)');
+      well.addColorStop(.84, 'rgba(190,148,87,0.04)');
+      well.addColorStop(1, 'rgba(255,255,250,0.84)');
+      ctx.fillStyle = well;
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle =
@@ -2009,7 +2063,12 @@ export function createSalonMaterials(): SalonMaterialBank {
       shader.uniforms.uCanopy = { value: fronds };
       shader.uniforms.uPalm = { value: palmShade };
       shader.vertexShader = 'varying vec2 vTable;\n' + shader.vertexShader.replace(
-        '#include <begin_vertex>', '#include <begin_vertex>\n vTable = (modelMatrix * vec4(position, 1.0)).xz;');
+        '#include <begin_vertex>', `#include <begin_vertex>
+         vec4 localPoint = vec4(position, 1.0);
+         #ifdef USE_INSTANCING
+           localPoint = instanceMatrix * localPoint;
+         #endif
+         vTable = (modelMatrix * localPoint).xz;`);
       shader.fragmentShader = 'varying vec2 vTable; uniform vec4 uPalm; uniform sampler2D uCanopy;\n' +
         shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec2 inward = uPalm.xy - abs(vTable);

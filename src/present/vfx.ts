@@ -5,8 +5,56 @@
 
 import * as THREE from 'three';
 
+// One persistent draw per shape. Per-instance opacity lets an earlier burst fade
+// independently while the next box is still opening.
+class BurstBatch {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly opacity: THREE.InstancedBufferAttribute;
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number) {
+    material.transparent = true;
+    material.depthWrite = false;
+    this.opacity = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    this.opacity.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('burstOpacity', this.opacity);
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float burstOpacity; varying float vBurstOpacity;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBurstOpacity = burstOpacity;');
+      shader.fragmentShader = 'varying float vBurstOpacity;\n' +
+        shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vBurstOpacity;');
+    };
+    const mesh = this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.setColorAt(0, new THREE.Color());
+    mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  put(transform: THREE.Object3D, color: THREE.Color, opacity: number): void {
+    const i = this.mesh.count;
+    if (i >= this.opacity.count) return;
+    transform.updateMatrix();
+    this.mesh.setMatrixAt(i, transform.matrix);
+    this.mesh.setColorAt(i, color);
+    this.opacity.setX(i, opacity);
+    this.mesh.count++;
+  }
+
+  commit(): void {
+    const mesh = this.mesh;
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) return;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor!.needsUpdate = true;
+    this.opacity.needsUpdate = true;
+  }
+}
+
 interface Particle {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
+  batch: BurstBatch;
+  color: THREE.Color;
   vel: THREE.Vector3;
   rotVel: THREE.Vector3;
   life: number;
@@ -34,7 +82,7 @@ function createPlump3DStarGeo(outerR = 0.085, innerR = 0.042, depth = 0.026): TH
     bevelEnabled: true,
     bevelThickness: 0.016,
     bevelSize: 0.012,
-    bevelSegments: 2,
+    bevelSegments: 1,
   });
   geo.center();
   return geo;
@@ -43,14 +91,25 @@ function createPlump3DStarGeo(outerR = 0.085, innerR = 0.042, depth = 0.026): TH
 export class SalonVfx {
   readonly root = new THREE.Group();
   private readonly particles: Particle[] = [];
-  private readonly petalGeo = new THREE.BoxGeometry(0.044, 0.010, 0.034);
-  private readonly starGeo = createPlump3DStarGeo(0.064, 0.031, 0.018);
-  private readonly pearlGeo = new THREE.SphereGeometry(0.024, 8, 8);
-  private readonly burstRingGeo = new THREE.RingGeometry(0.32, 0.46, 28);
-  private readonly rings: Array<{ mesh: THREE.Mesh; life: number; maxLife: number; targetScale: number }> = [];
+  private readonly stars = new BurstBatch(createPlump3DStarGeo(0.064, 0.031, 0.018),
+    new THREE.MeshStandardMaterial({ emissive: 0x6f562b, roughness: 0.34, metalness: 0.04 }), 96);
+  private readonly petals = new BurstBatch(new THREE.BoxGeometry(0.044, 0.010, 0.034), new THREE.MeshBasicMaterial(), 48);
+  private readonly pearls = new BurstBatch(new THREE.SphereGeometry(0.024, 7, 5), new THREE.MeshBasicMaterial(), 48);
+  private readonly ripples = new BurstBatch(new THREE.RingGeometry(0.395, 0.46, 36).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial(), 24);
+  private readonly batches = [this.ripples, this.petals, this.pearls, this.stars];
+  private readonly rings: Array<{ mesh: THREE.Object3D; color: THREE.Color; life: number; maxLife: number; targetScale: number }> = [];
+  private readonly transforms: THREE.Object3D[] = [];
 
   constructor() {
-    this.burstRingGeo.rotateX(-Math.PI / 2);
+    for (const batch of this.batches) this.root.add(batch.mesh);
+  }
+
+  private takeTransform(): THREE.Object3D {
+    const mesh = this.transforms.pop() ?? new THREE.Object3D();
+    mesh.rotation.set(0, 0, 0);
+    mesh.scale.setScalar(1);
+    return mesh;
   }
 
   /** Emits plump 3D tumbling butter-yellow & pastel stars + sugar pearls + confetti! */
@@ -76,22 +135,7 @@ export class SalonVfx {
             : colPink
           : colA;
 
-      const mat = isStar
-        ? new THREE.MeshStandardMaterial({
-            color: col,
-            emissive: col,
-            emissiveIntensity: 0.34,
-            roughness: 0.32,
-            metalness: 0.05,
-            transparent: true,
-            opacity: 1,
-          })
-        : new THREE.MeshBasicMaterial({
-            color: col,
-            transparent: true,
-            opacity: 1,
-          });
-      const mesh = new THREE.Mesh(isStar ? this.starGeo : isPearl ? this.pearlGeo : this.petalGeo, mat);
+      const mesh = this.takeTransform();
       mesh.position.copy(pos);
       mesh.position.y += 0.16 + Math.random() * 0.22;
 
@@ -101,9 +145,9 @@ export class SalonVfx {
       const baseScale = isStar ? 0.62 + Math.random() * 0.42 : 0.60 + Math.random() * 0.50;
       mesh.scale.setScalar(0.01);
       mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      this.root.add(mesh);
-
       this.particles.push({
+        batch: isStar ? this.stars : isPearl ? this.pearls : this.petals,
+        color: col,
         mesh,
         vel: new THREE.Vector3(Math.cos(ang) * spd, up, Math.sin(ang) * spd),
         rotVel: new THREE.Vector3(
@@ -123,7 +167,7 @@ export class SalonVfx {
 
   /** Grand 3D Star Celebration Fountain for full 6-packs, combo chains, gift-box pops & level wins! */
   starBurst(pos: THREE.Vector3, hexColor: string, combo = 1): void {
-    const starCount = combo >= 3 ? 16 : combo === 2 ? 13 : 10;
+    const starCount = combo >= 3 ? 11 : combo === 2 ? 9 : 7;
     const palette = [
       new THREE.Color(0xffde4a), // ACNH plump butter-yellow star fragment
       new THREE.Color(0xfff199), // creamy starlight yellow
@@ -134,16 +178,7 @@ export class SalonVfx {
 
     for (let i = 0; i < starCount; i++) {
       const col = palette[i % palette.length];
-      const mat = new THREE.MeshStandardMaterial({
-        color: col,
-        emissive: col,
-        emissiveIntensity: 0.42,
-        roughness: 0.26,
-        metalness: 0.06,
-        transparent: true,
-        opacity: 1,
-      });
-      const mesh = new THREE.Mesh(this.starGeo, mat);
+      const mesh = this.takeTransform();
       const ang = (i / starCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.30;
       const ringR = 0.14 + Math.random() * 0.20;
       mesh.position.set(
@@ -151,14 +186,14 @@ export class SalonVfx {
         pos.y + 0.22 + Math.random() * 0.16,
         pos.z + Math.sin(ang) * ringR,
       );
-      const spd = 1.65 + Math.random() * (combo >= 2 ? 2.5 : 1.9);
-      const up = 3.2 + Math.random() * (combo >= 2 ? 2.4 : 1.9);
+      const spd = 1.0 + Math.random() * (combo >= 2 ? 1.6 : 1.2);
+      const up = 2.35 + Math.random() * (combo >= 2 ? 1.55 : 1.15);
       const baseScale = (combo >= 2 ? 0.82 : 0.72) + Math.random() * 0.42;
       mesh.scale.setScalar(0.01);
       mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      this.root.add(mesh);
-
       this.particles.push({
+        batch: this.stars,
+        color: col,
         mesh,
         vel: new THREE.Vector3(Math.cos(ang) * spd, up, Math.sin(ang) * spd),
         rotVel: new THREE.Vector3(
@@ -167,42 +202,32 @@ export class SalonVfx {
           (Math.random() - 0.5) * 11,
         ),
         life: 0,
-        maxLife: 0.92 + Math.random() * 0.38,
+        maxLife: 0.60 + Math.random() * 0.25,
         baseScale,
-        gravity: 6.4,
+        gravity: 9.2,
         bouncy: true,
         bounced: false,
       });
     }
 
-    // Crisp double expanding celebratory shockwave rings!
-    this.ring(pos, '#ffe066', 2.05);
-    this.ring(pos, hexColor, 1.55);
+    this.ring(pos, '#ffe68c', 1.42);
   }
 
-  /** Expands a crisp celebratory ripple ring on the tabletop. */
   ring(pos: THREE.Vector3, hexColor = '#f5c26b', targetScale = 1.85): void {
-    const c = new THREE.Color(hexColor).multiplyScalar(1.32);
-    const mat = new THREE.MeshBasicMaterial({
-      color: c,
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.burstRingGeo, mat);
+    const mesh = this.takeTransform();
     mesh.position.set(pos.x, 0.035, pos.z);
-    mesh.scale.setScalar(0.42);
-    this.root.add(mesh);
-    this.rings.push({ mesh, life: 0, maxLife: 0.48, targetScale });
+    this.rings.push({ mesh, color: new THREE.Color(hexColor).multiplyScalar(1.32),
+      life: 0, maxLife: 0.34, targetScale });
   }
 
   update(dt: number): void {
+    if (!this.particles.length && !this.rings.length) return;
+    for (const batch of this.batches) batch.mesh.count = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.root.remove(p.mesh);
-        (p.mesh.material as THREE.Material).dispose();
+        this.transforms.push(p.mesh);
         this.particles.splice(i, 1);
         continue;
       }
@@ -238,36 +263,33 @@ export class SalonVfx {
         scMul = 1 - u * u;
       }
       p.mesh.scale.setScalar(Math.max(0.01, p.baseScale * scMul));
-      (p.mesh.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial).opacity =
-        t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+      p.batch.put(p.mesh, p.color, Math.min(1, (1 - t) / 0.32));
     }
 
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life += dt;
       if (r.life >= r.maxLife) {
-        this.root.remove(r.mesh);
-        (r.mesh.material as THREE.Material).dispose();
+        this.transforms.push(r.mesh);
         this.rings.splice(i, 1);
         continue;
       }
       const t = r.life / r.maxLife;
       const ease = 1 - Math.pow(1 - t, 3);
       r.mesh.scale.setScalar(0.42 + ease * r.targetScale);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
+      this.ripples.put(r.mesh, r.color, (1 - t) ** 1.6 * 0.68);
     }
+    for (const batch of this.batches) batch.commit();
   }
 
   clear(): void {
-    for (const p of this.particles) {
-      this.root.remove(p.mesh);
-      (p.mesh.material as THREE.Material).dispose();
+    for (const p of this.particles) this.transforms.push(p.mesh);
+    for (const r of this.rings) this.transforms.push(r.mesh);
+    for (const batch of this.batches) {
+      batch.mesh.count = 0;
+      batch.mesh.visible = false;
     }
     this.particles.length = 0;
-    for (const r of this.rings) {
-      this.root.remove(r.mesh);
-      (r.mesh.material as THREE.Material).dispose();
-    }
     this.rings.length = 0;
   }
 }
@@ -409,7 +431,8 @@ export class HoverPreviewLayer {
     opacity: 0.24,
     depthWrite: false,
   });
-  private readonly haloGeo: THREE.RingGeometry;
+  private readonly haloGeo: THREE.BufferGeometry;
+  private readonly routePhase = { value: 0 };
   private readonly targetFrameGeo: THREE.BufferGeometry;
   private readonly targetFillGeo: THREE.PlaneGeometry;
   private readonly targetGroup = new THREE.Group();
@@ -418,8 +441,21 @@ export class HoverPreviewLayer {
   private time = 0;
 
   constructor() {
-    this.haloGeo = new THREE.RingGeometry(0.47, 0.57, 28);
-    this.haloGeo.rotateX(-Math.PI / 2);
+    // Flow from donor to receiver. The gaps let the player read the food below.
+    this.arcMat.onBeforeCompile = shader => {
+      shader.uniforms.routePhase = this.routePhase;
+      shader.vertexShader = 'varying float along;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n along = uv.x;');
+      shader.fragmentShader = 'varying float along; uniform float routePhase;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          float dotDist = abs(fract(along * 9. - routePhase) - .5);
+          float edges = smoothstep(.075,.23,min(along,1.-along));
+          float cap = 1. - smoothstep(.21,.31,dotDist);
+          diffuseColor.a *= cap * edges;
+          outgoingLight = mix(vec3(1.,.44,.014),vec3(1.8,1.40,.48),1.-smoothstep(.10,.245,dotDist));
+          #include <opaque_fragment>
+        `);
+    };
 
     const makeRounded = (w: number, d: number, r: number) => {
       const hw = w / 2;
@@ -436,6 +472,9 @@ export class HoverPreviewLayer {
       s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
       return s;
     };
+    const pack = makeRounded(1.256, 1.01, .26);
+    pack.holes.push(new THREE.Path(makeRounded(1.156, .91, .21).getPoints(8)));
+    this.haloGeo = new THREE.ShapeGeometry(pack, 8).rotateX(-Math.PI / 2);
     const outer = makeRounded(1.22, 0.98, 0.16);
     const hole = new THREE.Path(makeRounded(1.08, 0.84, 0.11).getPoints(24));
     outer.holes.push(hole);
@@ -505,7 +544,7 @@ export class HoverPreviewLayer {
         mid,
         new THREE.Vector3(lnk.to.x, 0.44, lnk.to.z),
       );
-      const geo = new THREE.TubeGeometry(curve, 16, 0.025, 6, false);
+      const geo = new THREE.TubeGeometry(curve, 14, 0.032, 6, false);
       const mesh = new THREE.Mesh(geo, this.arcMat);
       mesh.renderOrder = 8;
       this.root.add(mesh);
@@ -514,7 +553,7 @@ export class HoverPreviewLayer {
 
     for (const p of packPositions) {
       const halo = new THREE.Mesh(this.haloGeo, this.haloMat);
-      halo.position.set(p.x, 0.08, p.z);
+      halo.position.set(p.x, 0.108, p.z);
       halo.userData.isHalo = true;
       halo.renderOrder = 9;
       this.root.add(halo);
@@ -524,8 +563,9 @@ export class HoverPreviewLayer {
 
   update(dt: number): void {
     this.time += dt;
-    const pulse = 1 + Math.sin(this.time * 7.5) * 0.055;
-    this.arcMat.opacity = 0.72 + Math.sin(this.time * 6) * 0.20;
+    const pulse = 1 + Math.sin(this.time * 6) * 0.018;
+    this.routePhase.value = (this.time * 3.6) % 1;
+    this.arcMat.opacity = 0.91 + Math.sin(this.time * 6) * 0.08;
     this.targetRingMat.opacity = 0.82 + Math.sin(this.time * 6.5) * 0.16;
     this.targetFillMat.opacity = 0.22 + Math.sin(this.time * 6.5) * 0.08;
     if (this.selectHalo.visible) {

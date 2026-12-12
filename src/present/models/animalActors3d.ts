@@ -1014,7 +1014,9 @@ export class CafeGuestActor {
 
     r.rotWorld('Pelvis', spineRx * 0.35, spineRy * 0.4, spineRz * 0.45);
     r.rotWorld('Spine', spineRx * 0.65, spineRy * 0.6, spineRz * 0.55);
-    r.rotWorld('Head', headRx - (this.activeId === 'red_panda' ? 0.39 : 0), headRy, headRz);
+    // Meet the elevated camera at rest, then look back down as the tray moves.
+    const lift = (this.activeId === 'red_panda' ? 0.39 : 0.235) * (1 - 0.53 * this.curLookWeight);
+    r.rotWorld('Head', headRx - lift, headRy, headRz);
     r.rotWorld('Ear_L', earRx, 0, earL_Rz);
     r.rotWorld('Ear_R', earRx, 0, earR_Rz);
     if (armL_Lift > 0.0005) r.offsetPos('UpperArm_L', 0, armL_Lift, 0);

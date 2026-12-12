@@ -2,6 +2,7 @@
 // and 1:1 3D SKU Portrait Snapshotter for the HUD Goal Badges.
 
 import * as THREE from 'three';
+import { installCounterBatches } from './models/counterBatches';
 import { SKU_BY_ID, SKU_LIST, type SkuId } from '../core/skus';
 import {
   TRAY_CAPACITY,
@@ -80,6 +81,8 @@ interface FlightAnim {
   inst: SkuMeshInstance;
   from: THREE.Vector3;
   to: THREE.Vector3;
+  yawFrom: number;
+  yawTo: number;
   delay: number;
   dur: number;
   t: number;
@@ -91,14 +94,16 @@ interface PackAnim {
   col: number;
   sku: SkuId;
   pos: THREE.Vector3;
-  items: SkuMeshInstance[];
+  items: { inst: SkuMeshInstance; origin: THREE.Vector3 }[];
   box: PackBox3D;
   t: number;
   phase: 'hop' | 'box' | 'fly';
   flyFrom: THREE.Vector3;
   flyTo: THREE.Vector3;
+  matchedQuota: boolean;
   delay: number;
   soundPlayed: boolean;
+  latched: boolean;
 }
 
 interface UnwrapAnim {
@@ -135,14 +140,14 @@ export interface BoardAudioHooks {
   onHoverCell?(row: number, col: number, willPack: boolean): void;
   onClink?(count: number): void;
   onCakePop?(count: number): void;
-  onPack?(combo: number): void;
+  onPack?(index: number, total: number): void;
+  onLatch?(index: number, total: number): void;
   onRibbon?(): void;
   onBoxOpen?(): void;
   onUnlock?(): void;
   onToolReroll?(): void;
   onToolSmash?(): void;
   onToolClearCol?(): void;
-  onGoalArrive?(sku: SkuId): void;
 }
 
 const RADIAL_SLOT_YAWS: readonly number[] = [-0.26, 0.19, -0.16, 0.24, -0.21, 0.17];
@@ -259,6 +264,7 @@ export class SalonBoardView {
       this.previewLayer.root,
       this.motes.points,
     );
+    installCounterBatches(this.scene, [this.boardGroup, this.itemsGroup, this.handGroup]);
   }
 
   setAudioHooks(hooks: BoardAudioHooks): void {
@@ -406,16 +412,12 @@ export class SalonBoardView {
   }
 
   /** Joyful 3D star celebration fountain across the counter on level victory! */
-  celebrateWin(): void {
+  celebrateWin(earned: number): void {
     this.cafeGuest.triggerWin();
-    const spots = [
-      new THREE.Vector3(-1.2, 0.25, -0.35),
-      new THREE.Vector3(0.0, 0.35, 0.05),
-      new THREE.Vector3(1.2, 0.25, -0.35),
-    ];
     const hues = ['#ff9ebb', '#ffe066', '#88e4c4'];
-    for (let i = 0; i < spots.length; i++) {
-      this.vfx.starBurst(spots[i], hues[i], 3);
+    for (let i = 0; i < earned; i++) {
+      const x = (i - (earned - 1) / 2) * 1.2;
+      this.vfx.starBurst(new THREE.Vector3(x, 0.25, -0.25), hues[i], 3);
     }
   }
 
@@ -717,14 +719,14 @@ export class SalonBoardView {
   }
 
   /** Rebuilds the entire 3D Miami beach bar, coasters, trays, gift boxes, cloches, and bottom hand for a snapshot. */
-  syncSnapshot(snap: GameSnapshot, animateHandEntry = false): void {
+  syncSnapshot(snap: GameSnapshot, animateHandEntry = false, keepParticles = false): void {
     this.clearRunningAnims();
     this.clearGroup(this.envGroup);
     this.clearGroup(this.boardGroup);
     this.clearGroup(this.itemsGroup);
     this.clearGroup(this.handGroup);
     this.liveItems.clear();
-    this.vfx.clear();
+    if (!keepParticles) this.vfx.clear();
     this.previewLayer.clear();
     this.previewLayer.setSelectedHandPos(null);
     this.dragIndex = -1;
@@ -1067,8 +1069,10 @@ export class SalonBoardView {
       const delay = tr.wave * 0.105 + (i % 4) * 0.032;
       const dur = 0.30;
       maxFlightEnd = Math.max(maxFlightEnd, delay + dur);
-      this.flights.push({ uid: tr.uid, inst: live.inst, from, to, delay, dur, t: 0, done: false });
-      live.inst.root.rotation.y = computeSlotNaturalYaw(tr.sku, tr.toSlot, tr.uid);
+      this.flights.push({
+        uid: tr.uid, inst: live.inst, from, to, delay, dur, t: 0, done: false,
+        yawFrom: live.inst.root.rotation.y, yawTo: computeSlotNaturalYaw(tr.sku, tr.toSlot, tr.uid),
+      });
       live.row = tr.toRow;
       live.col = tr.toCol;
       live.slot = tr.toSlot;
@@ -1106,11 +1110,12 @@ export class SalonBoardView {
     let maxPackEnd = maxClearEnd;
     for (let i = 0; i < res.packedPlates.length; i++) {
       const pk = res.packedPlates[i];
-      const items: SkuMeshInstance[] = [];
+      const items: PackAnim['items'] = [];
       for (const uid of pk.itemUids) {
         const live = this.liveItems.get(uid);
         if (live) {
-          items.push(live.inst);
+          // Transfers have not run yet. Start gathering from the final tray slots.
+          items.push({ inst: live.inst, origin: this.slotWorldPos(pk.row, pk.col, live.slot) });
           this.liveItems.delete(uid);
         }
       }
@@ -1158,10 +1163,12 @@ export class SalonBoardView {
         box,
         t: 0,
         phase: 'hop',
-        flyFrom: pos.clone().add(new THREE.Vector3(0, 0.35, 0)),
+        flyFrom: pos.clone().add(new THREE.Vector3(0, 0.12, 0)),
         flyTo,
+        matchedQuota: pk.matchedQuota,
         delay,
         soundPlayed: false,
+        latched: false,
       });
       maxPackEnd = Math.max(maxPackEnd, delay + 0.78);
     }
@@ -1224,7 +1231,16 @@ export class SalonBoardView {
 
     if (maxPackEnd <= 0.02 && this.unwrapAnims.length === 0 && this.clocheLifts.length === 0) {
       // Pure placement with no swaps/packs: immediate snappy settle
-      this.syncSnapshot(nextSnap, res.dealtNewHand);
+      this.syncSnapshot(nextSnap, res.dealtNewHand, true);
+      // The instant rebuild replaces the newly placed mesh and its queued landing pose.
+      if (res.placedAt) {
+        const { row, col } = res.placedAt;
+        const tray = this.cells[row]?.[col]?.trayMesh;
+        if (tray) this.trayBounces.push({ mesh: tray, t: 0 });
+        for (const item of this.liveItems.values()) {
+          if (item.row === row && item.col === col) item.bounceT = 0;
+        }
+      }
       return { maxFlightEnd: 0, maxPackEnd: 0, hasAnims: false };
     }
 
@@ -1260,7 +1276,8 @@ export class SalonBoardView {
   getHandTrayScreenPos(index: number): [number, number] | null {
     const hv = this.handVisuals[index];
     if (!hv || !hv.root.visible) return null;
-    return this.worldToScreen(hv.homePos.clone().add(new THREE.Vector3(0, 0.25, 0)));
+    const center = hv.slideT < 1 ? hv.root.position : hv.homePos;
+    return this.worldToScreen(center.clone().add(new THREE.Vector3(0, 0.25, 0)));
   }
 
   /** Screen Y of the hand dock's upper rim: dragging back below this line safely cancels placement. */
@@ -1288,8 +1305,10 @@ export class SalonBoardView {
     let best = -1;
     let bestD = 1.06;
     for (const hv of this.handVisuals) {
-      if (!hv.root.visible || hv.slideT < 0.75) continue;
-      const d = Math.hypot(pt.x - hv.homePos.x, pt.z - hv.homePos.z);
+      if (!hv.root.visible) continue;
+      // Newly dealt trays may be visible long before their entrance tween ends on slow frames.
+      const center = hv.slideT < 1 ? hv.root.position : hv.homePos;
+      const d = Math.hypot(pt.x - center.x, pt.z - center.z);
       if (d < bestD) {
         bestD = d;
         best = hv.index;
@@ -1361,6 +1380,7 @@ export class SalonBoardView {
     const hv = this.handVisuals[trayIndex];
     if (!hv || !hv.root.visible) return;
     this.dragIndex = trayIndex;
+    hv.slideT = 1; // Picking up a moving tray takes over its pose, including on cancellation.
     this.selectedHandIndex = -1;
     this.previewLayer.setSelectedHandPos(null);
     this.dragHoverCell = null;
@@ -1640,7 +1660,7 @@ export class SalonBoardView {
         if (hv.slideT < 1) {
           hv.slideT = Math.min(1, hv.slideT + cdt * 5.2);
           const ease = 1 - Math.pow(1 - hv.slideT, 3);
-          hv.root.position.x = THREE.MathUtils.lerp(hv.homePos.x + 2.2, hv.homePos.x, ease);
+          hv.root.position.x = THREE.MathUtils.lerp(hv.homePos.x + 2.2 + hv.index * 0.45, hv.homePos.x, ease);
           hv.root.position.y = hv.homePos.y + Math.sin(hv.slideT * Math.PI) * 0.12;
           hv.root.position.z = hv.homePos.z;
         } else {
@@ -1725,33 +1745,30 @@ export class SalonBoardView {
       this.animTimer += cdt;
       let anyActive = false;
 
-      // 1. Silky quintic-eased parabolic item transfers with gentle aerial banking & splash landing
+
+      // 1. Short ballistic transfer. Limit bank on long throws so drinks stay upright.
       for (const fl of this.flights) {
         if (fl.done) continue;
         anyActive = true;
         if (this.animTimer < fl.delay) continue;
         fl.t = Math.min(1, (this.animTimer - fl.delay) / fl.dur);
-        // Smooth quintic ease-in-out for weightless, luxurious glide!
-        const e = fl.t < 0.5 ? 16 * Math.pow(fl.t, 5) : 1 - Math.pow(-2 * fl.t + 2, 5) / 2;
-        const arc = Math.sin(fl.t * Math.PI);
-        fl.inst.root.position.lerpVectors(fl.from, fl.to, e);
-        fl.inst.root.position.y += arc * 0.66;
-        // Graceful subtle aerial bank into motion vector + elastic aerial stretch
+        const e = fl.t * fl.t * (3 - 2 * fl.t);
+        const arc = 4 * fl.t * (1 - fl.t);
+        const root = fl.inst.root;
+        root.position.lerpVectors(fl.from, fl.to, e);
+        root.position.y += arc * 0.66;
+        fl.inst.contact.visible = arc < 0.025;
         const dx = fl.to.x - fl.from.x;
         const dz = fl.to.z - fl.from.z;
-        fl.inst.root.rotation.z = -dx * arc * 0.16;
-        fl.inst.root.rotation.x = dz * arc * 0.16;
-        const airScale = 1 + arc * 0.08;
-        fl.inst.root.scale.set(1 / Math.sqrt(airScale), airScale, 1 / Math.sqrt(airScale));
+        const bank = arc * 0.19 / Math.max(1, Math.hypot(dx, dz));
+        root.rotation.set(dz * bank, THREE.MathUtils.lerp(fl.yawFrom, fl.yawTo, e), -dx * bank);
+        const airScale = 1 + arc * (fl.inst.isDessert ? 0.10 : 0.035);
+        const width = 1 / Math.sqrt(airScale);
+        root.scale.set(width, airScale, width);
         if (fl.t >= 1) {
           fl.done = true;
+          root.userData.baseYaw = fl.yawTo;
           const live = this.liveItems.get(fl.uid);
-          const yaw = live
-            ? computeSlotNaturalYaw(live.sku, live.slot, live.uid)
-            : ((fl.inst.root.userData.baseYaw as number) ?? 0);
-          fl.inst.root.userData.baseYaw = yaw;
-          fl.inst.root.rotation.set(0, yaw, 0);
-          fl.inst.root.scale.set(1, 1, 1);
           if (live) {
             live.bounceT = 0;
             live.sloshVx = dx * 4.2;
@@ -1760,61 +1777,85 @@ export class SalonBoardView {
         }
       }
 
-      // 2. Full 6-pack box celebrations
+      // 2. Sample every pose from elapsed time. No dependence on the previous frame.
       for (let pkIdx = 0; pkIdx < this.packAnims.length; pkIdx++) {
         const pk = this.packAnims[pkIdx];
         if (pk.t >= 1 && pk.phase === 'fly') continue;
         anyActive = true;
-        if (this.animTimer < pk.delay) continue;
-
+        const localT = this.animTimer - pk.delay;
+        if (localT < 0) continue;
         if (!pk.soundPlayed) {
           pk.soundPlayed = true;
-          const combo = this.packAnims.length >= 3 ? 3 : this.packAnims.length === 2 ? 2 : 1;
-          this.audioHooks.onPack?.(Math.min(5, pkIdx + 1));
-          // Juicy plump 3D popping Star Fragments + double glowing shockwave rings + pastel sugar confetti!
-          this.vfx.starBurst(pk.pos, SKU_BY_ID[pk.sku].colorHex, combo);
-          this.vfx.burst(pk.pos, SKU_BY_ID[pk.sku].colorHex, 14, true);
-          this.trauma = Math.min(1, this.trauma + (combo >= 2 ? 0.28 : 0.20));
+          this.audioHooks.onPack?.(pkIdx + 1, this.packAnims.length);
+          this.vfx.ring(pk.pos, SKU_BY_ID[pk.sku].colorHex, 1.22);
         }
 
-        const localT = this.animTimer - pk.delay;
-        if (localT < 0.24) {
-          // Hop up & converge smoothly inward into the center like magnetic treats jumping into a gift box!
-          pk.phase = 'hop';
-          const u = localT / 0.24;
+        if (pk.phase === 'hop') {
+          // Compress as the last item lands. Each row follows into the open hamper.
           for (let i = 0; i < pk.items.length; i++) {
-            const it = pk.items[i];
-            const iu = Math.max(0, Math.min(1, (u - i * 0.035) * 1.35));
-            const ease = iu * iu * (3 - 2 * iu);
-            it.root.position.x = THREE.MathUtils.lerp(it.root.position.x, pk.pos.x, ease * 0.35);
-            it.root.position.z = THREE.MathUtils.lerp(it.root.position.z, pk.pos.z, ease * 0.35);
-            it.root.position.y = 0.077 + Math.sin(iu * Math.PI * 0.65) * 0.38;
-            const shrink = 1 - Math.max(0, (iu - 0.55) / 0.45) * 0.42;
-            it.root.scale.setScalar(shrink);
+            const { inst, origin } = pk.items[i];
+            const root = inst.root;
+            const t = Math.max(0, localT - i * 0.007);
+            const u = THREE.MathUtils.clamp((t - 0.04) / 0.18, 0, 1);
+            root.visible = u < 1;
+            if (!root.visible) continue;
+            const gather = u * u * (3 - 2 * u);
+            const lift = 4 * u * (1 - u);
+            root.position.lerpVectors(origin, pk.pos, gather);
+            root.position.y += 0.36 * lift + 0.25 * gather;
+            inst.contact.visible = u === 0;
+            const squeeze = Math.sin(Math.PI * Math.min(1, t / 0.09));
+            const stretch = 1 + (0.09 * lift - 0.19 * squeeze) * (inst.isDessert ? 1 : 0.44);
+            const size = 1 - THREE.MathUtils.smoothstep(u, 0.24, 1);
+            const wide = size / Math.sqrt(stretch);
+            root.scale.set(wide, size * stretch, wide);
+            if (inst.liquidUniforms) {
+              inst.liquidUniforms.uTime.value = this.clock;
+              inst.liquidUniforms.uTilt.value.set((pk.pos.x - origin.x) * lift, (pk.pos.z - origin.z) * lift);
+            }
           }
-        } else if (localT < 0.44) {
-          // Tuck into sculpted patisserie takeaway hamper & swing rear-hinged lid cleanly shut!
-          pk.phase = 'box';
-          const u = (localT - 0.24) / 0.20;
-          for (const it of pk.items) it.root.visible = false;
-          pk.box.root.visible = true;
-          const pop = u < 0.55 ? THREE.MathUtils.lerp(0.25, 1.18, u / 0.55) : THREE.MathUtils.lerp(1.18, 1.0, (u - 0.55) / 0.45);
-          pk.box.root.scale.setScalar(pop);
-          pk.box.setLidCloseProgress(Math.min(1, u * 1.25));
-        } else {
-          // Launch gift box gracefully to the top goal bar
-          pk.phase = 'fly';
-          pk.t = Math.min(1, (localT - 0.44) / 0.34);
-          const e = pk.t * pk.t * (3 - 2 * pk.t);
-          pk.box.root.position.lerpVectors(pk.flyFrom, pk.flyTo, e);
-          pk.box.root.position.y += Math.sin(pk.t * Math.PI) * 0.9;
-          pk.box.root.rotation.y = e * Math.PI * 1.25;
-          pk.box.root.scale.setScalar(THREE.MathUtils.lerp(1.0, 0.32, e));
-          if (pk.t >= 1) {
-            pk.box.root.visible = false;
-            this.audioHooks.onGoalArrive?.(pk.sku);
-          }
+          if (localT >= 0.26) pk.phase = 'box';
         }
+
+        // The box grows beneath the falling treats. Its base stays clear of the shrinking tray.
+        if (localT <= 0.17) continue;
+        const box = pk.box.root;
+        box.visible = true;
+        const lid = THREE.MathUtils.clamp((localT - 0.25) / 0.12, 0, 1);
+        pk.box.setLidCloseProgress(lid * lid);
+        if (!pk.latched && localT >= 0.35) {
+          pk.latched = true;
+          this.audioHooks.onLatch?.(pkIdx + 1, this.packAnims.length);
+          const combo = Math.min(3, this.packAnims.length);
+          this.vfx.starBurst(pk.pos, SKU_BY_ID[pk.sku].colorHex, combo);
+          this.trauma = Math.max(this.trauma, combo >= 2 ? 0.23 : 0.16);
+        }
+        if (localT < 0.44) {
+          const grow = THREE.MathUtils.smoothstep(localT, 0.17, 0.30);
+          const spring = 1 + 0.065 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(localT, 0.24, 0.35));
+          const latch = Math.sin(Math.PI * THREE.MathUtils.smoothstep(localT, 0.34, 0.43));
+          const wide = grow * spring * (1 + 0.054 * latch);
+          box.scale.set(wide, grow * spring * (1 - 0.10 * latch), wide);
+          box.position.y = pk.flyFrom.y - 0.055 * latch;
+          continue;
+        }
+
+        pk.phase = 'fly';
+        pk.t = Math.min(1, (localT - 0.44) / 0.34);
+        const e = pk.t * pk.t * (3 - 2 * pk.t);
+        const arc = 4 * pk.t * (1 - pk.t);
+        if (pk.matchedQuota) {
+          box.position.lerpVectors(pk.flyFrom, pk.flyTo, e);
+          box.position.y += arc * 0.58;
+        } else {
+          box.position.copy(pk.flyFrom);
+          box.position.y += 0.48 * e;
+        }
+        const side = pk.flyTo.x >= pk.flyFrom.x ? 1 : -1;
+        box.rotation.set(-0.15 * arc, side * arc * 0.46, -side * arc * 0.14);
+        const tuck = THREE.MathUtils.smoothstep(pk.t, 0.08, 1);
+        box.scale.setScalar(1 - tuck * (pk.matchedQuota ? 0.90 : 0.999));
+        if (pk.t >= 1) box.visible = false;
       }
 
       // 2.5. Smooth elastic pop-spin-vanish for emptied & packed ceramic trays (ZERO stiff frozen trays!)
@@ -1824,24 +1865,23 @@ export class SalonBoardView {
         if (this.animTimer < tc.delay) continue;
         if (!tc.started) {
           tc.started = true;
+          // The clearing pose now owns the tray scale, including on a short donor flight.
+          const bounce = this.trayBounces.findIndex(b => b.mesh === tc.mesh);
+          if (bounce >= 0) this.trayBounces.splice(bounce, 1);
           if (tc.style === 'empty') {
             this.vfx.ring(tc.startPos, '#9ad8c6');
           }
         }
         tc.t = Math.min(1, (this.animTimer - tc.delay) / tc.dur);
-        // Cute anticipation pop (0..0.28) followed by silky spin-shrink exit (0.28..1.0)
-        if (tc.t < 0.28) {
-          const u = tc.t / 0.28;
-          const sc = 1 + Math.sin(u * Math.PI * 0.5) * 0.11;
-          tc.mesh.scale.set(sc, 1 - u * 0.12, sc);
-          tc.mesh.position.y = tc.startPos.y + u * 0.06;
-        } else {
-          const u = (tc.t - 0.28) / 0.72;
-          const shrink = Math.max(0.001, 1 - u * u);
-          tc.mesh.scale.setScalar(shrink * 1.08);
-          tc.mesh.position.y = tc.startPos.y + 0.06 + (tc.style === 'empty' ? u * 0.14 : -u * 0.04);
-          tc.mesh.rotation.y = u * 0.65;
-        }
+
+        // Match pose and velocity at the anticipation-to-collapse boundary.
+        const raise = THREE.MathUtils.smoothstep(tc.t, 0, 0.28);
+        const tuck = THREE.MathUtils.smoothstep(tc.t, 0.28, 1);
+        const disappear = Math.max(0.001, 1 - tuck);
+        const width = (1 + 0.09 * raise) * disappear;
+        tc.mesh.scale.set(width, (1 - 0.12 * raise) * disappear, width);
+        tc.mesh.position.y = tc.startPos.y + raise * 0.06 + (tc.style === 'empty' ? tuck * 0.14 : -tuck * 0.04);
+        tc.mesh.rotation.y = tuck * (tc.style === 'empty' ? 0.58 : 0.19);
         if (tc.t >= 1) {
           tc.mesh.visible = false;
         }
@@ -1858,7 +1898,7 @@ export class SalonBoardView {
           if (ub.opened) {
             this.audioHooks.onBoxOpen?.();
             this.vfx.starBurst(ub.pos, '#76e8d4', 2);
-            this.vfx.burst(ub.pos, '#d9f8ff', 14, true);
+            this.vfx.burst(ub.pos, '#d9f8ff', 6, false);
           } else {
             this.audioHooks.onRibbon?.();
             this.vfx.burst(ub.pos, '#f2cc8f', 14, true);
@@ -1899,7 +1939,7 @@ export class SalonBoardView {
         this.pendingSync = null;
         this.animating = false;
         const freshHand = snap.hand.some((h) => !h.used) && this.handVisuals.every((hv) => !hv.root.visible);
-        this.syncSnapshot(snap, freshHand);
+        this.syncSnapshot(snap, freshHand, true);
       }
     }
 
