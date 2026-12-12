@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { PuzzleEngine } from './core/engine';
 import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
+import { starChest, takeToolSets } from './core/lobbyRewards';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
@@ -57,6 +58,7 @@ interface SaveData {
   dailyLastDate: string;
   supplyLastDate: string;
   starChestTier: number;
+  pendingToolSets: number;
   bgmVolume: number;
   sfxVolume: number;
   muted: boolean;
@@ -101,6 +103,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     dailyLastDate: '',
     supplyLastDate: '',
     starChestTier: 0,
+    pendingToolSets: 0,
     bgmVolume: 0.8,
     sfxVolume: 1.0,
     muted: false,
@@ -135,6 +138,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       dailyLastDate: typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '',
       supplyLastDate: typeof p.supplyLastDate === 'string' ? p.supplyLastDate : '',
       starChestTier: typeof p.starChestTier === 'number' && p.starChestTier >= 0 ? Math.floor(p.starChestTier) : 0,
+      pendingToolSets: Number.isSafeInteger(p.pendingToolSets) && p.pendingToolSets > 0 ? p.pendingToolSets : 0,
       bgmVolume: typeof p.bgmVolume === 'number' ? Math.max(0, Math.min(1, p.bgmVolume)) : 0.8,
       sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : 1.0,
       muted: Boolean(p.muted),
@@ -360,7 +364,11 @@ function bootstrap(): void {
 
   let curLevelIdx = startLevelIdx;
   let curBaseLevel: LevelDef = customBaseLevel ?? LEVELS[curLevelIdx];
-  const engine = new PuzzleEngine(applyDifficultyTuning(curBaseLevel, curTuning));
+  const initialLevel = applyDifficultyTuning(curBaseLevel, curTuning);
+  // The board behind the splash or lobby is only a preview.
+  const firstRound = initialScreen === 'gameplay' ? takeToolSets(initialLevel, save) : initialLevel;
+  const engine = new PuzzleEngine(firstRound);
+  if (firstRound !== initialLevel) persistSave(plat, save);
   let initialBoxes = countLayoutBoxes(engine.getLevel());
 
   let screen: UiScreenId = initialScreen;
@@ -390,7 +398,6 @@ function bootstrap(): void {
   let levelScoreAccum = 0;
   let lastComboBarkClock = -99;
   let isDailyRun = false;
-  let bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
   let freeToolRefillUsed: Record<ToolId, boolean> = { smash: false, reroll: false, clearCol: false };
   let bannerToast: { text: string; alpha: number; t: number } | null = null;
   let pendingOutcome: {
@@ -569,16 +576,7 @@ function bootstrap(): void {
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
     stampedVisit = false;
-    const effective = applyDifficultyTuning(curBaseLevel, curTuning);
-    // Apply any claimed daily supply bonus tools on first run
-    if (!effective.tasting && !effective.visit && bonusToolsCarry.smash + bonusToolsCarry.reroll + bonusToolsCarry.clearCol > 0) {
-      effective.tools = {
-        smash: effective.tools.smash + bonusToolsCarry.smash,
-        reroll: effective.tools.reroll + bonusToolsCarry.reroll,
-        clearCol: effective.tools.clearCol + bonusToolsCarry.clearCol,
-      };
-      bonusToolsCarry = { smash: 0, reroll: 0, clearCol: 0 };
-    }
+    const effective = takeToolSets(applyDifficultyTuning(curBaseLevel, curTuning), save);
     engine.loadLevel(effective);
     initialBoxes = countLayoutBoxes(effective);
     goalDisplayOverride = 'auto';
@@ -979,36 +977,33 @@ function bootstrap(): void {
         const tk = todayKey();
         if (save.supplyLastDate === tk) {
           audio.playInvalidDrop();
-          showToast('今日海滩补给已领取，明天再来领吧～');
+          showToast('补给已领，明天再来吧！');
         } else {
           save.supplyLastDate = tk;
-          bonusToolsCarry.smash += 1;
-          bonusToolsCarry.reroll += 1;
-          bonusToolsCarry.clearCol += 1;
+          save.pendingToolSets += 1;
           audio.playRewardChest();
           plat.vibrate('medium');
-          showToast('🎁 已领取补给：下局全道具 +1！');
+          showToast('补给到啦！下局道具各 +1');
           syncSave();
         }
         return true;
       }
 
       case 'claim_star_chest': {
-        const totalSt = computeTotalStars();
-        const needSt = (save.starChestTier + 1) * 15;
-        if (totalSt >= needSt) {
+        const chest = starChest(computeTotalStars(), save.starChestTier);
+        if (chest.finished) {
+          audio.playUiTap();
+          showToast('全部星星礼盒已领取！');
+        } else if (chest.ready) {
           save.starChestTier += 1;
-          bonusToolsCarry.smash += 1;
-          bonusToolsCarry.reroll += 1;
-          bonusToolsCarry.clearCol += 1;
+          save.pendingToolSets += 1;
           audio.playRewardChest();
           plat.vibrate('medium');
-          showToast(`🎉 打开星星礼盒！下局全套道具 +1（下一档 ${needSt + 15} 星）`);
+          showToast(chest.last ? '已领完！下局道具各 +1' : '开箱啦！下局道具各 +1');
           syncSave();
         } else {
-          const left = needSt - totalSt;
           audio.playInvalidDrop();
-          showToast(`⭐ 再集 ${left} 颗星就能打开星星礼盒，全套道具 +1 哦！`);
+          showToast(`再集 ${chest.remaining} 颗星就能开礼盒`);
         }
         hud.markDirty();
         return true;

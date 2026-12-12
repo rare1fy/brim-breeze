@@ -8,6 +8,7 @@
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
 import * as THREE from 'three';
+import { starChest } from '../../core/lobbyRewards';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
@@ -510,7 +511,7 @@ export class SalonHud {
       sfxVolume: st.sfxVolume,
       muted: st.muted,
       hapticsOn: st.hapticsOn,
-      chestFraction: Math.min(1, Math.max(0, (st.totalStars - st.starChestTier * 15) / 15)),
+      chestFraction: starChest(st.totalStars, st.starChestTier).fraction,
       dailyCheckedCount: st.dailyCheckedDays.length,
       starTrackGeom: this.lastStarTrackGeom,
     });
