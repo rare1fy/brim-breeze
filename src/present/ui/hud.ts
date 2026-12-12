@@ -8,7 +8,7 @@
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
 import * as THREE from 'three';
-import type { SkuId } from '../../core/skus';
+import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
 import { makeCanvas, type SafeArea } from '../../platform/index';
 import type { TableThemeId } from '../look/materials';
@@ -27,12 +27,14 @@ import {
   SKU_NB3_SPRITE,
   type BrimSpriteId,
 } from './spriteKit';
+import { drawRichText } from './richText';
 import { BrimVfxOverlay, type SpawnVfxOptions, type VfxEventKind } from './vfxOverlay';
-import { easeOutBack, jellyWave, UiMotionController } from './uiMotion';
+import { easeOutBack, easeOutCubic, jellyWave, UiMotionController } from './uiMotion';
 import { LevelIntroController, type IntroGoalItem } from './levelIntro';
 import { NarratorOverlayController } from './narratorOverlay';
 
 export type { HitRegion, UiScreenId };
+export type GoalTipKind = 'pack' | 'cooler' | 'moves' | `sku:${SkuId}`;
 
 export interface TutorialOverlayState {
   active: boolean;
@@ -130,7 +132,17 @@ export class SalonHud {
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private primaryGoalCenter: [number, number] = [206, 92];
   private coolerGoalCenter: [number, number] | null = null;
+  private moveLimitCenter: [number, number] | null = null;
   private goalHudBottomY = 122;
+  private goalTip: {
+    kind: GoalTipKind;
+    anchorX: number;
+    anchorY: number;
+    enterT: number;
+    exitT: number;
+    exiting: boolean;
+    ageSec: number;
+  } | null = null;
   private lastStarTrackGeom: { x: number; y: number; w: number } | null = null;
   private width = 412;
   private height = 732;
@@ -279,6 +291,75 @@ export class SalonHud {
     return this.primaryGoalCenter;
   }
 
+  private resolveGoalTipAnchor(kind: GoalTipKind): [number, number] {
+    if (kind === 'cooler') {
+      const p = this.coolerGoalCenter ?? [this.uiW * 0.80, Math.max(40, this.uiSafe.top + 32)];
+      return [p[0], p[1] + 24];
+    }
+    if (kind === 'moves') {
+      const p = this.moveLimitCenter ?? [Math.max(58, this.uiW * 0.16), Math.max(76, this.uiSafe.top + 68)];
+      return [p[0], p[1] + 18];
+    }
+    if (kind.startsWith('sku:')) {
+      const sku = kind.slice(4) as SkuId;
+      const p = this.goalChipCenters[sku] ?? this.primaryGoalCenter;
+      return [p[0], p[1] + 24];
+    }
+    return [this.primaryGoalCenter[0], this.primaryGoalCenter[1] + 24];
+  }
+
+  /** Toggles an interactive concise rich-text Tips popover anchored right below the tapped HUD goal badge! */
+  toggleGoalTip(kind: GoalTipKind): boolean {
+    if (this.goalTip && !this.goalTip.exiting && this.goalTip.kind === kind) {
+      this.dismissGoalTip();
+      return false;
+    }
+    const [ax, ay] = this.resolveGoalTipAnchor(kind);
+    this.goalTip = {
+      kind,
+      anchorX: ax,
+      anchorY: ay,
+      enterT: 0,
+      exitT: 0,
+      exiting: false,
+      ageSec: 0,
+    };
+    this.dirty = true;
+    return true;
+  }
+
+  dismissGoalTip(): void {
+    if (!this.goalTip || this.goalTip.exiting) return;
+    this.goalTip.exiting = true;
+    this.goalTip.exitT = 0;
+    this.dirty = true;
+  }
+
+  clearGoalTipImmediate(): void {
+    if (!this.goalTip) return;
+    this.goalTip = null;
+    this.dirty = true;
+  }
+
+  isGoalTipActive(): boolean {
+    return this.goalTip !== null;
+  }
+
+  /** Deterministically snaps a Goal Tip popover open at full scale for automated visual QA captures. */
+  snapGoalTipForQa(kind: GoalTipKind): void {
+    const [ax, ay] = this.resolveGoalTipAnchor(kind);
+    this.goalTip = {
+      kind,
+      anchorX: ax,
+      anchorY: ay,
+      enterT: 1,
+      exitT: 0,
+      exiting: false,
+      ageSec: 0.45,
+    };
+    this.dirty = true;
+  }
+
   /** Snaps smooth overlay fade envelopes to their current target state (for deterministic QA captures!). */
   snapOverlayEnvelopes(hasActiveTool: boolean, hasTutorial: boolean): void {
     this.toolHintAlpha = hasActiveTool ? 1 : 0;
@@ -299,6 +380,24 @@ export class SalonHud {
       if (this.narrator.update(cdt)) {
         this.dirty = true;
       }
+      if (this.goalTip) {
+        const gt = this.goalTip;
+        if (gt.exiting) {
+          gt.exitT = Math.min(1, gt.exitT + cdt / 0.18);
+          if (gt.exitT >= 1) this.goalTip = null;
+        } else {
+          if (gt.enterT < 1) gt.enterT = Math.min(1, gt.enterT + cdt / 0.24);
+          gt.ageSec += cdt;
+          if (gt.ageSec >= 5.6) {
+            gt.exiting = true;
+            gt.exitT = 0;
+          }
+        }
+        this.dirty = true;
+      }
+    } else if (this.goalTip) {
+      this.goalTip = null;
+      this.dirty = true;
     }
 
     // Smooth continuous tool hint / target box fade (0 <-> 1 over ~0.18s)
@@ -468,6 +567,9 @@ export class SalonHud {
     const isAnimatedScreen =
       state.screen === 'splash' ||
       state.screen === 'lobby' ||
+      state.screen === 'book' ||
+      state.screen === 'daily' ||
+      state.screen === 'rescue' ||
       !!state.tutorial?.active ||
       !!state.idleHint ||
       !!state.lowSpaceCellPt ||
@@ -477,6 +579,7 @@ export class SalonHud {
       this.vfx.hasActive() ||
       this.intro.isActive() ||
       this.narrator.isActive() ||
+      this.goalTip !== null ||
       this.toolHintAlpha > 0.005 ||
       this.ftueArcAlpha > 0.005 ||
       this.idleHintAlpha > 0.005 ||
@@ -561,6 +664,10 @@ export class SalonHud {
         const padX = Math.max(10, Math.min(14, W * 0.028));
         this.narrator.draw(ctx, W, H, this.goalHudBottomY + 6, padX, this.kit, gameplayHits);
       }
+      // 3.9 Interactive Tap-on-Goal Concise Rich-Text Tips Popover (anchored cleanly under tapped goal badge!)
+      if (this.goalTip && !this.intro.isBlockingBoardInput()) {
+        this.drawGoalTipPopover(ctx, W, H, st, gameplayHits);
+      }
     }
 
     // 4. Optional Modal Over Gameplay (U13 Pause, U14 Victory, U15 Rescue)
@@ -568,26 +675,32 @@ export class SalonHud {
       drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, this.toMetaState(st), this.hits);
     }
 
-    // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out (ZERO hard pop!)
+    // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out + rich-text bouncy keywords!
     if (!isModalOverGameplay && st.bannerToast && st.bannerToast.alpha > 0.02) {
       const a = Math.min(1, st.bannerToast.alpha);
       const liftY = (1 - a) * -12;
       const sc = 0.92 + 0.08 * a;
       ctx.save();
       ctx.globalAlpha = a;
-      const tw = Math.min(W * 0.80, 290);
-      const th = 40;
+      const tw = Math.min(W * 0.84, 312);
+      const th = 42;
       const tx = (W - tw) * 0.5;
       const ty = Math.max(this.uiSafe.top + 88, H * 0.24) + liftY;
       ctx.translate(W * 0.5, ty + th * 0.5);
       ctx.scale(sc, sc);
       ctx.translate(-W * 0.5, -(ty + th * 0.5));
       this.kit.drawNineSlice(ctx, 'strip_tasting_mint', tx, ty, tw, th, 0.14, 0.24);
-      drawRoundedText(ctx, st.bannerToast.text, W * 0.5, ty + th * 0.488, {
+      drawRichText(ctx, st.bannerToast.text, W * 0.5, ty + th * 0.488, {
         weight: 800,
-        size: 13.5,
-        color: '#4f3828',
-        maxWidth: tw - 24,
+        keywordWeight: 900,
+        size: 13.0,
+        baseColor: '#4f3828',
+        align: 'center',
+        valign: 'middle',
+        maxWidth: tw - 26,
+        maxLines: 1,
+        clock: st.clock,
+        keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
       });
       ctx.restore();
     }
@@ -675,10 +788,12 @@ export class SalonHud {
 
       // Finite-move puzzle badge (`剩 N 步`, aligned cleanly beneath `[⏸][第N关]`, hidden on unlimited levels!)
       const moveLimit = this.computeMoveLimit(st.level, st.snap);
+      this.moveLimitCenter = null;
       if (moveLimit) {
         const sc = Math.max(0.84, Math.min(1.06, maxBarW / 386));
         const pillY = rowY + Math.round(44 * sc);
-        this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock);
+        this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock, hits);
+        this.moveLimitCenter = [barLeft + 48 * sc, pillY + 15 * sc];
         this.goalHudBottomY = Math.max(this.goalHudBottomY, pillY + Math.round(34 * sc));
       }
     }
@@ -762,12 +877,20 @@ export class SalonHud {
       });
       ctx.restore();
 
-      const copy = isHammer ? '点选要敲开的冰桶或托盘 · 再点取消' : '点选要清空的整列 · 再点取消';
-      drawRoundedText(ctx, copy, W * 0.5, hintY + hintH * 0.625, {
+      const copy = isHammer
+        ? '点选要敲开的{amber:冰桶}或{teal:占格托盘} · 再点{coral:取消}'
+        : '点选要横扫的{blue:整列格子}并松开{amber:冰桶} · 再点{coral:取消}';
+      drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.625, {
         weight: 800,
-        size: Math.max(12, Math.min(14, hintW * 0.039)),
-        color: '#5a3d29',
-        maxWidth: hintW - 30,
+        keywordWeight: 900,
+        size: Math.max(11.6, Math.min(13.6, hintW * 0.037)),
+        baseColor: '#5a3d29',
+        align: 'center',
+        valign: 'middle',
+        maxWidth: hintW - 28,
+        maxLines: 1,
+        clock: st.clock,
+        keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
       });
       ctx.restore();
     }
@@ -934,6 +1057,7 @@ export class SalonHud {
     s: number,
     remaining: number,
     clock: number,
+    hits: HitRegion[],
   ): void {
     const urgent = remaining <= 2;
     const w = 96 * s;
@@ -943,73 +1067,76 @@ export class SalonHud {
     const cy = y + h * 0.5;
     const pulse = urgent ? 1 + Math.sin(clock * 6.5) * 0.036 : 1;
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(pulse, pulse);
-
-    // Optional soft coral breathing halo when <= 2 steps left
-    if (urgent) {
-      const hAlpha = 0.42 + 0.30 * Math.sin(clock * 6.5);
+    this.motion.withButtonTransform(ctx, 'goal_tip:moves', cx, cy, () => {
       ctx.save();
-      roundRectPath(ctx, -w * 0.5 - 3.5 * s, -h * 0.5 - 3.5 * s, w + 7 * s, h + 7 * s, r + 3.5 * s);
-      ctx.strokeStyle = `rgba(242, 102, 86, ${hAlpha})`;
-      ctx.lineWidth = 2.2 * s;
-      ctx.stroke();
+      ctx.translate(cx, cy);
+      ctx.scale(pulse, pulse);
+
+      // Optional soft coral breathing halo when <= 2 steps left
+      if (urgent) {
+        const hAlpha = 0.42 + 0.30 * Math.sin(clock * 6.5);
+        ctx.save();
+        roundRectPath(ctx, -w * 0.5 - 3.5 * s, -h * 0.5 - 3.5 * s, w + 7 * s, h + 7 * s, r + 3.5 * s);
+        ctx.strokeStyle = `rgba(242, 102, 86, ${hAlpha})`;
+        ctx.lineWidth = 2.2 * s;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Drop shadow + matte cream/coral body
+      ctx.shadowColor = urgent ? 'rgba(130, 44, 30, 0.24)' : 'rgba(74, 48, 22, 0.18)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2.5;
+      roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
+      ctx.fillStyle = urgent ? '#ffece6' : '#fffaee';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+
+      // Subtle pastel bottom tint wave clipped inside capsule
+      ctx.save();
+      roundRectPath(ctx, -w * 0.5 + 1.5, -h * 0.5 + 1.5, w - 3, h - 3, r - 1.5);
+      ctx.clip();
+      ctx.fillStyle = urgent ? 'rgba(252, 204, 194, 0.65)' : 'rgba(250, 230, 178, 0.65)';
+      ctx.fillRect(-w * 0.5, h * 0.20, w, h * 0.35);
       ctx.restore();
-    }
 
-    // Drop shadow + matte cream/coral body
-    ctx.shadowColor = urgent ? 'rgba(130, 44, 30, 0.24)' : 'rgba(74, 48, 22, 0.18)';
-    ctx.shadowBlur = 7;
-    ctx.shadowOffsetY = 2.5;
-    roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
-    ctx.fillStyle = urgent ? '#ffece6' : '#fffaee';
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
+      // Crisp rim border
+      roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
+      ctx.lineWidth = 2.2 * s;
+      ctx.strokeStyle = urgent ? '#ee6656' : '#eec054';
+      ctx.stroke();
 
-    // Subtle pastel bottom tint wave clipped inside capsule
-    ctx.save();
-    roundRectPath(ctx, -w * 0.5 + 1.5, -h * 0.5 + 1.5, w - 3, h - 3, r - 1.5);
-    ctx.clip();
-    ctx.fillStyle = urgent ? 'rgba(252, 204, 194, 0.65)' : 'rgba(250, 230, 178, 0.65)';
-    ctx.fillRect(-w * 0.5, h * 0.20, w, h * 0.35);
-    ctx.restore();
+      // Left cute hourglass circle emblem
+      const icX = -w * 0.5 + 16 * s;
+      const icR = 8.8 * s;
+      ctx.fillStyle = urgent ? '#ee6656' : '#ecb034';
+      ctx.beginPath();
+      ctx.arc(icX, 0, icR, 0, Math.PI * 2);
+      ctx.fill();
+      const hp = 3.9 * s;
+      ctx.fillStyle = '#fffdf5';
+      ctx.beginPath();
+      ctx.moveTo(icX - hp, -hp);
+      ctx.lineTo(icX + hp, -hp);
+      ctx.lineTo(icX, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(icX - hp, hp);
+      ctx.lineTo(icX + hp, hp);
+      ctx.lineTo(icX, 0);
+      ctx.closePath();
+      ctx.fill();
 
-    // Crisp rim border
-    roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
-    ctx.lineWidth = 2.2 * s;
-    ctx.strokeStyle = urgent ? '#ee6656' : '#eec054';
-    ctx.stroke();
+      drawRoundedText(ctx, `剩 ${remaining} 步`, 10 * s, 0.5 * s, {
+        weight: 900,
+        size: 13.5 * s,
+        color: urgent ? '#ce3a2a' : '#5c3c26',
+      });
 
-    // Left cute hourglass circle emblem
-    const icX = -w * 0.5 + 16 * s;
-    const icR = 8.8 * s;
-    ctx.fillStyle = urgent ? '#ee6656' : '#ecb034';
-    ctx.beginPath();
-    ctx.arc(icX, 0, icR, 0, Math.PI * 2);
-    ctx.fill();
-    const hp = 3.9 * s;
-    ctx.fillStyle = '#fffdf5';
-    ctx.beginPath();
-    ctx.moveTo(icX - hp, -hp);
-    ctx.lineTo(icX + hp, -hp);
-    ctx.lineTo(icX, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(icX - hp, hp);
-    ctx.lineTo(icX + hp, hp);
-    ctx.lineTo(icX, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    drawRoundedText(ctx, `剩 ${remaining} 步`, 10 * s, 0.5 * s, {
-      weight: 900,
-      size: 13.5 * s,
-      color: urgent ? '#ce3a2a' : '#5c3c26',
+      ctx.restore();
     });
-
-    ctx.restore();
+    hits.push({ id: 'goal_tip', x: x - 4, y: y - 4, w: w + 8, h: h + 8, payload: 'moves' });
   }
 
   /** Renders a crisp miniature SKU portrait (NB3 painted or live 3D icon). */
@@ -1274,6 +1401,14 @@ export class SalonHud {
         ctx.restore();
 
         this.goalChipCenters[q.sku] = [cardCx, cardCy];
+        hits.push({
+          id: 'goal_tip',
+          x: curX - 4,
+          y: cardCy - cardH * 0.5 - 4,
+          w: cardW + 8,
+          h: cardH + 8,
+          payload: `sku:${q.sku}`,
+        });
         curX += cardW + cardGap;
       }
     } else if (hasCoolers) {
@@ -1372,6 +1507,14 @@ export class SalonHud {
       for (const q of st.level.quotas) {
         this.goalChipCenters[q.sku] = this.primaryGoalCenter;
       }
+      hits.push({
+        id: 'goal_tip',
+        x: lx - 4,
+        y: lCy - cardH * 0.5 - 4,
+        w: leftW + 8,
+        h: cardH + 8,
+        payload: 'pack',
+      });
 
       // ── Right Card: Bespoke Hand-Painted Golden Sand Wave Cooler Goal (Q-bouncy Arrival + Check Slam!) ──
       const rx = lx + leftW + cardGap;
@@ -1437,6 +1580,14 @@ export class SalonHud {
         ctx.restore();
       }
       ctx.restore();
+      hits.push({
+        id: 'goal_tip',
+        x: rx - 4,
+        y: rCy - cardH * 0.5 - 4,
+        w: rightW + 8,
+        h: cardH + 8,
+        payload: 'cooler',
+      });
     } else {
       // Single-Goal Lively Mint Wave Card (FTUE Lv.1 / 0 coolers) using smooth spring progress!
       const mintAsp = this.kit.aspect('hud_bplus_goal_mint');
@@ -1509,6 +1660,253 @@ export class SalonHud {
       for (const q of st.level.quotas) {
         this.goalChipCenters[q.sku] = this.primaryGoalCenter;
       }
+      hits.push({
+        id: 'goal_tip',
+        x: sx - 4,
+        y: sCy - singleH * 0.5 - 4,
+        w: singleW + 8,
+        h: singleH + 8,
+        payload: 'pack',
+      });
+    }
+  }
+
+  /** Renders a concise, ACNH-styled interactive Goal Tips popover with colored & gently Q-bouncing rich-text keywords! */
+  private drawGoalTipPopover(
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    _H: number,
+    st: HudRenderState,
+    hits: HitRegion[],
+  ): void {
+    const tip = this.goalTip;
+    if (!tip) return;
+
+    const enterE = easeOutBack(tip.enterT, 1.45);
+    const exitE = tip.exiting ? easeOutCubic(tip.exitT) : 0;
+    const alpha = Math.min(1, tip.enterT / 0.35) * (1 - exitE);
+    if (alpha <= 0.01) return;
+
+    const s = Math.max(0.88, Math.min(1.06, W / 390));
+    const padX = Math.max(12, W * 0.032);
+    const cardW = Math.min(W - padX * 2, 308 * s);
+    const cardH = Math.round(80 * s);
+
+    // Resolve live anchor coordinate (tracks gentle HUD bobbing cleanly!)
+    const [liveAx, liveAy] = this.resolveGoalTipAnchor(tip.kind);
+    const topY = Math.max(this.goalHudBottomY + 10 * s, liveAy + 8 * s);
+    const cardX = Math.max(padX, Math.min(W - padX - cardW, liveAx - cardW * 0.5));
+    const pointerX = Math.max(cardX + 24 * s, Math.min(cardX + cardW - 24 * s, liveAx));
+
+    // Build concise domain-specific rich-text copy + progress pill + palette
+    const totalNeed = Math.max(1, st.level.quotas.reduce((acc, q) => acc + q.need, 0));
+    const totalDone = Math.min(
+      totalNeed,
+      st.level.quotas.reduce((acc, q) => acc + Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0), 0),
+    );
+    const totalCoolers = Math.max(1, st.initialBoxes);
+    const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
+
+    let title = '打包目标';
+    let badgeText = `${totalDone}/${totalNeed} 盘`;
+    let richCopy = '相邻托盘同款自动聚拢，\n凑满{amber:6个相同}即自动打包{teal:1盘}！';
+    let waveCol = '#c8f0e6';
+    let borderCol = '#7fd2c0';
+    let badgeBg = '#24b49f';
+    let wellBg = '#e4f8f3';
+    let iconMode: { type: 'sprite'; id: BrimSpriteId } | { type: 'sku'; sku: SkuId } | { type: 'hourglass' } = {
+      type: 'sprite',
+      id: 'icon_goal_cocktail',
+    };
+
+    if (tip.kind === 'cooler') {
+      title = '绑带海滩冰桶';
+      badgeText = `${openedCoolers}/${totalCoolers} 个`;
+      richCopy = '在冰桶{teal:四周相邻格}满6打包，\n即可{coral:震开1层绑带}腾出空位！';
+      waveCol = '#fae8b6';
+      borderCol = '#e7b848';
+      badgeBg = '#e49a22';
+      wellBg = '#fcf2d8';
+      iconMode = { type: 'sprite', id: 'icon_goal_cooler' };
+    } else if (tip.kind === 'moves') {
+      const ml = this.computeMoveLimit(st.level, st.snap);
+      const rem = ml?.remaining ?? 0;
+      title = '限定步数';
+      badgeText = `剩 ${rem} 步`;
+      richCopy = `本关发牌固定，仅剩{coral:${rem}个托盘}，\n用完前完成目标，可随时{teal:撤回}！`;
+      waveCol = '#fccdc2';
+      borderCol = '#ee7b6a';
+      badgeBg = '#e45848';
+      wellBg = '#fde8e2';
+      iconMode = { type: 'hourglass' };
+    } else if (tip.kind.startsWith('sku:')) {
+      const sku = tip.kind.slice(4) as SkuId;
+      const meta = SKU_BY_ID[sku];
+      const q = st.level.quotas.find((it) => it.sku === sku);
+      const need = q?.need ?? 1;
+      const done = Math.min(need, st.snap.quotaDone[sku] ?? 0);
+      const name = meta?.name ?? '特色点单';
+      title = `${name}点单`;
+      badgeText = `${done}/${need} 盘`;
+      richCopy = `将{berry:${name}}聚拢凑满{amber:6份}，\n自动打包完成{teal:1份指定点单}！`;
+      waveCol = '#fddad0';
+      borderCol = '#f09b84';
+      badgeBg = '#e36e54';
+      wellBg = '#feebe5';
+      iconMode = { type: 'sku', sku };
+    }
+
+    const r = 18 * s;
+    const sc = (0.78 + 0.22 * enterE) * (1 - exitE * 0.08);
+    const liftY = -exitE * 8 * s;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(pointerX, topY + liftY);
+    ctx.scale(sc, sc);
+    ctx.translate(-pointerX, -topY);
+
+    // Drop shadow + matte cream body + upward speech pointer triangle
+    ctx.save();
+    ctx.shadowColor = 'rgba(42, 78, 102, 0.24)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+    roundRectPath(ctx, cardX, topY, cardW, cardH, r);
+    ctx.fillStyle = '#fffdf6';
+    ctx.fill();
+    ctx.restore();
+
+    // Clipped pastel coastal bottom wave inside tip card
+    ctx.save();
+    roundRectPath(ctx, cardX, topY, cardW, cardH, r);
+    ctx.clip();
+    ctx.fillStyle = waveCol;
+    const wy = topY + cardH * 0.80;
+    ctx.beginPath();
+    ctx.moveTo(cardX - 4, wy);
+    ctx.bezierCurveTo(
+      cardX + cardW * 0.30,
+      wy - 5 * s,
+      cardX + cardW * 0.70,
+      wy + 5 * s,
+      cardX + cardW + 4,
+      wy - 2 * s,
+    );
+    ctx.lineTo(cardX + cardW + 4, topY + cardH + 4);
+    ctx.lineTo(cardX - 4, topY + cardH + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp warm pastel rim border
+    roundRectPath(ctx, cardX, topY, cardW, cardH, r);
+    ctx.lineWidth = 2.2 * s;
+    ctx.strokeStyle = borderCol;
+    ctx.stroke();
+
+    // Clean upward cream speech pointer sitting seamlessly atop the border!
+    const ptrW = 14 * s;
+    const ptrH = 9 * s;
+    ctx.beginPath();
+    ctx.moveTo(pointerX - ptrW * 0.5, topY + 1.5);
+    ctx.quadraticCurveTo(pointerX, topY - ptrH * 1.15, pointerX, topY - ptrH);
+    ctx.quadraticCurveTo(pointerX, topY - ptrH * 1.15, pointerX + ptrW * 0.5, topY + 1.5);
+    ctx.closePath();
+    ctx.fillStyle = '#fffdf6';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(pointerX - ptrW * 0.5, topY + 0.5);
+    ctx.lineTo(pointerX, topY - ptrH);
+    ctx.lineTo(pointerX + ptrW * 0.5, topY + 0.5);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.2 * s;
+    ctx.strokeStyle = borderCol;
+    ctx.stroke();
+
+    // Left soft circular emblem well + miniature icon
+    const wellR = 23 * s;
+    const wellCx = cardX + 12 * s + wellR;
+    const wellCy = topY + cardH * 0.47;
+    ctx.fillStyle = wellBg;
+    ctx.beginPath();
+    ctx.arc(wellCx, wellCy, wellR, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (iconMode.type === 'sprite') {
+      this.kit.drawContain(ctx, iconMode.id, wellCx, wellCy, 36 * s, 32 * s);
+    } else if (iconMode.type === 'sku') {
+      this.drawSkuPortrait(ctx, iconMode.sku, wellCx, wellCy, 36 * s);
+    } else {
+      const hr = 11 * s;
+      ctx.fillStyle = '#ee6656';
+      ctx.beginPath();
+      ctx.arc(wellCx, wellCy, hr + 4 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffdf5';
+      ctx.beginPath();
+      ctx.moveTo(wellCx - hr * 0.55, wellCy - hr * 0.55);
+      ctx.lineTo(wellCx + hr * 0.55, wellCy - hr * 0.55);
+      ctx.lineTo(wellCx, wellCy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(wellCx - hr * 0.55, wellCy + hr * 0.55);
+      ctx.lineTo(wellCx + hr * 0.55, wellCy + hr * 0.55);
+      ctx.lineTo(wellCx, wellCy);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Top row: crisp title + compact progress pill
+    const textX = wellCx + wellR + 10 * s;
+    const textW = cardX + cardW - textX - 12 * s;
+    const titleY = topY + 19 * s;
+    drawRoundedText(ctx, title, textX, titleY, {
+      weight: 900,
+      size: 13.5 * s,
+      color: '#5a3d29',
+      align: 'left',
+      maxWidth: textW - 64 * s,
+    });
+
+    const pillW = 58 * s;
+    const pillH = 19 * s;
+    const pillX = cardX + cardW - 11 * s - pillW;
+    const pillY = titleY - pillH * 0.5;
+    roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH * 0.5);
+    ctx.fillStyle = badgeBg;
+    ctx.fill();
+    drawRoundedText(ctx, badgeText, pillX + pillW * 0.5, titleY, {
+      weight: 900,
+      size: 10.6 * s,
+      color: '#fffef8',
+    });
+
+    // Concise 2-line rich-text rule explanation with colored keywords + subtle looping Q-弹 bounce!
+    drawRichText(ctx, richCopy, textX, topY + cardH * 0.62, {
+      size: 11.4 * s,
+      weight: 800,
+      keywordWeight: 900,
+      baseColor: '#664935',
+      align: 'left',
+      valign: 'middle',
+      maxWidth: textW,
+      lineHeight: 15.6 * s,
+      maxLines: 2,
+      clock: st.clock,
+      keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
+    });
+
+    ctx.restore();
+
+    if (!tip.exiting) {
+      hits.push({
+        id: 'dismiss_goal_tip',
+        x: cardX,
+        y: topY - ptrH,
+        w: cardW,
+        h: cardH + ptrH,
+      });
     }
   }
 

@@ -198,6 +198,11 @@ function getSharedLandmarkMaterial(id: VistaLandmarkId): THREE.MeshStandardMater
   return mat;
 }
 
+export interface SpinningWindmillRig {
+  root: THREE.Group;
+  rotor: THREE.Group;
+}
+
 /** Instantiates a ready-to-place Three.js mesh of our Hunyuan3D coral lighthouse or turquoise windmill (base at y=0, h=1). */
 export function createVistaLandmarkMesh(id: VistaLandmarkId): THREE.Mesh {
   let geo = geoCache.get(id);
@@ -207,4 +212,170 @@ export function createVistaLandmarkMesh(id: VistaLandmarkId): THREE.Mesh {
   }
   const mat = getSharedLandmarkMaterial(id);
   return new THREE.Mesh(geo, mat);
+}
+
+/**
+ * Surgically splits our Hunyuan3D Turquoise-Dome Windmill into:
+ *  1) Static cottage tower + grass mound + arched doorway & window
+ *  2) Independently spinning 4-blade turquoise lattice rotor centered on its exact wooden hub
+ *     (isolated via welded connected-component analysis on the front blade plane — ZERO extra bundle KB!).
+ */
+export function createSpinningWindmillRig(): SpinningWindmillRig {
+  const fullGeo = decodePackedLandmarkGeometry(VISTA_LANDMARKS.windmill);
+  const mat = getSharedLandmarkMaterial('windmill');
+
+  const posAttr = fullGeo.attributes.position as THREE.BufferAttribute;
+  const nrmAttr = fullGeo.attributes.normal as THREE.BufferAttribute;
+  const uvAttr = fullGeo.attributes.uv as THREE.BufferAttribute;
+  const idxAttr = fullGeo.index!;
+  const vc = posAttr.count;
+  const tc = idxAttr.count / 3;
+
+  // Weld vertices spatially so UV seams never split the 4-blade rotor component
+  const weldMap = new Map<string, number>();
+  const vertToWeld = new Int32Array(vc);
+  let weldCount = 0;
+  for (let i = 0; i < vc; i++) {
+    const k = `${Math.round(posAttr.getX(i) * 1000)},${Math.round(posAttr.getY(i) * 1000)},${Math.round(posAttr.getZ(i) * 1000)}`;
+    let wi = weldMap.get(k);
+    if (wi === undefined) {
+      wi = weldCount++;
+      weldMap.set(k, wi);
+    }
+    vertToWeld[i] = wi;
+  }
+
+  // Candidate faces on the front rotor plane (z > 0.242 & y > 0.415)
+  const candFaces: number[] = [];
+  const v2f = new Map<number, number[]>();
+  for (let f = 0; f < tc; f++) {
+    const a = idxAttr.getX(f * 3);
+    const b = idxAttr.getX(f * 3 + 1);
+    const c = idxAttr.getX(f * 3 + 2);
+    const cy = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
+    const cz = (posAttr.getZ(a) + posAttr.getZ(b) + posAttr.getZ(c)) / 3;
+    if (cz > 0.242 && cy > 0.415) {
+      candFaces.push(f);
+      for (const vi of [a, b, c]) {
+        const wi = vertToWeld[vi];
+        let arr = v2f.get(wi);
+        if (!arr) {
+          arr = [];
+          v2f.set(wi, arr);
+        }
+        arr.push(f);
+      }
+    }
+  }
+
+  // Largest connected component = 100% of the 4 turquoise blades + center hub (excludes front window frame!)
+  const visited = new Uint8Array(tc);
+  let bestComp: number[] = [];
+  for (const seed of candFaces) {
+    if (visited[seed]) continue;
+    const comp: number[] = [];
+    const queue: number[] = [seed];
+    visited[seed] = 1;
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      comp.push(cur);
+      const a = idxAttr.getX(cur * 3);
+      const b = idxAttr.getX(cur * 3 + 1);
+      const c = idxAttr.getX(cur * 3 + 2);
+      for (const vi of [a, b, c]) {
+        const nbs = v2f.get(vertToWeld[vi]);
+        if (!nbs) continue;
+        for (const nb of nbs) {
+          if (!visited[nb]) {
+            visited[nb] = 1;
+            queue.push(nb);
+          }
+        }
+      }
+    }
+    if (comp.length > bestComp.length) bestComp = comp;
+  }
+
+  const isRotor = new Uint8Array(tc);
+  for (const f of bestComp) isRotor[f] = 1;
+
+  const towerIdx: number[] = [];
+  const rotorIdx: number[] = [];
+  let minRx = Infinity, maxRx = -Infinity;
+  let minRy = Infinity, maxRy = -Infinity;
+  let sumRz = 0, cntRz = 0;
+
+  for (let f = 0; f < tc; f++) {
+    const a = idxAttr.getX(f * 3);
+    const b = idxAttr.getX(f * 3 + 1);
+    const c = idxAttr.getX(f * 3 + 2);
+    if (isRotor[f]) {
+      rotorIdx.push(a, b, c);
+      for (const vi of [a, b, c]) {
+        const vx = posAttr.getX(vi);
+        const vy = posAttr.getY(vi);
+        const vz = posAttr.getZ(vi);
+        if (vx < minRx) minRx = vx;
+        if (vx > maxRx) maxRx = vx;
+        if (vy < minRy) minRy = vy;
+        if (vy > maxRy) maxRy = vy;
+        sumRz += vz;
+        cntRz++;
+      }
+    } else {
+      towerIdx.push(a, b, c);
+    }
+  }
+
+  const hubX = cntRz > 0 ? 0.5 * (minRx + maxRx) : 0;
+  const hubY = cntRz > 0 ? 0.5 * (minRy + maxRy) : 0.692;
+  const hubZ = cntRz > 0 ? sumRz / cntRz : 0.269;
+
+  // Build tower geometry (static cottage)
+  const towerGeo = new THREE.BufferGeometry();
+  towerGeo.setAttribute('position', posAttr);
+  towerGeo.setAttribute('normal', nrmAttr);
+  towerGeo.setAttribute('uv', uvAttr);
+  towerGeo.setIndex(towerIdx);
+  towerGeo.computeBoundingSphere();
+
+  // Build centered rotor geometry (pivots cleanly around local 0,0,0!)
+  const rotorPos = new Float32Array(posAttr.array.length);
+  for (let i = 0; i < vc; i++) {
+    rotorPos[i * 3] = posAttr.getX(i) - hubX;
+    rotorPos[i * 3 + 1] = posAttr.getY(i) - hubY;
+    rotorPos[i * 3 + 2] = posAttr.getZ(i) - hubZ;
+  }
+  const rotorGeo = new THREE.BufferGeometry();
+  rotorGeo.setAttribute('position', new THREE.BufferAttribute(rotorPos, 3));
+  rotorGeo.setAttribute('normal', nrmAttr);
+  rotorGeo.setAttribute('uv', uvAttr);
+  rotorGeo.setIndex(rotorIdx);
+  rotorGeo.computeBoundingSphere();
+
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(towerGeo, mat));
+
+  // Warm wooden axle shaft & center cap bridging the cottage dome to the rotating hub cleanly
+  const axleMat = makeAcnhMat({ color: 0xb67b4b, roughness: 0.72 }, 0.08, 0.06);
+  const axleGeo = new THREE.CylinderGeometry(0.036, 0.044, 0.11, 12);
+  axleGeo.rotateX(Math.PI * 0.5);
+  const axleMesh = new THREE.Mesh(axleGeo, axleMat);
+  axleMesh.position.set(hubX, hubY, hubZ - 0.038);
+  root.add(axleMesh);
+
+  const rotor = new THREE.Group();
+  rotor.position.set(hubX, hubY, hubZ + 0.008);
+  rotor.add(new THREE.Mesh(rotorGeo, mat));
+
+  // Cute decorative wooden hub cap button right at the rotor pivot center
+  const capGeo = new THREE.SphereGeometry(0.042, 12, 10);
+  capGeo.scale(1.0, 1.0, 0.55);
+  const capMesh = new THREE.Mesh(capGeo, makeAcnhMat({ color: 0xdba062, roughness: 0.58 }, 0.10, 0.06));
+  capMesh.position.set(0, 0, 0.022);
+  rotor.add(capMesh);
+
+  root.add(rotor);
+  return { root, rotor };
 }

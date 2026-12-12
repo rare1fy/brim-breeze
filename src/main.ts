@@ -29,6 +29,7 @@ import {
 } from './present/look/weather';
 import {
   SalonHud,
+  type GoalTipKind,
   type IdleHintState,
   type TutorialOverlayState,
   type UiScreenId,
@@ -356,7 +357,7 @@ function bootstrap(): void {
         id: 'ftue_step1',
         mood: 'guide',
         theme: 'mint',
-        text: '把左下「红粉佳人」拖到发光格，同款会自动聚拢，满6份就能打包哦！',
+        text: '把左下{berry:「红粉佳人」}拖到{teal:发光格}，同款自动聚拢，满{amber:6份}自动打包！',
         canSkip: true,
       });
     } else if (lv.id === 2) {
@@ -364,7 +365,7 @@ function bootstrap(): void {
         id: 'lv2_domino',
         mood: 'wink',
         theme: 'mint',
-        text: '试试把首盘双色托盘放到正中空格，一次触发连消超解压！',
+        text: '试试把首盘{amber:双色托盘}放到{teal:正中空格}，一次触发{coral:连续打包}超解压！',
         autoHideSec: 4.5,
       });
     } else if (lv.id === 3) {
@@ -372,7 +373,7 @@ function bootstrap(): void {
         id: 'lv3_cooler',
         mood: 'guide',
         theme: 'mint',
-        text: '客人带来绑带冰桶啦！贴着冰桶凑满6份打包就能解开腾空位～',
+        text: '客人带来{amber:绑带冰桶}啦！{teal:贴邻满6打包}就能{coral:解开绑带}腾空位～',
         autoHideSec: 4.8,
       });
     } else if (tier === 'super_hard') {
@@ -380,14 +381,14 @@ function bootstrap(): void {
         id: `boss_${lv.id}`,
         mood: 'alert',
         theme: 'coral',
-        text: '章节大考来啦！稳住中央中转位，关键时刻别忘了用底部道具哦！',
+        text: '{coral:章节大考}来啦！稳住{teal:中央中转位}，危急时善用底部{amber:海风道具}哦！',
         autoHideSec: 4.8,
       });
     } else if (tier === 'hard') {
       const shortTip =
         lv.archetype === 'cloche_expand'
-          ? '注意！优先完成前几次打包揭开玻璃罩，桌面会立刻豁然开朗！'
-          : '注意！双层绑带冰桶需贴邻打包两次，先破外围冰桶打开通道吧！';
+          ? '注意！优先完成前几次打包{blue:揭开玻璃罩}，桌面会立刻{teal:豁然开朗}！'
+          : '注意！{amber:双层绑带冰桶}需贴邻打包{coral:两次}，先破外围打开通道吧！';
       hud.narrator.show({
         id: `hard_${lv.id}`,
         mood: 'alert',
@@ -747,7 +748,7 @@ function bootstrap(): void {
             id: 'ftue_step2',
             mood: 'cheer',
             theme: 'gold',
-            text: '太棒啦！再把「草莓奶油」拖到中间，凑满6份完成第二单～',
+            text: '太棒啦！再把{berry:「草莓奶油」}拖到{teal:中间}，凑满{amber:6份}完成第二单～',
             canSkip: true,
           });
         } else if (snap.moves >= 2 && (hud.narrator.getCurrentId() === 'ftue_step1' || hud.narrator.getCurrentId() === 'ftue_step2')) {
@@ -755,7 +756,7 @@ function bootstrap(): void {
             id: 'ftue_step3',
             mood: 'wink',
             theme: 'gold',
-            text: '学得真快！剩下的订单就交给你大显身手啦～',
+            text: '学得真快！剩下的{teal:打包目标}就交给你{amber:大显身手}啦～',
             autoHideSec: 3.2,
           });
         }
@@ -765,7 +766,7 @@ function bootstrap(): void {
           id: `combo3_${Math.floor(clock)}`,
           mood: 'cheer',
           theme: 'gold',
-          text: '哇塞！连续打包太丝滑啦，客人们都开心得拍手叫好！',
+          text: '哇塞！{coral:连续打包}太丝滑啦，客人们都开心得{amber:拍手叫好}！',
           autoHideSec: 2.8,
         });
       }
@@ -1131,6 +1132,26 @@ function bootstrap(): void {
         hud.markDirty();
         return true;
 
+      case 'goal_tip': {
+        const kind = (hit.payload ?? 'pack') as GoalTipKind;
+        hud.motion.pressButton(`goal_tip:${kind}`);
+        const opened = hud.toggleGoalTip(kind);
+        if (opened) {
+          audio.playPick();
+          plat.vibrate('light');
+        } else {
+          audio.playNarratorSkip();
+        }
+        hud.markDirty();
+        return true;
+      }
+
+      case 'dismiss_goal_tip':
+        hud.dismissGoalTip();
+        audio.playNarratorSkip();
+        hud.markDirty();
+        return true;
+
       case 'rescue_undo':
         pendingOutcome = null;
         hud.vfx.clear();
@@ -1160,7 +1181,7 @@ function bootstrap(): void {
         boardView.setToolMode('smash');
         syncBackdropStage();
         audio.playPick();
-        showToast('点选任意冰桶或托盘即可敲开腾出空位！');
+        showToast('点选任意{amber:冰桶}或{teal:托盘}即可敲开腾出空位！');
         return true;
       }
 
@@ -1215,11 +1236,11 @@ function bootstrap(): void {
               boardView.selectHandTray(-1);
               boardView.setToolMode('smash');
               audio.playPick();
-              if (grantedFree) showToast('🎁 海风应急补给 +1 碎盘锤！点选冰桶或托盘即可敲开');
+              if (grantedFree) showToast('🎁 海风应急补给 {amber:+1 碎盘锤}！点选{teal:冰桶或托盘}即可敲开');
             }
           } else {
             audio.playUndo();
-            showToast('本关碎盘锤已用完，大厅「补给」可领免费道具！');
+            showToast('本关{coral:碎盘锤}已用完，大厅{teal:「补给」}可领免费道具！');
           }
         }
         hud.markDirty();
@@ -1246,15 +1267,15 @@ function bootstrap(): void {
             boardView.setToolMode('none');
             boardView.playMoveResult(res, engine.getState());
             plat.vibrate('light');
-            showToast(grantedFree ? '🎁 海风应急补给：已换上一批新餐盘！' : '✨ 已为你换上一批新餐盘！');
+            showToast(grantedFree ? '🎁 海风应急补给：已换上一批{amber:新餐盘}！' : '✨ 已为你换上一批{teal:新餐盘}！');
             hud.markDirty();
           } else {
             audio.playUndo();
-            showToast('定式解谜关发牌顺序固定，不能换一批哦～');
+            showToast('{amber:定式解谜关}发牌顺序固定，不能{coral:换一批}哦～');
           }
         } else {
           audio.playUndo();
-          showToast('本关换一批已用完，大厅「补给」可领免费道具！');
+          showToast('本关{coral:换一批}已用完，大厅{teal:「补给」}可领免费道具！');
         }
         return true;
       }
@@ -1284,10 +1305,10 @@ function bootstrap(): void {
             boardView.selectHandTray(-1);
             boardView.setToolMode('clearCol');
             audio.playPick();
-            if (grantedFree) showToast('🎁 海风应急补给 +1 清整列！点选任意一列即可横扫');
+            if (grantedFree) showToast('🎁 海风应急补给 {blue:+1 清整列}！点选任意一列即可横扫');
           } else {
             audio.playUndo();
-            showToast('本关清整列已用完，大厅「补给」可领免费道具！');
+            showToast('本关{blue:清整列}已用完，大厅{teal:「补给」}可领免费道具！');
           }
         }
         hud.markDirty();
@@ -1396,9 +1417,15 @@ function bootstrap(): void {
       if (hit) {
         // Lock gameplay HUD buttons cleanly during end-of-level celebration finale!
         if (pendingOutcome && screen === 'gameplay') return;
+        if (hit.id !== 'goal_tip' && hit.id !== 'dismiss_goal_tip' && hud.isGoalTipActive()) {
+          hud.dismissGoalTip();
+        }
         hud.motion.pressButton(hit.id);
         hud.markDirty();
         if (handleHudTap(hit, x)) return;
+      } else if (screen === 'gameplay' && hud.isGoalTipActive()) {
+        // Tapping outside the Goal Tip cleanly tucks it away without blocking board play!
+        hud.dismissGoalTip();
       }
 
       // Easter egg: tapping the patrolling 3D coral crab on the beach makes it jump & wave!
@@ -2087,10 +2114,21 @@ function bootstrap(): void {
     previewNarrator: (mood: NarratorMood, theme: NarratorTheme, text: string, canSkip = false) => {
       hud.intro.skipToDone();
       postfx.setBackdropFocus(0);
+      hud.clearGoalTipImmediate();
       hud.narrator.show({ id: `qa_${mood}`, mood, theme, text, canSkip });
       hud.narrator.snapVisibleForQa();
       hud.markDirty();
       return { mood, theme };
+    },
+    /** Deterministic QA preview of interactive Tap-on-Goal Rich-Text Tips popover! */
+    showGoalTip: (kind: GoalTipKind | null) => {
+      hud.intro.skipToDone();
+      postfx.setBackdropFocus(0);
+      hud.narrator.clearImmediate();
+      if (kind) hud.snapGoalTipForQa(kind);
+      else hud.clearGoalTipImmediate();
+      hud.markDirty();
+      return { kind };
     },
     introState: () => ({
       phase: hud.intro.phase,

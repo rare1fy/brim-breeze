@@ -8,10 +8,10 @@ import type { HitRegion } from './metaScreens';
 import {
   drawRoundedText,
   roundRectPath,
-  setRoundedFont,
   type BrimSpriteId,
   type BrimSpriteKit,
 } from './spriteKit';
+import { drawRichText, stripRichText } from './richText';
 import { easeOutBack, easeOutCubic, jellyWave } from './uiMotion';
 
 export type NarratorMood = 'guide' | 'cheer' | 'wink' | 'alert';
@@ -69,51 +69,6 @@ function lerpRgb(
   const g = Math.round(a[1] + (b[1] - a[1]) * u);
   const bl = Math.round(a[2] + (b[2] - a[2]) * u);
   return `rgb(${r}, ${g}, ${bl})`;
-}
-
-/** Wraps CJK/Latin text cleanly into at most 2 crisp lines within `maxW`. */
-function wrapTwoLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  if (text.includes('\n')) {
-    return text.split('\n').slice(0, 2);
-  }
-  if (ctx.measureText(text).width <= maxW) return [text];
-
-  // Prefer natural break after Chinese punctuation (，。！？：～) near the middle
-  const chars = Array.from(text);
-  let bestBreak = -1;
-  let bestScore = 1e9;
-  const target = chars.length * 0.52;
-
-  for (let i = 4; i < chars.length - 3; i++) {
-    const ch = chars[i - 1];
-    const isPunct = '，。！？：～、·」』'.includes(ch);
-    const l1 = chars.slice(0, i).join('');
-    const l2 = chars.slice(i).join('');
-    const w1 = ctx.measureText(l1).width;
-    const w2 = ctx.measureText(l2).width;
-    if (w1 <= maxW && w2 <= maxW) {
-      const score = Math.abs(i - target) - (isPunct ? 5.5 : 0);
-      if (score < bestScore) {
-        bestScore = score;
-        bestBreak = i;
-      }
-    }
-  }
-  if (bestBreak > 0) {
-    return [chars.slice(0, bestBreak).join(''), chars.slice(bestBreak).join('')];
-  }
-
-  // Fallback: greedy line 1 fill
-  let line1 = '';
-  let idx = 0;
-  while (idx < chars.length) {
-    const next = line1 + chars[idx];
-    if (ctx.measureText(next).width > maxW && line1.length > 0) break;
-    line1 = next;
-    idx++;
-  }
-  const line2 = chars.slice(idx).join('');
-  return line2 ? [line1, line2] : [line1];
 }
 
 export class NarratorOverlayController {
@@ -205,7 +160,7 @@ export class NarratorOverlayController {
     this.enterT = 1;
     this.exitT = 0;
     this.swapT = 1;
-    const len = Array.from(this.activeMsg.text).length;
+    const len = Array.from(stripRichText(this.activeMsg.text)).length;
     this.revealedChars = len;
     this.lastSpokenCharIdx = len;
   }
@@ -232,7 +187,7 @@ export class NarratorOverlayController {
     }
 
     // Crisp readable typewriter reveal (~34 chars/sec -> lively Animalese vowel chirps synced to dialogue!)
-    const chars = Array.from(this.activeMsg.text);
+    const chars = Array.from(stripRichText(this.activeMsg.text));
     const totalChars = chars.length;
     if (this.chirpCooldown > 0) {
       this.chirpCooldown = Math.max(0, this.chirpCooldown - cdt);
@@ -436,36 +391,28 @@ export class NarratorOverlayController {
       ctx.restore();
     }
 
-    // Crisp live BrimBreezeRounded Chinese copy (1–2 wrapped lines cleanly centered ABOVE the pastel wave!)
+    // Crisp live BrimBreezeRounded Rich-Text Chinese copy with colored keywords + subtle looping Q-弹 bounce!
     const textPadL = 13 * s;
     const textPadR = 14 * s;
     const maxTextW = Math.max(110, bubbleW - textPadL - textPadR);
     const fontSize = Math.max(11.4, Math.min(13.2, bubbleH * 0.205));
-
-    ctx.save();
-    setRoundedFont(ctx, 800, fontSize);
-    const fullLines = wrapTwoLines(ctx, msg.text, maxTextW);
-    const shownCount = Math.floor(this.revealedChars);
-    let rem = shownCount;
-    const lineGap = fontSize * 1.38;
     const textCenterY = bubbleY + bubbleH * 0.415;
-    const startY = fullLines.length === 2 ? textCenterY - lineGap * 0.50 : textCenterY;
 
-    for (let li = 0; li < fullLines.length; li++) {
-      const lineChars = Array.from(fullLines[li]);
-      const take = Math.max(0, Math.min(lineChars.length, rem));
-      rem -= lineChars.length;
-      if (take <= 0) continue;
-      const partial = lineChars.slice(0, take).join('');
-      drawRoundedText(ctx, partial, bubbleX + textPadL, startY + li * lineGap, {
-        weight: 800,
-        size: fontSize,
-        color: '#5a3d29',
-        align: 'left',
-        maxWidth: maxTextW,
-      });
-    }
-    ctx.restore();
+    drawRichText(ctx, msg.text, bubbleX + textPadL, textCenterY, {
+      size: fontSize,
+      weight: 800,
+      keywordWeight: 900,
+      baseColor: '#5a3d29',
+      align: 'left',
+      valign: 'middle',
+      maxWidth: maxTextW,
+      lineHeight: fontSize * 1.38,
+      maxLines: 2,
+      preferBalancedTwoLines: true,
+      revealChars: Math.floor(this.revealedChars),
+      clock: this.clock,
+      keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
+    });
 
     // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder
     if (msg.canSkip) {

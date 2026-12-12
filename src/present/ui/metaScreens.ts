@@ -19,6 +19,7 @@ import {
   type BrimSpriteId,
   type BrimSpriteKit,
 } from './spriteKit';
+import { drawRichText } from './richText';
 import {
   easeOutBack,
   easeOutQuart,
@@ -1161,30 +1162,30 @@ function drawU08CollectionBook(
       });
     }
   } else {
-    // Tab 2: 玩法机关 (Seaside Stall Mechanics Reference — crisp horizontal pastel wave cards!)
+    // Tab 2: 玩法机关 (Seaside Stall Mechanics Reference — crisp horizontal pastel wave cards with rich-text bouncy keywords!)
     const items: Array<{ sprite: BrimSpriteId; title: string; desc: string; theme: 'mint' | 'peach' | 'yellow' | 'sky' }> = [
+      {
+        sprite: 'icon_goal_cocktail',
+        title: '满 6 自动打包',
+        desc: '相邻托盘同款自动聚拢，凑满{amber:6个相同物品}即自动打包{teal:1盘}！',
+        theme: 'mint',
+      },
       {
         sprite: 'icon_goal_cooler',
         title: '绑带海滩冰桶',
-        desc: '贴着冰桶四周完成满 6 打包，即可逐层解开绑带解锁空位！',
+        desc: '在冰桶{teal:四周相邻格}完成满6打包，即可逐层{coral:解开绑带}腾空位！',
         theme: 'yellow',
       },
       {
         sprite: 'icon_star_filled',
         title: '连续打包加分',
-        desc: '把双色托盘摆在中央空格，连续打包触发高倍连击赢高分！',
-        theme: 'mint',
-      },
-      {
-        sprite: 'icon_tool_hammer',
-        title: '碎盘锤解围',
-        desc: '桌面拥挤时轻点碎盘锤，直接敲开冰桶或清空占格托盘。',
+        desc: '将{amber:双色托盘}摆在{teal:中央空格}，触发{coral:连续打包}赢取高倍连击分！',
         theme: 'peach',
       },
       {
-        sprite: 'icon_tool_wand',
-        title: '海风清整列',
-        desc: '魔法棒可瞬间横扫整列托盘并松开同列冰桶，绝境翻盘！',
+        sprite: 'icon_tool_hammer',
+        title: '碎盘锤 & 清整列',
+        desc: '{coral:碎盘锤}单点敲开冰桶/托盘，{blue:魔法棒}瞬间横扫整列{amber:绝境翻盘}！',
         theme: 'sky',
       },
     ];
@@ -1198,20 +1199,27 @@ function drawU08CollectionBook(
       ctx.shadowColor = 'rgba(84, 54, 26, 0.22)';
       ctx.shadowBlur = 5;
       ctx.shadowOffsetY = 2;
-      kit.drawContain(ctx, it.sprite, gridX + 42, ry + rowH * 0.5, 58, 56);
+      kit.drawContain(ctx, it.sprite, gridX + 42, ry + rowH * 0.5, 56, 52);
       ctx.restore();
-      drawRoundedText(ctx, it.title, gridX + 82, ry + rowH * 0.34, {
+      drawRoundedText(ctx, it.title, gridX + 82, ry + rowH * 0.27, {
         weight: 900,
-        size: Math.max(13.5, rowH * 0.19),
+        size: Math.max(13.2, rowH * 0.185),
         color: '#5a3d29',
         align: 'left',
       });
-      drawRoundedText(ctx, it.desc, gridX + 82, ry + rowH * 0.67, {
+      const descSz = Math.max(10.8, Math.min(12.2, rowH * 0.148));
+      drawRichText(ctx, it.desc, gridX + 82, ry + rowH * 0.65, {
         weight: 700,
-        size: Math.max(11, rowH * 0.145),
-        color: '#6e503a',
+        keywordWeight: 900,
+        size: descSz,
+        baseColor: '#6e503a',
         align: 'left',
-        maxWidth: gridW - 96,
+        valign: 'middle',
+        maxWidth: gridW - 94,
+        lineHeight: descSz * 1.32,
+        maxLines: 2,
+        clock: st.clock,
+        keywordHaloColor: 'rgba(255, 252, 244, 0.72)',
       });
     }
   }
@@ -1275,11 +1283,17 @@ function drawU09DailySpecial(
     size: Math.max(17, m.w * 0.050),
     color: '#5a3d29',
   });
-  drawRoundedText(ctx, '完成 6 份海边点单 · 冲榜积分 ×2', rightCx, banY + banH * 0.79, {
-    weight: 700,
-    size: 11,
-    color: '#78553b',
+  drawRichText(ctx, '完成 {amber:6份} 海边点单 · 冲榜积分 {coral:×2}', rightCx, banY + banH * 0.79, {
+    weight: 800,
+    keywordWeight: 900,
+    size: 11.2,
+    baseColor: '#78553b',
+    align: 'center',
+    valign: 'middle',
     maxWidth: innerW * 0.64,
+    maxLines: 1,
+    clock: st.clock,
+    keywordHaloColor: 'rgba(255, 250, 240, 0.72)',
   });
 
   // Monthly Milestone Progress Bar (proportional spacing so icons never touch header text or calendar!)
@@ -2670,21 +2684,23 @@ function drawU15RescueModal(
   ctx.fill();
   ctx.restore();
 
-  const msgSz = Math.max(12.5, cW * 0.039);
-  drawRoundedText(ctx, '可以撤回上一步调整落点，', W * 0.5, boxY + boxH * 0.27, {
+  const msgSz = Math.max(12.2, cW * 0.038);
+  const rescueRuleCopy =
+    st.snap.lossReason === 'out_of_deals'
+      ? '可以{teal:撤回上一步}重新规划落点，\n或直接重开挑战{amber:更佳解法}，\n继续{coral:冲刺高分}～'
+      : '可以{teal:撤回上一步}调整落点，\n或用{coral:碎盘锤}敲开空位，\n继续{amber:冲刺高分}～';
+  drawRichText(ctx, rescueRuleCopy, W * 0.5, boxY + boxH * 0.52, {
     weight: 800,
+    keywordWeight: 900,
     size: msgSz,
-    color: '#5a3d29',
-  });
-  drawRoundedText(ctx, '或用碎盘锤腾出空位', W * 0.5, boxY + boxH * 0.54, {
-    weight: 800,
-    size: msgSz,
-    color: '#5a3d29',
-  });
-  drawRoundedText(ctx, '继续冲高分～', W * 0.5, boxY + boxH * 0.80, {
-    weight: 800,
-    size: msgSz,
-    color: '#5a3d29',
+    baseColor: '#5a3d29',
+    align: 'center',
+    valign: 'middle',
+    maxWidth: boxW - 24,
+    lineHeight: msgSz * 1.48,
+    maxLines: 3,
+    clock: st.clock,
+    keywordHaloColor: 'rgba(255, 248, 236, 0.72)',
   });
 
   // Twin Rescue CTAs: 撤回一步 (Teal) + 敲开空位 (Yellow Stripe + Hammer) with Q-bouncy press!

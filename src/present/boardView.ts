@@ -361,6 +361,7 @@ export class SalonBoardView {
 
   setTableTheme(id: TableThemeId): void {
     this.mats.applyTableTheme(id);
+    this.barRig?.setTableTheme(id);
   }
 
   getTableTheme(): TableThemeId {

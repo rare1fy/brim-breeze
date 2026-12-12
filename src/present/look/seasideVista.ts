@@ -36,7 +36,7 @@ import {
   mergeSculptedGeos,
   placeSculptedGeo,
 } from '../models/acnhSculpt';
-import { createVistaLandmarkMesh } from '../models/vistaLandmarks3d';
+import { createSpinningWindmillRig, createVistaLandmarkMesh } from '../models/vistaLandmarks3d';
 
 export type VistaThemeId = 'palm_cove' | 'sakura_lighthouse' | 'coral_windmill';
 
@@ -318,6 +318,7 @@ export class MiamiSeasideVista {
   private readonly windmillGroup = new THREE.Group();
   private readonly windmillLeft: THREE.Group;
   private readonly windmillRight: THREE.Group;
+  private windmillRotor: THREE.Group | null = null;
   private readonly hotAirBalloon: THREE.Group;
 
   private vistaTheme: VistaThemeId = 'palm_cove';
@@ -986,12 +987,13 @@ export class MiamiSeasideVista {
       apron.dispose();
 
       if (withWindmill) {
-        // Hunyuan3D Turquoise-Dome Windmill Cottage crowning the left meadow!
-        const wm = createVistaLandmarkMesh('windmill');
-        wm.scale.setScalar(2.38);
-        wm.position.set(dir * 0.08, -1.42, -0.18);
-        wm.rotation.y = 0.28;
-        grp.add(wm);
+        // Hunyuan3D Turquoise-Dome Windmill Cottage with independently spinning 4-blade rotor!
+        const wmRig = createSpinningWindmillRig();
+        wmRig.root.scale.setScalar(2.38);
+        wmRig.root.position.set(dir * 0.08, -1.42, -0.18);
+        wmRig.root.rotation.y = 0.28;
+        this.windmillRotor = wmRig.rotor;
+        grp.add(wmRig.root);
 
         // Warm honey-wood seaside picket fence along the bluff edge
         const post = new THREE.CylinderGeometry(0.032, 0.036, 0.30, 7);
@@ -1425,8 +1427,11 @@ export class MiamiSeasideVista {
       this.sakuraRowboat.rotation.z = Math.cos(this.clock * 1.7) * 0.055;
     }
 
-    // Vista 3 animation: pastel hot-air balloon drifting peacefully across the sky!
+    // Vista 3 animation: smooth sea-breeze spinning windmill sails + pastel hot-air balloon drifting across the sky!
     if (this.vistaTheme === 'coral_windmill') {
+      if (this.windmillRotor) {
+        this.windmillRotor.rotation.z -= dt * (0.78 + this.curRain * 0.45);
+      }
       this.hotAirBalloon.position.x = 0.18 + Math.sin(this.clock * 0.14) * 1.10;
       this.hotAirBalloon.position.y = 0.62 + Math.sin(this.clock * 0.85) * 0.09;
       this.hotAirBalloon.rotation.z = Math.cos(this.clock * 0.72) * 0.05;
