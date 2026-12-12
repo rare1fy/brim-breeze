@@ -38,7 +38,7 @@ import {
 } from '../models/acnhSculpt';
 import { createSpinningWindmillRig, createVistaLandmarkMesh } from '../models/vistaLandmarks3d';
 
-import { buildBambooCove } from '../models/bambooCove';
+import { buildBambooCove, type BambooCoveSharedMats } from '../models/bambooCove';
 
 export type VistaThemeId = 'palm_cove' | 'sakura_lighthouse' | 'coral_windmill' | 'bamboo_cove';
 
@@ -328,6 +328,7 @@ export class MiamiSeasideVista {
   private readonly hotAirBalloon: THREE.Group;
 
   private bamboo?: ReturnType<typeof buildBambooCove>;
+  private readonly bambooSharedMats: BambooCoveSharedMats;
   private vistaTheme: VistaThemeId = 'palm_cove';
   private readonly farIsletMat: THREE.MeshBasicMaterial;
   private readonly awningGroup = new THREE.Group();
@@ -722,6 +723,12 @@ export class MiamiSeasideVista {
         0.05,
       ),
       spineMat: makeAcnhMat({ color: 0xa2dc5e, roughness: 0.52 }, 0.05, 0.05),
+    };
+    this.bambooSharedMats = {
+      turfMat: sharedIslandMats.turfMat,
+      cliffMat: sharedIslandMats.cliffMat,
+      matteMat: sharedIslandMats.matteMat,
+      glowTex: this.glowTex,
     };
 
     const leftCluster = buildRichAcnhIslandCluster(1, sharedIslandMats);
@@ -1397,7 +1404,7 @@ export class MiamiSeasideVista {
     this.sakuraGroup.visible = id === 'sakura_lighthouse';
     this.windmillGroup.visible = id === 'coral_windmill';
     if (id === 'bamboo_cove' && !this.bamboo) {
-      this.bamboo = buildBambooCove();
+      this.bamboo = buildBambooCove(this.bambooSharedMats);
       this.bamboo.layout(this.islandRight.position.x + 0.30);
       this.scene.add(this.bamboo.root);
     }
@@ -1411,7 +1418,7 @@ export class MiamiSeasideVista {
   update(dt: number): void {
     this.clock += dt;
     this.oceanUniforms.uTime.value = this.clock;
-    if (this.bamboo?.root.visible) this.bamboo.update(this.clock, this.curRain, this.curFirefly);
+    if (this.bamboo?.root.visible) this.bamboo.update(this.clock, this.curRain, this.curFirefly, this.curPetal);
 
     // Gentle living tropical sea breeze swaying ONLY the palm frond crowns (keeps solid terraced cliffs firmly rooted!)
     const sway = 0.042 + this.curRain * 0.030;

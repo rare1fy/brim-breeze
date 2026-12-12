@@ -1,205 +1,392 @@
+// 《满杯海风》 (Brim & Breeze) Bamboo Cove Vista (竹影茶湾)
+// Spec-unified & mobile-optimized 3D coastal bamboo-grove vista:
+// - Shares sculpted C² ACNH island terraces (buildSculptedAcnhTerracePair + hand-painted grass/cliff NormalMaps),
+//   sculpted coastal boulders, and matte material cache with Palm Cove / Sakura Lighthouse / Coral Windmill.
+// - Low-poly custom curved bamboo leaf blades, 5-petal star-cushion camellias, spinning wooden waterwheel,
+//   cascading waterfall, upswept turquoise-tiled tea pavilion, and sunset/night glowing lanterns & halos.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { makeAcnhMat, mergeSculptedGeos } from './acnhSculpt';
+import {
+  buildSculptedAcnhTerracePair,
+  buildSculptedCoastalBoulderGeo,
+  makeAcnhMat,
+  mergeSculptedGeos,
+  placeSculptedGeo,
+} from './acnhSculpt';
 
 type Point = [number, number, number];
-const tau = Math.PI * 2;
+const TAU = Math.PI * 2;
 
-/** Stationary details share one lit mesh per island. Moving parts pivot in their own local spaces. */
-export function buildBambooCove() {
+export interface BambooCoveSharedMats {
+  readonly turfMat: THREE.MeshStandardMaterial;
+  readonly cliffMat: THREE.MeshStandardMaterial;
+  readonly matteMat: THREE.MeshStandardMaterial;
+  readonly glowTex: THREE.Texture;
+}
+
+/** Builds a crisp 8-triangle curved pointed bamboo blade (9x fewer tris than SphereGeometry!). */
+function makeBambooLeafGeo(length: number): THREE.BufferGeometry {
+  const w = 0.072;
+  const h1 = length * 0.45;
+  const h2 = length * 1.08;
+  const h3 = length * 1.66;
+  const z1 = 0.036;
+  const z2 = 0.105;
+  const z3 = 0.205;
+  const pos = new Float32Array([
+    0, 0, 0, // 0 base
+    -w * 0.92, h1, z1, // 1 left lower
+    w * 0.92, h1, z1, // 2 right lower
+    -w * 0.64, h2, z2, // 3 left upper
+    w * 0.64, h2, z2, // 4 right upper
+    0, h3, z3, // 5 pointed tip
+    0, h1, z1 + 0.024, // 6 front mid-ridge (gives plump 3D clay thickness!)
+    0, h2, z2 + 0.020, // 7 front upper-ridge
+  ]);
+  const indices = [
+    // Front arched face (with central mid-rib for soft sunlight highlight)
+    0, 2, 6,
+    0, 6, 1,
+    1, 6, 7,
+    1, 7, 3,
+    6, 2, 4,
+    6, 4, 7,
+    3, 7, 5,
+    7, 4, 5,
+    // Back face so silhouette reads solid from every breeze angle
+    0, 1, 2,
+    1, 3, 2,
+    2, 3, 4,
+    3, 5, 4,
+  ];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Builds a cute low-poly 5-petal scalloped camellia rosette (20 tris vs 600 tris for 5 spheres!). */
+function makeCamelliaRosetteGeo(outerR: number, innerR: number, thick: number): THREE.BufferGeometry {
+  const segs = 10; // 5 petal tips + 5 petal notches
+  const pos: number[] = [0, 0, thick * 0.65]; // 0 front center
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * TAU;
+    const r = i % 2 === 0 ? outerR : innerR;
+    pos.push(Math.sin(a) * r, Math.cos(a) * r, i % 2 === 0 ? thick * 0.15 : -thick * 0.12);
+  }
+  const idx: number[] = [];
+  for (let i = 0; i < segs; i++) {
+    const next = (i + 1) % segs;
+    idx.push(0, 1 + next, 1 + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Builds the 竹影茶湾 (Bamboo Cove) vista using shared ACNH materials, sculpted islands & mobile-tight geometry. */
+export function buildBambooCove(sharedMats?: BambooCoveSharedMats) {
   const root = new THREE.Group();
-  const left = new THREE.Group(), right = new THREE.Group();
+  const left = new THREE.Group();
+  const right = new THREE.Group();
   root.add(left, right);
-  const clay = makeAcnhMat({ vertexColors: true, roughness: 0.78 }, 0.055, 0.12);
-  const silk = makeAcnhMat({ vertexColors: true, roughness: 0.61, emissive: 0xff5611 });
+
+  const clay = sharedMats?.matteMat ?? makeAcnhMat({ vertexColors: true, roughness: 0.72 }, 0.08, 0.10);
+  const silk = makeAcnhMat({ vertexColors: true, roughness: 0.58, emissive: 0xff6218 }, 0.08, 0.08);
   const parts: THREE.BufferGeometry[] = [];
+
   const put = (g: THREE.BufferGeometry, c: number, p: Point, roll = 0) => {
     const pos = g.getAttribute('position');
     const colors = new Float32Array(pos.count * 3);
     const tint = new THREE.Color(c);
     g.computeBoundingBox();
     const bounds = g.boundingBox!;
+    const spanY = Math.max(0.001, bounds.max.y - bounds.min.y);
     for (let i = 0; i < pos.count; i++) {
-      const y = (pos.getY(i) - bounds.min.y) / Math.max(0.001, bounds.max.y - bounds.min.y);
-      const ao = 0.65 + 0.4 * y;
-      colors.set([tint.r * ao, tint.g * ao, tint.b * (ao * 0.84 + 0.16)], i * 3);
+      const y = (pos.getY(i) - bounds.min.y) / spanY;
+      const ao = 0.72 + 0.34 * y;
+      colors[i * 3] = Math.min(1, tint.r * ao);
+      colors[i * 3 + 1] = Math.min(1, tint.g * ao);
+      colors[i * 3 + 2] = Math.min(1, tint.b * (ao * 0.86 + 0.14));
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    parts.push(g.rotateZ(roll).translate(...p));
+    if (roll !== 0) g.rotateZ(roll);
+    g.translate(p[0], p[1], p[2]);
+    parts.push(g);
   };
-  const bake = (parent: THREE.Object3D, mat = clay) => {
+
+  const bake = (parent: THREE.Object3D, mat: THREE.Material = clay) => {
     const m = new THREE.Mesh(mergeSculptedGeos(parts), mat);
-    parts.forEach(g => g.dispose());
+    for (const g of parts) g.dispose();
     parts.length = 0;
     parent.add(m);
     return m;
   };
-  const oval = (c: number, p: Point, size: Point, a = 0) =>
-    put(new THREE.SphereGeometry(1, 10, 7).scale(...size), c, p, a);
+
+  const oval = (c: number, p: Point, size: Point, a = 0, wSeg = 7, hSeg = 5) =>
+    put(new THREE.SphereGeometry(1, wSeg, hSeg).scale(size[0], size[1], size[2]), c, p, a);
   const beam = (c: number, p: Point, size: Point, a = 0) =>
-    put(new RoundedBoxGeometry(...size, 1, 0.027), c, p, a);
-  const ring = (c: number, p: Point, radius: number, r: number) =>
-    put(new THREE.TorusGeometry(radius, r, 8, 36), c, p);
-  const wood = 0x9a4825, honey = 0xe18b38, gold = 0xffc453, teal = 0x14606a;
+    put(new RoundedBoxGeometry(size[0], size[1], size[2], 1, 0.025), c, p, a);
+  const box = (c: number, p: Point, size: Point, a = 0) =>
+    put(new THREE.BoxGeometry(size[0], size[1], size[2]), c, p, a);
+  const ring = (c: number, p: Point, radius: number, r: number, tSeg = 18, rSeg = 6) =>
+    put(new THREE.TorusGeometry(radius, r, rSeg, tSeg), c, p);
+
+  const wood = 0x9a4825;
+  const honey = 0xe18b38;
+  const gold = 0xffc453;
+  const teal = 0x14606a;
 
   const groves: THREE.Mesh[] = [];
 
-  // Tiered, grassy banks with camellia bushes.
-  for (const [side, parent] of [[-1, left], [1, right]] as const) {
-    oval(0xedb672, [0,-1.31,0], [1.65,.44,1.04]);
-    oval(0x83bf40, [0,-1.11,0], [1.51,.35,1]);
-    for (let i = 0; i < 9; i++) {
-      const x = (i-4) * .32;
-      oval(i%2 ? 0x739b94 : 0x9caca1, [x,-1.27+.04*Math.sin(i*7),.72], [.24,.18,.23], i*.7);
+  // Helper to populate sculpted ACNH island base + shoreline boulders + camellia bushes + swaying bamboo grove
+  const buildIslandBaseAndGrove = (side: -1 | 1, parent: THREE.Group) => {
+    if (sharedMats) {
+      // Spec-unified C² ACNH sculpted cliff + hand-painted grass turf cushion (matches all 3 sibling vistas!)
+      const terrace = buildSculptedAcnhTerracePair(1.56, 1.06, 0.42, 8, side < 0 ? 61 : 73);
+      const cliffG = placeSculptedGeo(terrace.cliffGeo, [0, -1.44, 0.04]);
+      const turfG = placeSculptedGeo(terrace.turfGeo, [0, -1.44, 0.04]);
+      parent.add(new THREE.Mesh(cliffG, sharedMats.cliffMat));
+      parent.add(new THREE.Mesh(turfG, sharedMats.turfMat));
+      terrace.cliffGeo.dispose();
+      terrace.turfGeo.dispose();
+
+      // Warm sandy shoreline apron hugging the cliff base cleanly into the sea
+      const apron = new THREE.SphereGeometry(1.78, 22, 8, 0, TAU, 0, Math.PI * 0.5);
+      apron.scale(1.04, 0.11, 0.72);
+      put(apron, 0xf2d194, [0, -1.50, 0.06]);
+    } else {
+      oval(0xedb672, [0, -1.31, 0], [1.65, 0.44, 1.04], 0, 10, 6);
+      oval(0x83bf40, [0, -1.11, 0], [1.51, 0.35, 1.0], 0, 10, 6);
     }
-    for (const sign of [-1,1]) {
-      const bx = sign*.97;
-      for (let j = 0; j < 5; j++) {
-        const x = bx + (j-2)*.14, y = -.85 + .14*Math.cos(j-2);
-        oval(j%2 ? 0x66b646 : 0x359059, [x,y,.46], [.22,.28,.19], (2-j)*.44);
-        for (let k = 0; k < 5; k++) {
-          const a = k*tau/5;
-          oval(j%2 ? 0xfff6ce : 0xff7473, [x+.056*Math.sin(a),y+.065*Math.cos(a),.65], [.045,.064,.036], -a);
-        }
-        oval(gold,[x,y,.685],[.044,.044,.034]);
+
+    // Sculpted mossy shoreline pebbles/boulders hugging the front cliff toe cleanly outside the terrace rim
+    for (let i = 0; i < 6; i++) {
+      const u = i - 2.5;
+      const x = u * 0.48;
+      // On left island, leave a natural rocky notch in front of the waterfall cascade!
+      if (side < 0 && Math.abs(x) < 0.36) continue;
+      const zCurve = 1.06 - u * u * 0.048;
+      const b = buildSculptedCoastalBoulderGeo(0.24, 0.16, 0.20, (side < 0 ? 10 : 30) + i * 5);
+      const placed = placeSculptedGeo(b, [x, -1.32 + 0.03 * Math.sin(i * 5), zCurve], [0, i * 0.6, 0]);
+      b.dispose();
+      parts.push(placed);
+    }
+
+    // Lush camellia flower bushes (clean low-poly bush clumps + 5-petal rosette blossoms!)
+    for (const sign of [-1, 1]) {
+      const bx = sign * 0.96;
+      for (let j = 0; j < 4; j++) {
+        const u = j - 1.5;
+        const x = bx + u * 0.17;
+        const y = -0.84 + 0.12 * Math.cos(u);
+        oval(j % 2 ? 0x62b444 : 0x379059, [x, y, 0.48], [0.24, 0.28, 0.20], -u * 0.38, 7, 5);
+        put(makeCamelliaRosetteGeo(0.095, 0.048, 0.045), j % 2 ? 0xfff6ce : 0xff7473, [x, y, 0.67], j * 0.5);
+        oval(gold, [x, y, 0.705], [0.036, 0.036, 0.026], 0, 5, 4);
       }
     }
-    bake(parent);
-    // Tapered bamboo internodes with raised pale collars and arching, pointed foliage.
-    for (let j = 0; j < (side === -1 ? 6 : 4); j++) {
-      const x = side*(.92-j*.29), step = [.51,.44,.49,.37,.41,.32][j];
-      const lean = side*(.14-j*.063);
+  };
+
+  const buildSwayingBambooGrove = (side: -1 | 1, parent: THREE.Group) => {
+    const stalks = side === -1 ? 6 : 4;
+    for (let j = 0; j < stalks; j++) {
+      const x = side * (0.92 - j * 0.29);
+      const step = [0.51, 0.44, 0.49, 0.37, 0.41, 0.32][j];
+      const lean = side * (0.14 - j * 0.063);
       for (let i = 0; i < 5; i++) {
-        const u = x + lean*i, v = step*i;
-        const a = -Math.atan2(lean,step);
-        put(new THREE.CylinderGeometry(.062,.074,Math.hypot(lean,step)+.02,10),j%2 ? 0x7dbf45 : 0x489557,[u+lean*.5,v+step*.5,-.28*j],a);
-        put(new THREE.CylinderGeometry(.078,.081,.044,10),0xbcda63,[u,v,-.28*j],a);
+        const u = x + lean * i;
+        const v = step * i;
+        const a = -Math.atan2(lean, step);
+        const segLen = Math.hypot(lean, step) + 0.02;
+        put(
+          new THREE.CylinderGeometry(0.062, 0.074, segLen, 6, 1, false),
+          j % 2 ? 0x7dbf45 : 0x489557,
+          [u + lean * 0.5, v + step * 0.5, -0.28 * j],
+          a,
+        );
+        put(
+          new THREE.CylinderGeometry(0.079, 0.082, 0.042, 6, 1, false),
+          0xbcda63,
+          [u, v, -0.28 * j],
+          a,
+        );
         if (i < 2) continue;
         for (let k = -2; k <= 2; k++) {
-          const length = .29+.12*Math.cos(i+k+j), tilt = k*.78 + .72*Math.sin(i*7+j);
-          const leaf = new THREE.SphereGeometry(1,7,6);
-          const p = leaf.attributes.position;
-          for (let n = 0; n < p.count; n++) {
-            const h = (p.getY(n)+1)*.5;
-            p.setXYZ(n,p.getX(n)*.077*(1.3-h),h*length*1.68,p.getZ(n)*.035+h*h*.21);
-          }
-          leaf.computeVertexNormals();
-          put(leaf, [0x3e985a,0x8dc945,0x5dbb52][(k+2+i)%3], [u,v,-.28*j],tilt);
+          const length = 0.29 + 0.12 * Math.cos(i + k + j);
+          const tilt = k * 0.78 + 0.72 * Math.sin(i * 7 + j);
+          put(
+            makeBambooLeafGeo(length),
+            [0x3e985a, 0x8dc945, 0x5dbb52][(k + 2 + i) % 3],
+            [u, v, -0.28 * j],
+            tilt,
+          );
         }
       }
     }
     const grove = bake(parent);
-    grove.position.set(side*.22,-.89,-.38);
+    grove.position.set(side * 0.22, -0.89, -0.38);
     groves.push(grove);
-  }
+  };
 
-  // Paddle wheel on a trestle. The two hoops rotate as one around the fixed axle.
-  for (const s of [-1,1]) beam(wood,[s*.28,-.72,.2],[.12,1,.14],s*.45);
-  beam(honey,[0,-.99,.25],[1.47,.11,.29]);
-  // Water pours over the grass lip and down between the rocks.
-  for (let i=-4; i<=4; i++) {
-    const x = i*.105;
+  // ── Left Island: Sculpted Terrace + Camellias + Waterwheel Trestle + Waterfall (1 static matte draw call!) ──
+  buildIslandBaseAndGrove(-1, left);
+  for (const s of [-1, 1]) beam(wood, [s * 0.28, -0.72, 0.20], [0.12, 1.0, 0.14], s * 0.45);
+  beam(honey, [0, -0.99, 0.25], [1.47, 0.11, 0.29]);
+
+  // Cascading turquoise waterfall pouring cleanly OVER the curved sculpted grass rim down into frothy shoreline splash!
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 0.132;
     const stream = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(x,-.93,.59),
-      new THREE.Vector3(x,-.91,.83),
-      new THREE.Vector3(x,-1.02,1.01),
-      new THREE.Vector3(x,-1.44+.04*Math.cos(i*9),1.09),
+      new THREE.Vector3(x, -0.89, 0.72),
+      new THREE.Vector3(x, -0.92, 1.02),
+      new THREE.Vector3(x, -1.08, 1.18),
+      new THREE.Vector3(x, -1.45 + 0.035 * Math.cos(i * 7), 1.24),
     ]);
-    put(new THREE.TubeGeometry(stream,8,.079,8,false),i%2 ? 0x67dddf : 0x67cede,[0,0,0]);
-    oval(0xeaffff,[x,-1.37+.033*Math.sin(i*9),1.12],[.119,.083,.12]);
+    put(new THREE.TubeGeometry(stream, 6, 0.095, 5, false), i % 2 ? 0x67dddf : 0x56c8de, [0, 0, 0]);
+    oval(0xeaffff, [x, -1.41 + 0.03 * Math.sin(i * 7), 1.28], [0.136, 0.088, 0.125], 0, 6, 4);
   }
-  for (let i=0;i<8;i++) {
-    const x = (i-4)*.13;
-    oval(0xe9fff3,[x,-.91+.06*Math.cos(i*7),.88],[.108,.056,.09]);
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 0.16;
+    oval(0xe9fff3, [x, -0.89 + 0.035 * Math.cos(i * 5), 1.04], [0.128, 0.058, 0.098], 0, 6, 4);
   }
   bake(left);
-  for (let i = 0; i < 12; i++) {
-    const a = i*tau/12;
-    beam(i%2 ? honey : 0xc56a2f, [.67*Math.cos(a),.67*Math.sin(a),0], [.15,.08,.35], a);
-    if (i%3 === 0) beam(wood,[0,0,0],[1.25,.083,.155],a*.5);
-  }
-  for (const z of [-.115,.115]) ring(wood,[0,0,z],.59,.069);
-  ring(honey,[0,0,.175],.59,.022);
-  oval(honey,[0,0,.11],[.18,.18,.2]);
-  oval(gold,[0,0,.29],[.088,.088,.066]);
-  const wheel = bake(left);
-  wheel.position.set(.07,-.30,.55);
+  buildSwayingBambooGrove(-1, left);
 
-  // Tea pavilion. Closed roof courses with square cross sections and upswept corners.
-  beam(0xffdea2,[0,-.25,0],[1.31,1.15,.88]);
-  for (const s of [-1,1]) {
-    beam(0xb83d25,[s*.59,-.25,.46],[.12,1.17,.15]);
-    beam(gold,[s*.59,.15,.46],[.15,.11,.19]);
-    beam(wood,[s*.59,-.73,.46],[.15,.16,.19]);
+  // Spinning wooden paddle wheel (1 animated draw call)
+  for (let i = 0; i < 12; i++) {
+    const a = (i * TAU) / 12;
+    box(i % 2 ? honey : 0xc56a2f, [0.67 * Math.cos(a), 0.67 * Math.sin(a), 0], [0.15, 0.08, 0.35], a);
+    if (i % 3 === 0) box(wood, [0, 0, 0], [1.24, 0.082, 0.15], a * 0.5);
   }
-  for (const s of [-1,1]) {
-    beam(0xca562b,[s*.72,-.59,.71],[.083,.42,.101]);
-    oval(gold,[s*.72,-.37,.71],[.064,.064,.064]);
-    beam(honey,[s*.72,-.499,.22],[.095,.083,1]);
+  for (const z of [-0.115, 0.115]) ring(wood, [0, 0, z], 0.59, 0.069, 18, 6);
+  ring(honey, [0, 0, 0.175], 0.59, 0.022, 18, 5);
+  oval(honey, [0, 0, 0.11], [0.18, 0.18, 0.20], 0, 8, 6);
+  oval(gold, [0, 0, 0.29], [0.088, 0.088, 0.066], 0, 7, 5);
+  const wheel = bake(left);
+  wheel.position.set(0.07, -0.30, 0.55);
+
+  // ── Right Island: Sculpted Terrace + Camellias + Turquoise Tea Pavilion (1 static matte draw call!) ──
+  buildIslandBaseAndGrove(1, right);
+  beam(0xffdea2, [0, -0.25, 0], [1.31, 1.15, 0.88]);
+  for (const s of [-1, 1]) {
+    box(0xb83d25, [s * 0.59, -0.25, 0.46], [0.12, 1.17, 0.15]);
+    box(gold, [s * 0.59, 0.15, 0.46], [0.15, 0.11, 0.19]);
+    box(wood, [s * 0.59, -0.73, 0.46], [0.15, 0.16, 0.19]);
+    box(0xca562b, [s * 0.72, -0.59, 0.71], [0.083, 0.42, 0.101]);
+    oval(gold, [s * 0.72, -0.37, 0.71], [0.064, 0.064, 0.064], 0, 6, 4);
+    box(honey, [s * 0.72, -0.499, 0.22], [0.095, 0.083, 1.0]);
   }
-  beam(wood,[0,-.79,0],[1.64,.15,1.25]);
-  beam(wood,[0,.265,0],[1.66,.22,1.30]);
-  for (let i=-4; i<=4; i++) {
-    beam(0xd46627,[i*.179,.25,.668],[.105,.148,.116]);
+  beam(wood, [0, -0.79, 0], [1.64, 0.15, 1.25]);
+  beam(wood, [0, 0.265, 0], [1.66, 0.22, 1.30]);
+  for (let i = -4; i <= 4; i++) {
+    box(0xd46627, [i * 0.179, 0.25, 0.668], [0.105, 0.148, 0.116]);
   }
-  ring(wood,[0,-.245,.50],.347,.045);
-  for (const i of [-1,0,1]) {
-    beam(wood,[.155*i,-.245,.517],[.031,i===0?.65:.58,.035]);
-    beam(wood,[0,-.245+.155*i,.517],[i===0?.65:.58,.031,.035]);
+  // Circular moon-window lattice frame
+  ring(wood, [0, -0.245, 0.50], 0.347, 0.045, 20, 6);
+  for (const i of [-1, 0, 1]) {
+    box(wood, [0.155 * i, -0.245, 0.517], [0.031, i === 0 ? 0.65 : 0.58, 0.035]);
+    box(wood, [0, -0.245 + 0.155 * i, 0.517], [i === 0 ? 0.65 : 0.58, 0.031, 0.035]);
   }
-  for (let i=0; i<6; i++) {
-    const w = 1.02 - .145*i, y = .34 + .067*i + .012*i*i;
-    const roof = new RoundedBoxGeometry(2*w,.185,1.47*w,3,.077);
+  // Upswept 6-course turquoise pagoda roof (1-segment bevel -> 5.5x fewer tris, crisp curved eaves!)
+  for (let i = 0; i < 6; i++) {
+    const w = 1.02 - 0.145 * i;
+    const y = 0.34 + 0.067 * i + 0.012 * i * i;
+    const roof = new RoundedBoxGeometry(2 * w, 0.185, 1.47 * w, 1, 0.072);
     const p = roof.attributes.position;
-    for (let j=0;j<p.count;j++) {
-      const x = p.getX(j)/w, z = p.getZ(j)/(.735*w);
-      p.setY(j,p.getY(j)+w*(.18*x*x*z*z-.094*z*z-.042*x*x));
+    for (let j = 0; j < p.count; j++) {
+      const rx = p.getX(j) / w;
+      const rz = p.getZ(j) / (0.735 * w);
+      p.setY(j, p.getY(j) + w * (0.18 * rx * rx * rz * rz - 0.094 * rz * rz - 0.042 * rx * rx));
     }
     roof.computeVertexNormals();
-    put(roof,i%2 ? 0x248e87 : teal,[0,y,0]);
+    put(roof, i % 2 ? 0x248e87 : teal, [0, y, 0]);
   }
-  for (let k=-5; k<=5; k++) {
-    const x = k*.18, bend = x*x;
+  // Sculpted turquoise glazed ridge tiles & gilded eave bosses
+  for (let k = -4; k <= 4; k++) {
+    const x = k * 0.22;
+    const bend = x * x;
     const tile = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(x,.265+.167*bend,.773),
-      new THREE.Vector3(x*.79,.418+.103*bend,.588),
-      new THREE.Vector3(x*.52,.654+.04*bend,.388),
-      new THREE.Vector3(x*.277,1.023,.18),
+      new THREE.Vector3(x, 0.265 + 0.167 * bend, 0.773),
+      new THREE.Vector3(x * 0.79, 0.418 + 0.103 * bend, 0.588),
+      new THREE.Vector3(x * 0.52, 0.654 + 0.04 * bend, 0.388),
+      new THREE.Vector3(x * 0.277, 1.023, 0.18),
     ]);
-    const jade = k%2 ? 0x289c94 : 0x278b86;
-    put(new THREE.TubeGeometry(tile,10,.073,8,false), jade, [0,0,0]);
-    oval(jade,[x,.265+.167*bend,.77],[.073,.073,.073]);
-    if (Math.abs(k)===5 || !k) oval(gold,[x,.265+.167*bend,.84],[.033,.033,.021]);
+    const jade = k % 2 ? 0x289c94 : 0x278b86;
+    put(new THREE.TubeGeometry(tile, 5, 0.075, 5, false), jade, [0, 0, 0]);
+    oval(jade, [x, 0.265 + 0.167 * bend, 0.77], [0.075, 0.075, 0.075], 0, 6, 4);
+    if (Math.abs(k) === 4 || k === 0) {
+      oval(gold, [x, 0.265 + 0.167 * bend, 0.84], [0.036, 0.036, 0.024], 0, 5, 4);
+    }
   }
-  oval(teal,[0,1.013,0],[.37,.106,.308]);
-  oval(gold,[0,1.14,0],[.134,.15,.134]);
-  oval(honey,[0,1.285,0],[.061,.097,.061]);
+  oval(teal, [0, 1.013, 0], [0.37, 0.106, 0.308], 0, 8, 5);
+  oval(gold, [0, 1.14, 0], [0.134, 0.15, 0.134], 0, 7, 5);
+  oval(honey, [0, 1.285, 0], [0.061, 0.097, 0.061], 0, 6, 4);
   bake(right);
-  oval(0xffc24b,[0,-.245,.458],[.335,.335,.039]);
-  bake(right,silk);
-  const lanterns = [-1,1].map(s=>{
-    beam(wood,[0,-.117,0],[.028,.23,.028]);
-    oval(0xff4e2d,[0,-.297,0],[.135,.171,.135]);
-    for (const y of [-.456,-.139]) oval(gold,[0,y,0],[.079,.034,.079]);
-    oval(0xffb32e,[0,-.533,0],[.033,.09,.033]);
-    const m = bake(right,silk);
-    m.position.set(s*.812,.385,.74);
+  buildSwayingBambooGrove(1, right);
+
+  // Glowing honey-gold moon window silk
+  oval(0xffc24b, [0, -0.245, 0.458], [0.335, 0.335, 0.039], 0, 10, 6);
+  bake(right, silk);
+
+  // Twin swaying crimson lanterns + warm sunset/night additive glow halos
+  const lanternHalos: THREE.Sprite[] = [];
+  const lanterns = [-1, 1].map((s) => {
+    box(wood, [0, -0.117, 0], [0.028, 0.23, 0.028]);
+    oval(0xff4e2d, [0, -0.297, 0], [0.135, 0.171, 0.135], 0, 8, 6);
+    for (const y of [-0.456, -0.139]) oval(gold, [0, y, 0], [0.079, 0.034, 0.079], 0, 7, 4);
+    oval(0xffb32e, [0, -0.533, 0], [0.033, 0.09, 0.033], 0, 5, 4);
+    const m = bake(right, silk);
+    m.position.set(s * 0.812, 0.385, 0.74);
+    if (sharedMats?.glowTex) {
+      const hMat = new THREE.SpriteMaterial({
+        map: sharedMats.glowTex,
+        color: 0xffa852,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(hMat);
+      halo.position.set(0, -0.30, 0.08);
+      halo.scale.setScalar(0.62);
+      m.add(halo);
+      lanternHalos.push(halo);
+    }
     return m;
   });
-  right.rotation.y=-.26;
-  left.rotation.y=.16;
+
+  right.rotation.y = -0.26;
+  left.rotation.y = 0.16;
+
   return {
     root,
     layout(edge: number) {
-      left.position.set(-edge+.36,0,-8.5);
-      right.position.set(edge-.58,0,-8.5);
+      left.position.set(-edge + 0.36, 0, -8.5);
+      right.position.set(edge - 0.58, 0, -8.5);
     },
-    update(t: number, rain: number, night: number) {
-      wheel.rotation.z = -t*.39;
-      silk.emissiveIntensity = .12+.60*night+.09*Math.sin(t*2);
-      lanterns.forEach((m,i)=>m.rotation.z = (.16+.10*rain)*Math.sin(t*2.3+i));
-      groves[0].rotation.z = .035*Math.sin(t*1.6);
-      groves[1].rotation.z = .03*Math.sin(t*1.6+.9);
+    update(t: number, rain: number, night: number, dusk = 0) {
+      const glow = Math.max(night, dusk * 0.72);
+      wheel.rotation.z = -t * (0.39 + rain * 0.24);
+      silk.emissiveIntensity = 0.12 + 0.62 * glow + 0.08 * Math.sin(t * 2.0);
+      const swayAmp = 0.14 + 0.10 * rain;
+      lanterns.forEach((m, i) => {
+        m.rotation.z = swayAmp * Math.sin(t * 2.3 + i);
+      });
+      for (let i = 0; i < lanternHalos.length; i++) {
+        const halo = lanternHalos[i];
+        const tw = 0.86 + 0.14 * Math.sin(t * 2.6 + i * 1.4);
+        halo.visible = glow > 0.04;
+        if (halo.visible) {
+          (halo.material as THREE.SpriteMaterial).opacity = glow * 0.52 * tw;
+          halo.scale.setScalar(0.56 + glow * 0.28 * tw);
+        }
+      }
+      groves[0].rotation.z = (0.034 + rain * 0.022) * Math.sin(t * 1.6);
+      groves[1].rotation.z = (0.030 + rain * 0.020) * Math.sin(t * 1.6 + 0.9);
     },
   };
 }

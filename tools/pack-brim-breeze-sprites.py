@@ -40,6 +40,8 @@ LARGE_IDS = {
 def target_limits(sid: str, category: str) -> tuple[int, int, int]:
     if sid in LARGE_IDS:
         return LARGE_IDS[sid]
+    if sid.startswith("vista_card_"):
+        return (280, 158, 82)
     if category == "weather":
         return (360, 240, 82)
     if category == "vfx":
