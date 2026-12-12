@@ -1653,12 +1653,12 @@ export class SkuModelFactory {
         inner.rotation.y = 1.68;
         const sponge = new THREE.Mesh(this.geos.get('berry_cake_sponge')!, this.spongeCrumbMat);
         sponge.castShadow = true;
-        sponge.receiveShadow = true;
+        sponge.receiveShadow = false;
         inner.add(sponge);
 
         const cream = new THREE.Mesh(this.geos.get('berry_cake_cream')!, this.mats.matteDessert);
         cream.castShadow = true;
-        cream.receiveShadow = true;
+        cream.receiveShadow = false;
         inner.add(cream);
 
         const slices = new THREE.Mesh(this.geos.get('berry_cake_slices')!, this.cutStrawberryMat);
@@ -1678,12 +1678,12 @@ export class SkuModelFactory {
       case 'caramel_pudding': {
         const matte = new THREE.Mesh(this.geos.get('pudding_matte')!, this.mats.matteDessert);
         matte.castShadow = true;
-        matte.receiveShadow = true;
+        matte.receiveShadow = false;
         inner.add(matte);
 
         const custard = new THREE.Mesh(this.geos.get('pudding_custard')!, this.custardMat);
         custard.castShadow = true;
-        custard.receiveShadow = true;
+        custard.receiveShadow = false;
         inner.add(custard);
 
         const gloss = new THREE.Mesh(this.geos.get('pudding_gloss')!, this.mats.glossyDessert);
@@ -1700,12 +1700,12 @@ export class SkuModelFactory {
         inner.rotation.y = 1.68;
         const crepeWedge = new THREE.Mesh(this.geos.get('matcha_crepe_wedge')!, this.matchaCrepeMats);
         crepeWedge.castShadow = true;
-        crepeWedge.receiveShadow = true;
+        crepeWedge.receiveShadow = false;
         inner.add(crepeWedge);
 
         const plateCream = new THREE.Mesh(this.geos.get('matcha_plate_cream')!, this.mats.matteDessert);
         plateCream.castShadow = true;
-        plateCream.receiveShadow = true;
+        plateCream.receiveShadow = false;
         inner.add(plateCream);
 
         const gloss = new THREE.Mesh(this.geos.get('matcha_gloss')!, this.mats.glossyDessert);
@@ -1717,7 +1717,7 @@ export class SkuModelFactory {
       case 'choco_cupcake': {
         const matte = new THREE.Mesh(this.geos.get('cupcake_matte')!, this.mats.matteDessert);
         matte.castShadow = true;
-        matte.receiveShadow = true;
+        matte.receiveShadow = false;
         inner.add(matte);
 
         const wafer = new THREE.Mesh(this.geos.get('wafer_roll_tex')!, this.waferRollMat);

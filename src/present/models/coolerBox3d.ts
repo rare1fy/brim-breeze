@@ -917,7 +917,7 @@ export class CoolerModelBank {
     const body = new THREE.Group();
     const bodyMesh = new THREE.Mesh(this.bodyGeo, this.mats.matteDessert);
     bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
+    bodyMesh.receiveShadow = false;
     body.add(bodyMesh);
     root.add(body);
 
@@ -962,7 +962,7 @@ export class CoolerModelBank {
     const lid = new THREE.Group();
     const lidMesh = new THREE.Mesh(this.lidGeo, this.mats.matteDessert);
     lidMesh.castShadow = true;
-    lidMesh.receiveShadow = true;
+    lidMesh.receiveShadow = false;
     lid.add(lidMesh);
     lidPivot.add(lid);
     root.add(lidPivot);

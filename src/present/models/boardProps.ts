@@ -28,8 +28,8 @@ export const CELL_STEP_X = 1.34;
 export const CELL_STEP_Z = 1.14;
 export const TRAY_W = 1.16;
 export const TRAY_D = 0.92;
-export const DOCK_OFFSET_Z = 1.18;
-export const HAND_TRAY_Y = -0.082;
+export const DOCK_OFFSET_Z = 1.16;
+export const HAND_TRAY_Y = -0.072;
 
 /** 6 generously spaced dessert/drink slot coordinates inside a plump milk-white ceramic tray (zero neighbor clipping!). */
 export const SLOT_OFFSETS: readonly [number, number][] = [
@@ -450,18 +450,19 @@ export class BoardPropFactory {
   createCafeEnvironment(boardW: number, boardD: number): BarEnvironmentRig {
     const env = new THREE.Group();
 
-    const barBackZ = -boardD * 0.5 - 1.08;
-    // Upper counter terminates cleanly BEHIND the hand-tray zone (boardD*0.5 + 0.44), leaving generous +0.20 air gap
-    // behind the 3 hand trays (whose rear rim sits at boardD*0.5 + 0.70) -> ZERO back-lip clipping!
-    const barFrontZ = boardD * 0.5 + 0.44;
+    const barBackZ = -boardD * 0.5 - 1.02;
+    // Upper counter ends cleanly BEHIND the 3 hand trays (boardD*0.5 + 0.50 -> +0.18 clear air gap behind tray rear rim at 0.68!)
+    const barFrontZ = boardD * 0.5 + 0.50;
     const counterD = barFrontZ - barBackZ;
     const counterW = Math.max(24, boardW + 18);
     const counterCenterZ = (barBackZ + barFrontZ) * 0.5;
 
-    // Spacious stepped lower hand-tray service deck extending generously past all 3 hand trays on ALL 4 sides!
+    // Widened & deepened recessed wooden hand-tray cubby shelf (restores beloved original ACNH cheek-bracket silhouette
+    // while giving generous clearance on ALL 4 sides so the 3 hand trays NEVER clip!)
+    // Outer hand trays span x in [-1.85, +1.85], z in [boardD*0.5 + 0.68, boardD*0.5 + 1.64].
+    const dockW = 4.30; // inner cheek walls at x = ±2.15 -> +0.30 clear gap on BOTH left & right!
     const dockZ = boardD * 0.5 + DOCK_OFFSET_Z;
-    const shelfW = Math.max(boardW + 1.48, 5.56);
-    const shelfD = 1.56; // spans [boardD*0.5 + 0.40, boardD*0.5 + 1.96] -> hand trays [0.70..1.66] sit 100% inside!
+    const shelfD = 1.34; // spans [boardD*0.5 + 0.49, boardD*0.5 + 1.83] -> +0.19 margin in front & back!
     const shelfFrontZ = dockZ + shelfD * 0.5;
 
     // 1. Main Theme-Textured Upper Countertop Deck
@@ -477,12 +478,12 @@ export class BoardPropFactory {
     counterMesh.receiveShadow = true;
     env.add(counterMesh);
 
-    // 2. Front Counter Skirt Wall (positioned smoothly beneath the spacious hand-service deck so counter feels solid!)
+    // 2. Classic Vertical Beadboard / Theme Front Counter Wall (restored cleanly behind the floating cubby shelf!)
     const wallH = 14.0;
     this.mats.tileWall.map?.repeat.set(counterW / 2.2, 1.0);
 
     const frontWall = new THREE.Mesh(new THREE.BoxGeometry(counterW, wallH, 0.52), this.mats.tileWall);
-    frontWall.position.set(0, -0.18 - wallH * 0.5, shelfFrontZ - 0.26);
+    frontWall.position.set(0, -0.06 - wallH * 0.5, barFrontZ - 0.14);
     frontWall.receiveShadow = true;
     env.add(frontWall);
 
@@ -500,37 +501,32 @@ export class BoardPropFactory {
       geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     };
 
-    // 3A. Main Counter Step Lip + Wide Non-Clipping Stepped Hand Service Deck (top flush at y = -0.102!)
-    const frontTrimGeo = new THREE.BoxGeometry(counterW, 0.11, 0.14);
-    const shelfGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(shelfW, shelfD, 0.20), {
-      depth: 0.088,
+    // 3A. Restored Classic Counter Lip + Spacious Non-Clipping Recessed Hand Tray Shelf (top flush at y = -0.092!)
+    const frontTrimGeo = new THREE.BoxGeometry(counterW, 0.11, 0.16);
+    const shelfGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(dockW + 0.16, shelfD, 0.14), {
+      depth: 0.072,
       bevelEnabled: true,
-      bevelThickness: 0.014,
-      bevelSize: 0.016,
-      bevelSegments: 3,
-      curveSegments: 12,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+      curveSegments: 10,
     });
     shelfGeo.rotateX(-Math.PI / 2);
 
-    // Wide lower flank apron extending cleanly to left/right edges so no gap appears on widescreen desktop!
-    const flankApronGeo = new THREE.BoxGeometry(counterW, 0.12, shelfD - 0.16);
-
     const outerWoodMerged = mergePlainParts([
-      { geo: frontTrimGeo, pos: [0, -0.072, barFrontZ + 0.01] },
-      { geo: shelfGeo, pos: [0, -0.204, dockZ] },
-      { geo: flankApronGeo, pos: [0, -0.21, dockZ - 0.06] },
+      { geo: frontTrimGeo, pos: [0, -0.082, barFrontZ + 0.01] },
+      { geo: shelfGeo, pos: [0, -0.176, dockZ] },
     ]);
     applyPlanarWoodUvs(outerWoodMerged, 3.2, 2.0);
     frontTrimGeo.dispose();
     shelfGeo.dispose();
-    flankApronGeo.dispose();
 
     const outerWoodMesh = new THREE.Mesh(outerWoodMerged, this.mats.honeyWood);
     outerWoodMesh.receiveShadow = true;
     outerWoodMesh.castShadow = true;
     env.add(outerWoodMesh);
 
-    // 3B. Chunky Beveled Carved Puzzle Board Slab sitting cleanly atop the main counter!
+    // 3B. Chunky Beveled Creamy-Maple Carved Puzzle Board Slab sitting cleanly atop the counter!
     const matW = boardW + 0.34;
     const matD = boardD + 0.34;
     const boardSlabGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(matW, matD, 0.22), {
@@ -550,22 +546,26 @@ export class BoardPropFactory {
     boardSlabMesh.castShadow = true;
     env.add(boardSlabMesh);
 
-    // Under-step shadow riser & shelf under-molding (clean recessed riser BEHIND hand trays, ZERO side pinch!)
-    const riserBack = new THREE.BoxGeometry(counterW, 0.22, 0.14);
-    const shelfUnder = new THREE.BoxGeometry(shelfW + 0.06, 0.10, shelfD - 0.06);
+    // Restored Iconic Recessed Cubby Niche Back & Side Cheek Brackets (widened to ±2.22 so ZERO hand-tray clipping!)
+    const nicheBack = new THREE.BoxGeometry(dockW + 0.16, 0.56, 0.14);
+    const nicheSide = new THREE.BoxGeometry(0.14, 0.42, shelfD + 0.06);
+    const shelfUnder = new THREE.BoxGeometry(dockW + 0.08, 0.09, shelfD - 0.06);
     const darkWoodMerged = mergePlainParts([
-      { geo: riserBack, pos: [0, -0.15, barFrontZ - 0.03] },
-      { geo: shelfUnder, pos: [0, -0.245, dockZ - 0.02] },
+      { geo: nicheBack, pos: [0, -0.24, barFrontZ - 0.01] },
+      { geo: nicheSide, pos: [-dockW * 0.5 - 0.07, -0.18, dockZ - 0.02] },
+      { geo: nicheSide, pos: [dockW * 0.5 + 0.07, -0.18, dockZ - 0.02] },
+      { geo: shelfUnder, pos: [0, -0.22, dockZ - 0.02] },
     ]);
     applyPlanarWoodUvs(darkWoodMerged, 2.6, 1.8);
-    riserBack.dispose();
+    nicheBack.dispose();
+    nicheSide.dispose();
     shelfUnder.dispose();
     const darkWoodMesh = new THREE.Mesh(darkWoodMerged, this.mats.honeyWoodDark);
     darkWoodMesh.receiveShadow = true;
     darkWoodMesh.castShadow = true;
     env.add(darkWoodMesh);
 
-    // 3C. FOUR GENUINELY DISTINCT 3D ARCHITECTURAL THEME TRIM GROUPS (breaks form homogeneity completely!)
+    // 3C. FOUR GENUINELY DISTINCT 3D ARCHITECTURAL THEME TRIM GROUPS (default honey_wood stays 100% pure classic ACNH!)
     const buildThemeTrimGroup = (parts: BakePart[]): THREE.Group => {
       const grp = new THREE.Group();
       const mesh = new THREE.Mesh(bakeAndMerge(parts), this.mats.matteDessert);
@@ -578,36 +578,22 @@ export class BoardPropFactory {
     const bxEdge = matW * 0.5 + 0.02;
     const bzEdge = matD * 0.5 + 0.02;
 
-    // Theme 1: Honey Wood — inlaid walnut corner pegs, classic bakery counter rail & subtle 3-slot hand guide strips!
+    // Theme 1: Honey Wood — 100% PURE original beloved 4 maple corner pegs (ZERO extraneous bars or studs!)
     const honeyParts: BakePart[] = [];
-    const pegGeo = new THREE.CylinderGeometry(0.046, 0.046, 0.016, 12);
-    const pegX = boardW * 0.5 + 0.085;
-    const pegZ = boardD * 0.5 + 0.085;
+    const pegGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.012, 12);
+    const pegX = boardW * 0.5 + 0.075;
+    const pegZ = boardD * 0.5 + 0.075;
     for (const [px, pz] of [[-pegX, -pegZ], [pegX, -pegZ], [-pegX, pegZ], [pegX, pegZ]]) {
-      honeyParts.push({ geo: pegGeo, color: 0xb67b4b, pos: [px, 0.005, pz] });
-    }
-    const brassBeadGeo = new THREE.SphereGeometry(0.028, 10, 8);
-    const frontRailGeo = new RoundedBoxGeometry(shelfW - 0.16, 0.042, 0.068, 2, 0.016);
-    honeyParts.push({ geo: frontRailGeo, color: 0xc28a58, pos: [0, -0.095, shelfFrontZ - 0.06] });
-    for (let k = -3; k <= 3; k++) {
-      honeyParts.push({ geo: brassBeadGeo, color: 0xdca756, pos: [k * 0.72, -0.072, shelfFrontZ - 0.06] });
-    }
-    const slotMarkerGeo = new RoundedBoxGeometry(1.18, 0.008, 0.036, 1, 0.004);
-    for (const sx of [-1.25, 0, 1.25]) {
-      honeyParts.push({ geo: slotMarkerGeo, color: 0xb98252, pos: [sx, -0.099, dockZ + 0.52] });
+      honeyParts.push({ geo: pegGeo, color: 0xd9a26e, pos: [px, 0.004, pz] });
     }
     const honeyTrimGrp = buildThemeTrimGroup(honeyParts);
     pegGeo.dispose();
-    brassBeadGeo.dispose();
-    frontRailGeo.dispose();
-    slotMarkerGeo.dispose();
 
-    // Theme 2: Mosaic Tile — 3D Terracotta Bullnose Coping Bricks framing board + counter + hand deck + Cobalt Corner Tiles!
+    // Theme 2: Mosaic Tile — 3D Terracotta Bullnose Coping Bricks framing board + shelf + Cobalt Corner Medallions!
     const mosaicParts: BakePart[] = [];
     const brickXGeo = new RoundedBoxGeometry(0.32, 0.056, 0.105, 2, 0.022);
     const brickZGeo = new RoundedBoxGeometry(0.105, 0.056, 0.32, 2, 0.022);
     const terracottaPalette = [0xc97859, 0xd48766, 0xbf6e50];
-    // Board top & bottom terracotta bullnose border
     const nBX = Math.max(8, Math.round(matW / 0.35));
     for (let i = 0; i < nBX; i++) {
       const bx = -matW * 0.46 + (i / Math.max(1, nBX - 1)) * (matW * 0.92);
@@ -615,7 +601,6 @@ export class BoardPropFactory {
       mosaicParts.push({ geo: brickXGeo, color: col, ao: [-0.028, 0.028, 0.84, 1.0], pos: [bx, -0.018, -bzEdge - 0.04] });
       mosaicParts.push({ geo: brickXGeo, color: col, ao: [-0.028, 0.028, 0.84, 1.0], pos: [bx, -0.018, bzEdge + 0.04] });
     }
-    // Board left & right terracotta border
     const nBZ = Math.max(6, Math.round(matD / 0.35));
     for (let i = 0; i < nBZ; i++) {
       const bz = -matD * 0.44 + (i / Math.max(1, nBZ - 1)) * (matD * 0.88);
@@ -623,27 +608,24 @@ export class BoardPropFactory {
       mosaicParts.push({ geo: brickZGeo, color: col, ao: [-0.028, 0.028, 0.84, 1.0], pos: [-bxEdge - 0.04, -0.018, bz] });
       mosaicParts.push({ geo: brickZGeo, color: col, ao: [-0.028, 0.028, 0.84, 1.0], pos: [bxEdge + 0.04, -0.018, bz] });
     }
-    // Hand deck front terracotta coping stones
-    const nShelfB = Math.max(10, Math.round((shelfW - 0.3) / 0.36));
+    const nShelfB = Math.max(9, Math.round((dockW - 0.2) / 0.36));
     for (let i = 0; i < nShelfB; i++) {
-      const sx = -(shelfW * 0.46) + (i / Math.max(1, nShelfB - 1)) * (shelfW * 0.92);
+      const sx = -(dockW * 0.46) + (i / Math.max(1, nShelfB - 1)) * (dockW * 0.92);
       const col = i % 3 === 1 ? 0x4b8e9a : terracottaPalette[i % terracottaPalette.length];
-      mosaicParts.push({ geo: brickXGeo, color: col, ao: [-0.028, 0.028, 0.82, 1.0], pos: [sx, -0.098, shelfFrontZ - 0.05] });
+      mosaicParts.push({ geo: brickXGeo, color: col, ao: [-0.028, 0.028, 0.82, 1.0], pos: [sx, -0.094, shelfFrontZ - 0.02] });
     }
-    // 4 raised Aegean cobalt & cream corner medallion tiles
     const medOuter = new RoundedBoxGeometry(0.18, 0.068, 0.18, 2, 0.025);
     const medInner = new RoundedBoxGeometry(0.10, 0.074, 0.10, 1, 0.014);
     for (const [mx, mz] of [[-bxEdge - 0.03, -bzEdge - 0.03], [bxEdge + 0.03, -bzEdge - 0.03], [-bxEdge - 0.03, bzEdge + 0.03], [bxEdge + 0.03, bzEdge + 0.03]]) {
       mosaicParts.push({ geo: medOuter, color: 0x3b7f92, pos: [mx, -0.014, mz] });
       mosaicParts.push({ geo: medInner, color: 0xe6d9c2, pos: [mx, -0.010, mz], rot: [0, Math.PI / 4, 0] });
     }
-    // 3 Aegean ceramic tile placemat outlines under the hand trays
-    const placeFrameGeo = new THREE.ExtrudeGeometry(makeRoundedRectFrame(1.24, 1.00, 0.22, 0.038), {
-      depth: 0.008, bevelEnabled: false, curveSegments: 10,
+    const placeFrameGeo = new THREE.ExtrudeGeometry(makeRoundedRectFrame(1.22, 0.98, 0.22, 0.034), {
+      depth: 0.006, bevelEnabled: false, curveSegments: 10,
     });
     placeFrameGeo.rotateX(-Math.PI / 2);
     for (const sx of [-1.25, 0, 1.25]) {
-      mosaicParts.push({ geo: placeFrameGeo, color: 0x48929c, pos: [sx, -0.101, dockZ] });
+      mosaicParts.push({ geo: placeFrameGeo, color: 0x48929c, pos: [sx, -0.091, dockZ] });
     }
     const mosaicTrimGrp = buildThemeTrimGroup(mosaicParts);
     brickXGeo.dispose();
@@ -652,7 +634,7 @@ export class BoardPropFactory {
     medInner.dispose();
     placeFrameGeo.dispose();
 
-    // Theme 3: White Driftwood — 3D Twisted Natural Hemp Rope Borders + Nautical Brass Studs + Coastal Shells on Hand Wings!
+    // Theme 3: White Driftwood — 3D Twisted Natural Hemp Rope Borders + Nautical Brass Corner Studs!
     const driftParts: BakePart[] = [];
     const ropeCoilGeo = new THREE.TorusGeometry(0.044, 0.022, 7, 10);
     const addRopeRun = (x0: number, z0: number, x1: number, z1: number, y: number) => {
@@ -672,46 +654,25 @@ export class BoardPropFactory {
         });
       }
     };
-    // Rope framing all 4 sides of the puzzle board & front lip of hand deck!
     addRopeRun(-bxEdge - 0.03, bzEdge + 0.04, bxEdge + 0.03, bzEdge + 0.04, -0.016);
     addRopeRun(-bxEdge - 0.03, -bzEdge - 0.04, bxEdge + 0.03, -bzEdge - 0.04, -0.016);
     addRopeRun(-bxEdge - 0.04, -bzEdge, -bxEdge - 0.04, bzEdge, -0.016);
     addRopeRun(bxEdge + 0.04, -bzEdge, bxEdge + 0.04, bzEdge, -0.016);
-    addRopeRun(-(shelfW * 0.47), shelfFrontZ - 0.055, shelfW * 0.47, shelfFrontZ - 0.055, -0.088);
-    // 4 nautical weathered-brass corner mooring studs
-    const cleatGeo = new THREE.CylinderGeometry(0.058, 0.068, 0.052, 12);
-    const cleatCap = new THREE.SphereGeometry(0.042, 10, 8);
+    addRopeRun(-(dockW * 0.49), shelfFrontZ - 0.02, dockW * 0.49, shelfFrontZ - 0.02, -0.082);
+    const cleatGeo = new THREE.CylinderGeometry(0.056, 0.066, 0.050, 12);
+    const cleatCap = new THREE.SphereGeometry(0.040, 10, 8);
     for (const [cx, cz] of [[-bxEdge - 0.04, -bzEdge - 0.04], [bxEdge + 0.04, -bzEdge - 0.04], [-bxEdge - 0.04, bzEdge + 0.04], [bxEdge + 0.04, bzEdge + 0.04]]) {
       driftParts.push({ geo: cleatGeo, color: 0x6c8d98, pos: [cx, -0.004, cz] });
-      driftParts.push({ geo: cleatCap, color: 0xd4a65a, pos: [cx, 0.022, cz] });
+      driftParts.push({ geo: cleatCap, color: 0xd4a65a, pos: [cx, 0.020, cz] });
     }
-    // Cute coastal sea-starfish & scallop shells resting cleanly on the spacious left & right hand-deck wings!
-    const wingX = Math.min(shelfW * 0.5 - 0.36, 2.38);
-    const starArmGeo = new THREE.ConeGeometry(0.048, 0.16, 7);
-    starArmGeo.rotateX(Math.PI / 2);
-    for (let a = 0; a < 5; a++) {
-      const ang = (a / 5) * Math.PI * 2 + 0.2;
-      driftParts.push({
-        geo: starArmGeo,
-        color: 0xd98064,
-        pos: [-wingX + Math.sin(ang) * 0.06, -0.084, dockZ + 0.08 + Math.cos(ang) * 0.06],
-        rot: [0, ang, 0],
-        scale: [1, 0.48, 1],
-      });
-    }
-    const shellGeo = new THREE.SphereGeometry(0.11, 12, 8);
-    driftParts.push({ geo: shellGeo, color: 0xe6c8b6, pos: [wingX, -0.082, dockZ - 0.06], scale: [1.1, 0.42, 0.95], rot: [0, -0.4, 0] });
-    driftParts.push({ geo: shellGeo, color: 0x9ec4c8, pos: [wingX - 0.14, -0.086, dockZ + 0.24], scale: [0.85, 0.36, 0.85], rot: [0, 0.5, 0] });
     const driftTrimGrp = buildThemeTrimGroup(driftParts);
     ropeCoilGeo.dispose();
     cleatGeo.dispose();
     cleatCap.dispose();
-    starArmGeo.dispose();
-    shellGeo.dispose();
 
-    // Theme 4: Rattan & Linen — 3D Segmented Tropical Bamboo Poles + Dark Node Rings + Scalloped Woven Linen Runner!
+    // Theme 4: Rattan & Linen — 3D Segmented Tropical Bamboo Poles + Dark Node Rings + Scalloped Sage Linen Runner!
     const rattanParts: BakePart[] = [];
-    const addBambooPole = (x0: number, z0: number, x1: number, z1: number, y: number, radius = 0.056) => {
+    const addBambooPole = (x0: number, z0: number, x1: number, z1: number, y: number, radius = 0.054) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const pole = new THREE.CylinderGeometry(radius, radius * 1.03, len, 12);
       pole.rotateZ(Math.PI / 2);
@@ -734,16 +695,14 @@ export class BoardPropFactory {
       }
       ringGeo.dispose();
     };
-    // Bamboo pole frame wrapping all 4 edges of the board + front of the spacious hand deck!
-    addBambooPole(-bxEdge - 0.06, -bzEdge - 0.05, bxEdge + 0.06, -bzEdge - 0.05, -0.008, 0.056);
-    addBambooPole(-bxEdge - 0.06, bzEdge + 0.05, bxEdge + 0.06, bzEdge + 0.05, -0.008, 0.056);
-    addBambooPole(-bxEdge - 0.05, -bzEdge - 0.05, -bxEdge - 0.05, bzEdge + 0.05, -0.008, 0.056);
-    addBambooPole(bxEdge + 0.05, -bzEdge - 0.05, bxEdge + 0.05, bzEdge + 0.05, -0.008, 0.056);
-    addBambooPole(-shelfW * 0.49, shelfFrontZ - 0.05, shelfW * 0.49, shelfFrontZ - 0.05, -0.086, 0.062);
+    addBambooPole(-bxEdge - 0.06, -bzEdge - 0.05, bxEdge + 0.06, -bzEdge - 0.05, -0.008, 0.054);
+    addBambooPole(-bxEdge - 0.06, bzEdge + 0.05, bxEdge + 0.06, bzEdge + 0.05, -0.008, 0.054);
+    addBambooPole(-bxEdge - 0.05, -bzEdge - 0.05, -bxEdge - 0.05, bzEdge + 0.05, -0.008, 0.054);
+    addBambooPole(bxEdge + 0.05, -bzEdge - 0.05, bxEdge + 0.05, bzEdge + 0.05, -0.008, 0.054);
+    addBambooPole(-dockW * 0.51, shelfFrontZ - 0.02, dockW * 0.51, shelfFrontZ - 0.02, -0.080, 0.056);
 
-    // 4 upright corner bamboo posts with dark rattan lashings!
-    const postGeo = new THREE.CylinderGeometry(0.072, 0.078, 0.16, 12);
-    const lashGeo = new THREE.TorusGeometry(0.078, 0.018, 7, 12);
+    const postGeo = new THREE.CylinderGeometry(0.070, 0.076, 0.16, 12);
+    const lashGeo = new THREE.TorusGeometry(0.076, 0.017, 7, 12);
     lashGeo.rotateX(Math.PI / 2);
     for (const [px, pz] of [[-bxEdge - 0.05, -bzEdge - 0.05], [bxEdge + 0.05, -bzEdge - 0.05], [-bxEdge - 0.05, bzEdge + 0.05], [bxEdge + 0.05, bzEdge + 0.05]]) {
       rattanParts.push({ geo: postGeo, color: 0xb68a46, pos: [px, -0.004, pz] });
@@ -753,15 +712,14 @@ export class BoardPropFactory {
     postGeo.dispose();
     lashGeo.dispose();
 
-    // Cozy scalloped sage-linen runner cloth trim draped cleanly along the hand-deck front & framing the 3 hand slots!
-    const runnerStripGeo = new RoundedBoxGeometry(4.24, 0.010, 1.18, 2, 0.005);
-    rattanParts.push({ geo: runnerStripGeo, color: 0x9cb8a6, pos: [0, -0.100, dockZ] });
-    const scallopGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.014, 12);
+    const runnerStripGeo = new RoundedBoxGeometry(dockW - 0.08, 0.008, 1.14, 2, 0.004);
+    rattanParts.push({ geo: runnerStripGeo, color: 0x9cb8a6, pos: [0, -0.090, dockZ] });
+    const scallopGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.012, 12);
     for (let i = -9; i <= 9; i++) {
       rattanParts.push({
         geo: scallopGeo,
-        color: i % 2 === 0 ? 0xd8cab0 : 0x8ea998,
-        pos: [i * 0.22, -0.102, dockZ + 0.59],
+        color: i % 2 === 0 ? 0xe0d2b8 : 0x8ea998,
+        pos: [i * 0.215, -0.092, dockZ + 0.57],
       });
     }
     runnerStripGeo.dispose();
@@ -1054,10 +1012,10 @@ export class BoardPropFactory {
       // Soft grounding shadow strip under the raised chunky board slab!
       { x: 0.06, y: -0.004, z: boardD * 0.5 + 0.21, w: boardW + 0.44, d: 0.28 },
       { x: boardW * 0.5 + 0.21, y: -0.004, z: 0.05, w: 0.26, d: boardD + 0.38 },
-      // Grounding contact pads directly beneath the 3 hand-tray seats on the spacious stepped deck!
-      { x: -1.25, y: -0.098, z: dockZ + 0.03, w: 1.24, d: 0.98 },
-      { x: 0.0, y: -0.098, z: dockZ + 0.03, w: 1.24, d: 0.98 },
-      { x: 1.25, y: -0.098, z: dockZ + 0.03, w: 1.24, d: 0.98 },
+      // Grounding contact pads directly beneath the 3 hand-tray seats on the widened cubby shelf!
+      { x: -1.25, y: -0.088, z: dockZ + 0.03, w: 1.24, d: 0.98 },
+      { x: 0.0, y: -0.088, z: dockZ + 0.03, w: 1.24, d: 0.98 },
+      { x: 1.25, y: -0.088, z: dockZ + 0.03, w: 1.24, d: 0.98 },
     ]);
     const contactMesh = new THREE.Mesh(contactGeo, this.contactShadowMat);
     contactMesh.renderOrder = 1;

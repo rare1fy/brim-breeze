@@ -18,13 +18,25 @@ function installSoftClayDiffuse(): void {
   softClayInstalled = true;
   const key = 'vec3 irradiance = dotNL * directLight.color;';
   const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
-  if (!chunk.includes(key)) return;
-  THREE.ShaderChunk.lights_physical_pars_fragment = chunk.replace(
-    key,
-    /* glsl */ `float softNL = mix( dotNL, 1.0 - ( 1.0 - dotNL ) * ( 1.0 - dotNL ), 0.55 );
-	float termBand = smoothstep( 0.0, 0.16, dotNL ) * ( 1.0 - smoothstep( 0.16, 0.5, dotNL ) );
-	vec3 irradiance = softNL * directLight.color * mix( vec3( 1.0 ), vec3( 1.16, 0.99, 0.88 ), termBand );`,
-  );
+  if (chunk.includes(key)) {
+    THREE.ShaderChunk.lights_physical_pars_fragment = chunk.replace(
+      key,
+      /* glsl */ `float softNL = mix( dotNL, pow( max( dotNL, 0.0 ), 0.70 ), 0.52 );
+	float termBand = smoothstep( 0.0, 0.18, dotNL ) * ( 1.0 - smoothstep( 0.18, 0.52, dotNL ) );
+	vec3 irradiance = softNL * directLight.color * mix( vec3( 1.0 ), vec3( 1.07, 1.02, 0.96 ), termBand );`,
+    );
+  }
+  // Airy ACNH sunlit cast shadows: keep grounded 3D shadow silhouette while preventing pitch-dark muddy shadow blobs
+  // across milk-white porcelain trays, cream cooler lids & wood!
+  const shadowKey =
+    'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+  const beginChunk = THREE.ShaderChunk.lights_fragment_begin;
+  if (beginChunk.includes(shadowKey)) {
+    THREE.ShaderChunk.lights_fragment_begin = beginChunk.replace(
+      shadowKey,
+      'directLight.color *= ( directLight.visible && receiveShadow ) ? mix( 0.44, 1.0, getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) ) : 1.0;',
+    );
+  }
 }
 
 /** Ambient-occlusion darkening that keeps chroma: scale down, then push saturation back up a little,
@@ -298,9 +310,9 @@ export function createCounterPlankTextures(): {
       [joint + gap * 0.5, size],
     ] as Array<[number, number]>) {
       const hue = 25 + (rnd() - 0.5) * 4;
-      const light = 58 + (rnd() - 0.5) * 5;
-      // Environment stays mid-value & mid-chroma so desserts & plates own the highlight budget (ZERO sun blowout!)
-      const sat = 42 + (rnd() - 0.5) * 6;
+      const light = 67 + (rnd() - 0.5) * 6;
+      // Environment stays mid-chroma (~40%) so the desserts own the high-chroma budget
+      const sat = 40 + (rnd() - 0.5) * 6;
       const g = ctxM.createLinearGradient(0, y, 0, y + h);
       g.addColorStop(0, `hsl(${hue}, ${sat}%, ${light + 3}%)`);
       g.addColorStop(0.5, `hsl(${hue}, ${sat}%, ${light}%)`);
@@ -574,10 +586,10 @@ export function enhanceSoftFoodPbr(
         vec3 V = normalize(vViewPosition);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         float lum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        float shadowMask = 1.0 - smoothstep(0.05, 0.42, lum);
-        vec3 coolShade = mix(vec3(1.0), vec3(0.98, 0.99, 1.03), shadowMask * uSoftShadow);
-        vec3 velvetRim = vec3(1.0, 0.98, 0.94) * fres * uSoftRim * (0.35 + 0.65 * lum);
-        gl_FragColor.rgb = gl_FragColor.rgb * coolShade + velvetRim;
+        float shadowMask = 1.0 - smoothstep(0.06, 0.44, lum);
+        vec3 cleanShade = mix(vec3(1.0), vec3(1.04, 1.05, 1.09), shadowMask * clamp(uSoftShadow * 0.60, 0.0, 0.65));
+        vec3 velvetRim = vec3(1.0, 0.99, 0.97) * fres * uSoftRim * (0.45 + 0.55 * lum);
+        gl_FragColor.rgb = gl_FragColor.rgb * cleanShade + velvetRim;
       }
       #include <dithering_fragment>
       `,
@@ -1064,53 +1076,52 @@ function createThemeTrayTextures(theme: TableThemeId): {
   ctxB.fillRect(0, 0, size, size);
 
   if (theme === 'honey_wood') {
-    // Warm glazed bakery porcelain ivory (strictly <= 76% lightness -> NEVER blows out!)
-    const g = ctx.createRadialGradient(size * 0.45, size * 0.42, 30, size * 0.5, size * 0.5, size * 0.65);
-    g.addColorStop(0, '#e8dfd0');
-    g.addColorStop(1, '#d4c6b2');
+    // Original beloved crisp milk-white bakery ceramic serving plate (clean, bright, appetizing — zero muddy grey!)
+    const g = ctx.createRadialGradient(size * 0.46, size * 0.44, 30, size * 0.5, size * 0.5, size * 0.68);
+    g.addColorStop(0, '#fbf8f2');
+    g.addColorStop(1, '#f3ece0');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
-    // Subtle warm biscuit inner glaze ring
-    ctx.strokeStyle = 'rgba(182, 142, 98, 0.42)';
-    ctx.lineWidth = 7;
+    // Delicate warm biscuit inner glaze edge
+    ctx.strokeStyle = 'rgba(222, 204, 180, 0.52)';
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.roundRect(24, 24, size - 48, size - 48, 72);
+    ctx.roundRect(22, 22, size - 44, size - 44, 72);
     ctx.stroke();
   } else if (theme === 'mosaic_tile') {
-    // Mediterranean warm speckled stoneware with crisp Aegean cobalt-teal hand-painted rim stripe & corner dots!
-    ctx.fillStyle = '#dfd4c0';
+    // Clean warm cream-porcelain Mediterranean stoneware with crisp Aegean teal hand-painted rim stripe & corner dots!
+    ctx.fillStyle = '#f2eadc';
     ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 360; i++) {
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(66, 134, 146, 0.16)' : 'rgba(156, 128, 96, 0.16)';
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(66, 134, 146, 0.12)' : 'rgba(176, 148, 116, 0.12)';
       ctx.beginPath();
-      ctx.arc(rnd() * size, rnd() * size, 1.2 + rnd() * 2.4, 0, Math.PI * 2);
+      ctx.arc(rnd() * size, rnd() * size, 1.0 + rnd() * 2.0, 0, Math.PI * 2);
       ctx.fill();
     }
     // Hand-painted Aegean double ceramic band
     ctx.strokeStyle = '#3f8a96';
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 13;
     ctx.beginPath();
     ctx.roundRect(22, 22, size - 44, size - 44, 72);
     ctx.stroke();
-    ctx.strokeStyle = '#c87c5d';
+    ctx.strokeStyle = '#cf8363';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.roundRect(38, 38, size - 76, size - 76, 58);
     ctx.stroke();
-    // 4 tiny cobalt diamond tile motifs at corners
     for (const [dx, dy] of [[68, 68], [size - 68, 68], [68, size - 68], [size - 68, size - 68]]) {
       ctx.fillStyle = '#3b8290';
       ctx.beginPath();
-      ctx.moveTo(dx, dy - 10);
-      ctx.lineTo(dx + 10, dy);
-      ctx.lineTo(dx, dy + 10);
-      ctx.lineTo(dx - 10, dy);
+      ctx.moveTo(dx, dy - 9);
+      ctx.lineTo(dx + 9, dy);
+      ctx.lineTo(dx, dy + 9);
+      ctx.lineTo(dx - 9, dy);
       ctx.closePath();
       ctx.fill();
     }
   } else if (theme === 'white_driftwood') {
-    // Weathered coastal pearl-driftwood slatted tray with sea-glass blue rustic wash & plank grooves!
-    ctx.fillStyle = '#bfb4a2';
+    // Clean sunlit coastal whitewashed wood tray with sea-glass aqua stitched trim!
+    ctx.fillStyle = '#e4ddd1';
     ctx.fillRect(0, 0, size, size);
     const slats = 4;
     const sh = size / slats;
@@ -1118,31 +1129,29 @@ function createThemeTrayTextures(theme: TableThemeId): {
       const y = s * sh;
       const g = ctx.createLinearGradient(0, y, 0, y + sh);
       const isBlueTint = s === 1 || s === 2;
-      g.addColorStop(0, isBlueTint ? '#c4cbc8' : '#cec4b4');
-      g.addColorStop(0.5, isBlueTint ? '#b6c3c4' : '#c3b8a6');
-      g.addColorStop(1, isBlueTint ? '#a8b6b8' : '#b7ab98');
+      g.addColorStop(0, isBlueTint ? '#e2eae9' : '#eae3d6');
+      g.addColorStop(0.5, isBlueTint ? '#d7e2e3' : '#e2d9ca');
+      g.addColorStop(1, isBlueTint ? '#cdd9dc' : '#d8cebe');
       ctx.fillStyle = g;
-      ctx.fillRect(0, y + 2, size, sh - 4);
-      // Soft driftwood grain lines
-      for (let k = 0; k < 4; k++) {
-        strokeGrain(ctx, false, size, y + sh * (0.2 + k * 0.2), 2.5, 1, rnd() * 6, 3.2, 'rgba(118, 104, 88, 0.16)');
+      ctx.fillRect(0, y + 2, size, sh - 3);
+      for (let k = 0; k < 3; k++) {
+        strokeGrain(ctx, false, size, y + sh * (0.25 + k * 0.25), 2.0, 1, rnd() * 6, 2.8, 'rgba(136, 122, 106, 0.11)');
       }
-      ctx.fillStyle = 'rgba(104, 92, 78, 0.55)';
-      ctx.fillRect(0, y, size, 4);
-      ctxB.fillStyle = '#404040';
-      ctxB.fillRect(0, y, size, 5);
+      ctx.fillStyle = 'rgba(136, 122, 106, 0.28)';
+      ctx.fillRect(0, y, size, 3);
+      ctxB.fillStyle = '#606060';
+      ctxB.fillRect(0, y, size, 3);
     }
-    // Subtle nautical rope stitched border line
-    ctx.strokeStyle = '#6c9ca8';
-    ctx.lineWidth = 9;
+    ctx.strokeStyle = '#6ea0ac';
+    ctx.lineWidth = 8;
     ctx.setLineDash([14, 7]);
     ctx.beginPath();
     ctx.roundRect(24, 24, size - 48, size - 48, 70);
     ctx.stroke();
     ctx.setLineDash([]);
   } else {
-    // Rattan-Linen: warm woven oat-cream & sage gingham picnic cloth tray liner!
-    ctx.fillStyle = '#d6c6a8';
+    // Rattan-Linen: airy warm cream-oat & soft sage gingham picnic cloth tray liner!
+    ctx.fillStyle = '#efe5d1';
     ctx.fillRect(0, 0, size, size);
     const sq = 32;
     for (let y = 0; y < size; y += sq) {
@@ -1150,53 +1159,51 @@ function createThemeTrayTextures(theme: TableThemeId): {
         const ix = (x / sq) | 0;
         const iy = (y / sq) | 0;
         if (ix % 2 === 0 && iy % 2 === 0) {
-          ctx.fillStyle = 'rgba(112, 160, 134, 0.34)';
+          ctx.fillStyle = 'rgba(122, 174, 146, 0.24)';
           ctx.fillRect(x, y, sq, sq);
         } else if ((ix + iy) % 2 === 1) {
-          ctx.fillStyle = 'rgba(154, 188, 166, 0.18)';
+          ctx.fillStyle = 'rgba(164, 200, 178, 0.13)';
           ctx.fillRect(x, y, sq, sq);
         }
       }
     }
-    // Subtle woven linen thread texture in bump map
-    ctxB.strokeStyle = 'rgba(210, 210, 210, 0.45)';
+    ctxB.strokeStyle = 'rgba(210, 210, 210, 0.40)';
     ctxB.lineWidth = 2;
     for (let t = 0; t < size; t += 8) {
       ctxB.beginPath(); ctxB.moveTo(0, t); ctxB.lineTo(size, t); ctxB.stroke();
       ctxB.beginPath(); ctxB.moveTo(t, 0); ctxB.lineTo(t, size); ctxB.stroke();
     }
-    // Braided caramel rattan stitched frame line
-    ctx.strokeStyle = '#9e6836';
-    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#ab7340';
+    ctx.lineWidth = 11;
     ctx.beginPath();
     ctx.roundRect(20, 20, size - 40, size - 40, 72);
     ctx.stroke();
   }
 
-  // Paint 6 subtle recessed slot coasters directly onto the tray top so item wells stay crisp & clean!
+  // Paint 6 ultra-subtle delicate ceramic slot indentations (matches original crisp white plate look!)
   const xs = [0.205, 0.50, 0.795];
   const zs = [0.27, 0.73];
   for (const fx of xs) {
     for (const fz of zs) {
       const cx = fx * size;
       const cy = fz * size;
-      const rx = 56;
-      const ry = 64;
-      ctx.fillStyle = 'rgba(84, 62, 42, 0.09)';
+      const rx = 54;
+      const ry = 62;
+      ctx.fillStyle = theme === 'honey_wood' ? 'rgba(208, 190, 166, 0.22)' : 'rgba(116, 92, 68, 0.08)';
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle =
         theme === 'mosaic_tile'
-          ? 'rgba(62, 134, 144, 0.28)'
+          ? 'rgba(62, 134, 144, 0.30)'
           : theme === 'white_driftwood'
-            ? 'rgba(104, 152, 164, 0.26)'
+            ? 'rgba(104, 152, 164, 0.28)'
             : theme === 'rattan_linen'
-              ? 'rgba(148, 102, 56, 0.28)'
-              : 'rgba(164, 134, 102, 0.26)';
-      ctx.lineWidth = 4;
+              ? 'rgba(154, 108, 64, 0.28)'
+              : 'rgba(194, 174, 148, 0.52)';
+      ctx.lineWidth = 3.5;
       ctx.stroke();
-      ctxB.fillStyle = '#5e5e5e';
+      ctxB.fillStyle = '#6c6c6c';
       ctxB.beginPath();
       ctxB.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       ctxB.fill();
@@ -1320,16 +1327,16 @@ function createMosaicTilePack(): TableThemePack {
   wallMap.anisotropy = 4;
   wallMap.colorSpace = THREE.SRGBColorSpace;
 
-  // Warm honed limestone/travertine puzzle slab with subtle turquoise mosaic border inlay (capped <= 74% lightness!)
+  // Warm honed cream-limestone puzzle slab (fresh & bright, ZERO muddy grey!)
   const cBoard = makeCanvas(512, 512);
   const ctxB = cBoard.getContext('2d')!;
-  ctxB.fillStyle = '#ddd0ba';
+  ctxB.fillStyle = '#ece3d3';
   ctxB.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 420; i++) {
     const px = rnd() * 512;
     const py = rnd() * 512;
     const rad = 1.0 + rnd() * 2.5;
-    ctxB.fillStyle = i % 3 === 0 ? 'rgba(66, 138, 146, 0.14)' : 'rgba(154, 128, 96, 0.18)';
+    ctxB.fillStyle = i % 3 === 0 ? 'rgba(72, 152, 160, 0.13)' : 'rgba(176, 154, 126, 0.14)';
     ctxB.beginPath();
     ctxB.arc(px, py, rad, 0, Math.PI * 2);
     ctxB.fill();
@@ -1362,18 +1369,18 @@ function createMosaicTilePack(): TableThemePack {
     boardBump,
     boardRoughness: 0.62,
     pocketMap,
-    outerWoodTint: 0xd0d9d4,
-    darkWoodTint: 0x99bab6,
-    boardTint: 0xebe2d2,
-    pocketTint: 0xd4e2de,
-    rimTint: 0x62a8aa,
+    outerWoodTint: 0xdce6e2,
+    darkWoodTint: 0xa6cac6,
+    boardTint: 0xf4eee2,
+    pocketTint: 0xdeeeea,
+    rimTint: 0x62b0b2,
     trayBodyMap: trayTex.map,
     trayBodyBump: trayTex.bump,
-    trayBodyTint: 0xf4eee4,
-    trayBodyRoughness: 0.50,
-    trayBodyClearcoat: 0.18,
-    trayRimTint: 0x458e98,
-    trayRimRoughness: 0.46,
+    trayBodyTint: 0xfefbf6,
+    trayBodyRoughness: 0.46,
+    trayBodyClearcoat: 0.14,
+    trayRimTint: 0x4b9aa4,
+    trayRimRoughness: 0.44,
   };
 }
 
@@ -1485,13 +1492,13 @@ function createWhiteDriftwoodPack(): TableThemePack {
   wallMap.anisotropy = 4;
   wallMap.colorSpace = THREE.SRGBColorSpace;
 
-  // Smooth, calm whitewashed driftwood puzzle board surface (subtle fine coastal grain, ZERO distracting dark seam lines!)
+  // Smooth, bright sunlit whitewashed driftwood puzzle board surface (clean coastal ivory-sand, ZERO dull grey!)
   const cBoard = makeCanvas(512, 512);
   const ctxB = cBoard.getContext('2d')!;
   const bgGrad = ctxB.createLinearGradient(0, 0, 0, 512);
-  bgGrad.addColorStop(0, '#cfc8bc');
-  bgGrad.addColorStop(0.5, '#c8c0b4');
-  bgGrad.addColorStop(1, '#c0b8ac');
+  bgGrad.addColorStop(0, '#eae4da');
+  bgGrad.addColorStop(0.5, '#e4ddd2');
+  bgGrad.addColorStop(1, '#ddd5c9');
   ctxB.fillStyle = bgGrad;
   ctxB.fillRect(0, 0, 512, 512);
   for (let k = 0; k < 24; k++) {
@@ -1504,7 +1511,7 @@ function createWhiteDriftwoodPack(): TableThemePack {
       1,
       rnd() * Math.PI * 2,
       2 + rnd() * 4.5,
-      k % 2 === 0 ? 'rgba(120, 110, 96, 0.08)' : 'rgba(232, 228, 220, 0.12)',
+      k % 2 === 0 ? 'rgba(148, 138, 122, 0.08)' : 'rgba(255, 252, 246, 0.18)',
     );
   }
   const boardMap = new THREE.CanvasTexture(cBoard);
@@ -1526,20 +1533,20 @@ function createWhiteDriftwoodPack(): TableThemePack {
     wallMap,
     boardMap,
     boardBump,
-    boardRoughness: 0.76,
+    boardRoughness: 0.74,
     pocketMap,
-    outerWoodTint: 0xd8d1c6,
-    darkWoodTint: 0xaab4b8,
-    boardTint: 0xe6dfd4,
-    pocketTint: 0xd0d8da,
-    rimTint: 0x86aeb8,
+    outerWoodTint: 0xe8e2d8,
+    darkWoodTint: 0xbfd0d6,
+    boardTint: 0xf4f0e8,
+    pocketTint: 0xe2ecef,
+    rimTint: 0x8eb8c2,
     trayBodyMap: trayTex.map,
     trayBodyBump: trayTex.bump,
-    trayBodyTint: 0xebe4da,
-    trayBodyRoughness: 0.72,
+    trayBodyTint: 0xfcf9f4,
+    trayBodyRoughness: 0.64,
     trayBodyClearcoat: 0.04,
-    trayRimTint: 0x70a2ae,
-    trayRimRoughness: 0.68,
+    trayRimTint: 0x76aebc,
+    trayRimRoughness: 0.62,
   };
 }
 
@@ -1554,8 +1561,8 @@ function createRattanLinenPack(): TableThemePack {
   const cHeight = makeCanvas(size, size);
   const ctxH = cHeight.getContext('2d')!;
 
-  // Deep shadow gap behind woven reed strips
-  ctxM.fillStyle = '#6c4724';
+  // Warm honey-toasted shadow gap behind woven reed strips (clean & cozy, zero muddy dark brown!)
+  ctxM.fillStyle = '#9a6e3e';
   ctxM.fillRect(0, 0, size, size);
   ctxH.fillStyle = '#181818';
   ctxH.fillRect(0, 0, size, size);
@@ -1570,9 +1577,9 @@ function createRattanLinenPack(): TableThemePack {
       const g = horiz
         ? ctxM.createLinearGradient(x, y, x + step, y)
         : ctxM.createLinearGradient(x, y, x, y + step);
-      g.addColorStop(0, `hsl(29, 50%, ${44 + tone}%)`);
-      g.addColorStop(0.5, `hsl(33, 54%, ${60 + tone}%)`);
-      g.addColorStop(1, `hsl(28, 48%, ${42 + tone}%)`);
+      g.addColorStop(0, `hsl(32, 52%, ${55 + tone}%)`);
+      g.addColorStop(0.5, `hsl(35, 58%, ${69 + tone}%)`);
+      g.addColorStop(1, `hsl(31, 50%, ${53 + tone}%)`);
       ctxM.fillStyle = g;
       ctxM.fillRect(x + 1.5, y + 1.5, step - 3, step - 3);
 
@@ -1636,13 +1643,13 @@ function createRattanLinenPack(): TableThemePack {
   wallMap.anisotropy = 4;
   wallMap.colorSpace = THREE.SRGBColorSpace;
 
-  // Woven oat-linen puzzle board mat with subtle slub threads!
+  // Woven oat-cream linen puzzle board mat with subtle slub threads (bright, clean, appetizing!)
   const cBoard = makeCanvas(512, 512);
   const ctxB = cBoard.getContext('2d')!;
-  ctxB.fillStyle = '#d4c4a6';
+  ctxB.fillStyle = '#ebe0cb';
   ctxB.fillRect(0, 0, 512, 512);
   for (let t = 0; t < 512; t += 6) {
-    ctxB.fillStyle = t % 12 === 0 ? 'rgba(146, 118, 84, 0.12)' : 'rgba(244, 234, 214, 0.14)';
+    ctxB.fillStyle = t % 12 === 0 ? 'rgba(166, 138, 102, 0.11)' : 'rgba(255, 248, 236, 0.18)';
     ctxB.fillRect(0, t, 512, 2);
     ctxB.fillRect(t, 0, 2, 512);
   }
@@ -1658,27 +1665,27 @@ function createRattanLinenPack(): TableThemePack {
   return {
     counterMap,
     counterNormal,
-    counterRoughness: 0.86,
+    counterRoughness: 0.84,
     counterClearcoat: 0.0,
-    counterNormalScale: 1.05,
-    counterEnvIntensity: 0.22,
+    counterNormalScale: 0.95,
+    counterEnvIntensity: 0.24,
     wallMap,
     boardMap,
     boardBump,
-    boardRoughness: 0.84,
+    boardRoughness: 0.80,
     pocketMap,
-    outerWoodTint: 0xd4b288,
-    darkWoodTint: 0xb08658,
-    boardTint: 0xe6d8be,
-    pocketTint: 0xd8c6a6,
-    rimTint: 0x9c6e3d,
+    outerWoodTint: 0xe6ca9f,
+    darkWoodTint: 0xc69e70,
+    boardTint: 0xf4ead8,
+    pocketTint: 0xe8dbc4,
+    rimTint: 0xb2824e,
     trayBodyMap: trayTex.map,
     trayBodyBump: trayTex.bump,
-    trayBodyTint: 0xeee2cc,
-    trayBodyRoughness: 0.82,
+    trayBodyTint: 0xfefaf2,
+    trayBodyRoughness: 0.74,
     trayBodyClearcoat: 0.0,
-    trayRimTint: 0x9e6836,
-    trayRimRoughness: 0.78,
+    trayRimTint: 0xb47e48,
+    trayRimRoughness: 0.76,
   };
 }
 
@@ -1797,28 +1804,28 @@ export function createSalonMaterials(): SalonMaterialBank {
   });
   enhanceSoftFoodPbr(trayPorcelainMat, 0.06, 0.09);
 
-  // Theme-reactive serving tray materials (updates EVERY board + hand tray live on table theme change!)
+  // Theme-reactive serving tray materials — default honey_wood matches our original crisp milk-white ceramic plate!
   const honeyTrayTex = createThemeTrayTextures('honey_wood');
   const trayBodyMat = new THREE.MeshPhysicalMaterial({
     map: honeyTrayTex.map,
     bumpMap: honeyTrayTex.bump,
-    bumpScale: 0.008,
-    color: 0xf6efe6,
-    roughness: 0.50,
+    bumpScale: 0.005,
+    color: 0xffffff,
+    roughness: 0.44,
     metalness: 0.0,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.32,
-    envMapIntensity: 0.30,
+    clearcoat: 0.10,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.38,
   });
-  enhanceSoftFoodPbr(trayBodyMat, 0.05, 0.08);
+  enhanceSoftFoodPbr(trayBodyMat, 0.06, 0.09);
 
   const trayRimMat = new THREE.MeshStandardMaterial({
-    color: 0xc9a276,
-    roughness: 0.54,
+    color: 0xf0e4d2,
+    roughness: 0.46,
     metalness: 0.0,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.36,
   });
-  enhanceSoftFoodPbr(trayRimMat, 0.05, 0.07);
+  enhanceSoftFoodPbr(trayRimMat, 0.05, 0.08);
 
   const matteDessertMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1845,33 +1852,33 @@ export function createSalonMaterials(): SalonMaterialBank {
     normalMap: tileSet.normalMap,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: tileSet.roughnessMap,
-    roughness: 0.86,
+    roughness: 0.85,
     metalness: 0.0,
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.36,
-    envMapIntensity: 0.30,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.32,
+    envMapIntensity: 0.42,
   });
-  enhanceSoftFoodPbr(tileCounterMat, 0.04, 0.07);
+  enhanceSoftFoodPbr(tileCounterMat, 0.05, 0.08);
 
   const tileWallMat = new THREE.MeshPhysicalMaterial({
     map: wallTileMap,
-    color: 0xf2e9dc,
-    roughness: 0.78,
+    color: 0xffffff,
+    roughness: 0.74,
     metalness: 0.0,
     clearcoat: 0.0,
-    envMapIntensity: 0.24,
+    envMapIntensity: 0.32,
   });
   // Front-facing wall sits mostly in shade: keep the cool-shade shift minimal or the caramel goes olive
-  enhanceSoftFoodPbr(tileWallMat, 0.03, 0.015);
+  enhanceSoftFoodPbr(tileWallMat, 0.04, 0.015);
 
   const honeyWoodMat = new THREE.MeshStandardMaterial({
     map: woodSet.map,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.008,
-    color: 0xe6d2be,
-    roughness: 0.66,
+    color: 0xfaeadb,
+    roughness: 0.62,
     metalness: 0.0,
-    envMapIntensity: 0.26,
+    envMapIntensity: 0.34,
   });
   enhanceSoftFoodPbr(honeyWoodMat, 0.04, 0.05);
 
@@ -1879,10 +1886,10 @@ export function createSalonMaterials(): SalonMaterialBank {
     map: woodSet.map,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.009,
-    color: 0xd4b292,
-    roughness: 0.70,
+    color: 0xe9c9ab,
+    roughness: 0.66,
     metalness: 0.0,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.28,
   });
   enhanceSoftFoodPbr(honeyWoodDarkMat, 0.03, 0.05);
 
@@ -1890,30 +1897,30 @@ export function createSalonMaterials(): SalonMaterialBank {
     map: pocketTex,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.006,
-    color: 0xe4d0bc,
-    roughness: 0.70,
+    color: 0xf6e4d2,
+    roughness: 0.68,
     metalness: 0.0,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.26,
   });
   enhanceSoftFoodPbr(coasterBaseMat, 0.03, 0.04);
 
-  // Raised chunky creamy-maple carved wooden puzzle tray slab (calibrated mid-bright -> ZERO overexposure!)
+  // Raised chunky milky-cream carved wooden puzzle tray slab (restored original beloved sunlit maple!)
   const raisedBoardMat = new THREE.MeshStandardMaterial({
     map: woodSet.map,
     bumpMap: woodSet.bumpMap,
     bumpScale: 0.006,
-    color: 0xeddcc8,
-    roughness: 0.64,
+    color: 0xfff8f0,
+    roughness: 0.56,
     metalness: 0.0,
-    envMapIntensity: 0.26,
+    envMapIntensity: 0.36,
   });
-  enhanceSoftFoodPbr(raisedBoardMat, 0.04, 0.05);
+  enhanceSoftFoodPbr(raisedBoardMat, 0.05, 0.05);
 
   const goldRimMat = new THREE.MeshStandardMaterial({
-    color: 0xe4cfb6,
+    color: 0xf9ebdc,
     metalness: 0.0,
-    roughness: 0.60,
-    envMapIntensity: 0.26,
+    roughness: 0.54,
+    envMapIntensity: 0.34,
   });
 
   const coasterHoverMat = new THREE.MeshStandardMaterial({
@@ -1928,27 +1935,27 @@ export function createSalonMaterials(): SalonMaterialBank {
   const honeyPack: TableThemePack = {
     counterMap: tileSet.map,
     counterNormal: tileSet.normalMap,
-    counterRoughness: 0.86,
-    counterClearcoat: 0.08,
+    counterRoughness: 0.85,
+    counterClearcoat: 0.12,
     counterNormalScale: 0.75,
-    counterEnvIntensity: 0.30,
+    counterEnvIntensity: 0.42,
     wallMap: wallTileMap,
     boardMap: woodSet.map,
     boardBump: woodSet.bumpMap,
-    boardRoughness: 0.64,
+    boardRoughness: 0.56,
     pocketMap: pocketTex,
-    outerWoodTint: 0xe6d2be,
-    darkWoodTint: 0xd4b292,
-    boardTint: 0xeddcc8,
-    pocketTint: 0xe4d0bc,
-    rimTint: 0xe4cfb6,
+    outerWoodTint: 0xfaeadb,
+    darkWoodTint: 0xe9c9ab,
+    boardTint: 0xfff8f0,
+    pocketTint: 0xf6e4d2,
+    rimTint: 0xf9ebdc,
     trayBodyMap: honeyTrayTex.map,
     trayBodyBump: honeyTrayTex.bump,
-    trayBodyTint: 0xf6efe6,
-    trayBodyRoughness: 0.50,
-    trayBodyClearcoat: 0.14,
-    trayRimTint: 0xc9a276,
-    trayRimRoughness: 0.54,
+    trayBodyTint: 0xffffff,
+    trayBodyRoughness: 0.44,
+    trayBodyClearcoat: 0.10,
+    trayRimTint: 0xf0e4d2,
+    trayRimRoughness: 0.46,
   };
   const themePacks: Partial<Record<TableThemeId, TableThemePack>> = {
     honey_wood: honeyPack,

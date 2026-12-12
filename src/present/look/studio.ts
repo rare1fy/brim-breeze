@@ -34,47 +34,48 @@ export function buildStudioLighting(
   pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x7fa8c8);
+  envScene.background = new THREE.Color(0xa6d2f4);
 
-  // Soft overhead daylight cloud canopy (gives smooth gentle matte/ceramic highlight, zero greasy glare!)
+  // Clean sunlit daylight cloud canopy (crisp highlights on porcelain & clay without milky washout!)
   const cloudDome = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 14),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.78, 1.02) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.86, 0.92, 1.04) }),
   );
   cloudDome.position.set(0, 9.8, 0.5);
   cloudDome.lookAt(0, 0, 0);
   envScene.add(cloudDome);
 
-  // Breezy mint-turquoise seaside bounce behind counter
+  // Clean turquoise seaside bounce behind counter
   const seaBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(18, 7.5),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.30, 0.42, 0.48) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.58, 0.76, 0.82) }),
   );
   seaBounce.position.set(0, 2.2, -10.5);
   seaBounce.lookAt(0, 0, 0);
   envScene.add(seaBounce);
 
-  // Gentle warm sunlight card (left-upper sky)
+  // Soft warm sunlight card (left-upper sky)
   const sunCard = new THREE.Mesh(
-    new THREE.CircleGeometry(2.6, 24),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.75, 1.45) }),
+    new THREE.CircleGeometry(2.7, 24),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.58, 1.50, 1.32) }),
   );
-  sunCard.position.set(-5.8, 7.2, 2.5);
+  sunCard.position.set(-5.2, 7.4, 3.2);
   sunCard.lookAt(0, 0, 0);
   envScene.add(sunCard);
 
-  // Soft warm cream-sand floor & front card so wood & ceramics look airy and inviting
+  // Balanced clean ivory front studio bounce card (bright clean chibi faces + crisp 3D volume!)
   const frontCard = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 7.0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.46, 0.42, 0.36) }),
+    new THREE.PlaneGeometry(16, 8.5),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.82, 0.80, 0.77) }),
   );
-  frontCard.position.set(0, 3.6, 10.6);
+  frontCard.position.set(0, 3.8, 10.6);
   frontCard.lookAt(0, 0, 0);
   envScene.add(frontCard);
 
+  // Clean sunlit warm-ivory floor bounce (eliminates dark muddy brown underside reflections!)
   const sandFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(20, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.52, 0.38, 0.22) }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.74, 0.68) }),
   );
   sandFloor.position.set(0, -6.5, 0);
   sandFloor.lookAt(0, 0, 0);
@@ -84,9 +85,9 @@ export function buildStudioLighting(
   pmrem.dispose();
   scene.environment = envRT.texture;
 
-  // ── 2. Crisp Sunlit Island Afternoon Key Light (sculpts rich soft 3D shadows on plates & birch wood!) ──
-  const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.72);
-  keyLight.position.set(-4.8, 8.8, 3.8);
+  // ── 2. Crisp Sunlit Island Afternoon Key Light (front-upper sunlit key for clean faces & airy shadows!) ──
+  const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.15);
+  keyLight.position.set(-3.8, 9.2, 5.2);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(shadowSize, shadowSize);
   keyLight.shadow.camera.near = 2.0;
@@ -95,18 +96,18 @@ export function buildStudioLighting(
   keyLight.shadow.camera.right = 6.0;
   keyLight.shadow.camera.top = 7.0;
   keyLight.shadow.camera.bottom = -7.0;
-  keyLight.shadow.bias = -0.0004;
-  keyLight.shadow.normalBias = 0.022;
-  keyLight.shadow.radius = 3.2;
+  keyLight.shadow.bias = -0.00035;
+  keyLight.shadow.normalBias = 0.028;
+  keyLight.shadow.radius = 4.0;
   scene.add(keyLight);
 
-  // ── 3. Breezy Pastel Sky-Blue Right/Front Fill Light ──
-  const fillLight = new THREE.DirectionalLight(0xe6f7ff, 0.42);
-  fillLight.position.set(4.6, 6.6, 5.8);
+  // ── 3. Clean Front-Right Sky Bounce Fill Light ──
+  const fillLight = new THREE.DirectionalLight(0xf4faff, 0.72);
+  fillLight.position.set(4.2, 6.2, 7.2);
   scene.add(fillLight);
 
-  // ── 4. Animal Crossing Fresh Sky × Soft Warm Birch Hemisphere Fill (calibrated so cast shadows stay crisp!) ──
-  const hemiLight = new THREE.HemisphereLight(0xf2fbff, 0x9eb8c8, 0.66);
+  // ── 4. Animal Crossing Fresh Sky × Clean Warm Ivory Hemisphere Fill ──
+  const hemiLight = new THREE.HemisphereLight(0xf2faff, 0xfff2e4, 1.05);
   scene.add(hemiLight);
 
   // ── 5. Zero Greasy Nightclub PointLights (kept muted for interface compatibility) ──

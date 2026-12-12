@@ -258,13 +258,13 @@ const SunsetGradeShader = {
       return uSpotAmt * smoothstep(0.0, 0.055, d);
     }
 
-    // Khronos PBR Neutral tone mapper: albedo colours come through true under ~1.0 light, a small toe keeps
-    // real darks in the shadows, and a shoulder above 0.76 rolls highlights off without clipping.
+    // Clean ACNH PBR Neutral tone mapper: preserves true luminous pastel albedos & airy shadows (ZERO harsh
+    // black-crush toe!) while smoothly rolling highlights off above 0.78 so tabletops never clip or blow out.
     vec3 neutralToneMap(vec3 color) {
-      const float startCompression = 0.8 - 0.04;
-      const float desaturation = 0.15;
+      const float startCompression = 0.78;
+      const float desaturation = 0.14;
       float x = min(color.r, min(color.g, color.b));
-      float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+      float offset = x < 0.028 ? x - 17.857 * x * x : 0.014;
       color -= offset;
       float peak = max(color.r, max(color.g, color.b));
       if (peak < startCompression) return color;
@@ -321,22 +321,15 @@ const SunsetGradeShader = {
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col *= mix(uLowTint, uHighTint, smoothstep(0.06, 0.72, lum));
 
-      // Plain saturation only: colour is set in the albedos, not pumped in post (a vibrance boost here
-      // tinted every near-white and pastel toward candy).
+      // Clean gentle saturation (avoid heavy shadow-saturation pumping that turns white fur & cream dirty ochre!)
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // Keep chroma in the shade: darks get a little extra saturation so shadows read as deeper colour,
-      // not grey (greyed-out shadows are what made the models look dirty).
-      float shadeSat = 1.0 + 0.22 * (1.0 - smoothstep(0.04, 0.40, l2));
+      float shadeSat = 1.0 + 0.05 * (1.0 - smoothstep(0.05, 0.36, l2));
       col = mix(vec3(l2), col, uSaturation * shadeSat);
 
       col = neutralToneMap(max(col, vec3(0.0)));
 
-      // Gentle midtone S-curve for a little extra snap between lit and shaded faces.
-      vec3 srgb = linearToSrgb(col);
-      float y = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-      float yCurve = y + 0.024 * sin(y * 6.2831853 - 3.1415926);
-      float yScale = y > 0.001 ? clamp(yCurve / y, 0.86, 1.10) : 1.0;
-      srgb = clamp(srgb * yScale, 0.0, 1.0);
+      // Pure crisp sRGB conversion (no shadow-crushing S-curve!)
+      vec3 srgb = clamp(linearToSrgb(col), 0.0, 1.0);
 
       vec2 dc = (vUv - vec2(0.5, 0.48)) * vec2(1.12, 1.04);
       float vig = 1.0 - smoothstep(0.56, 1.18, length(dc)) * uVignette;

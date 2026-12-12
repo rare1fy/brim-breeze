@@ -227,26 +227,84 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
   if (typeof Image !== 'undefined') {
     const img = new Image();
     img.onload = () => {
+      // Runtime anti-mud albedo purifier (0 KB bundle overhead): lifts Hunyuan3D's baked dark crevices
+      // and neutralizes dull grey-green casts (especially white fur on Bunny/Puppy/Cat) into spotless ACNH plush!
+      try {
+        const w = img.naturalWidth || img.width || 384;
+        const h = img.naturalHeight || img.height || 384;
+        const cv = makeCanvas(w, h);
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const idata = ctx.getImageData(0, 0, w, h);
+          const d = idata.data;
+          const isWhiteFur = id === 'bunny' || id === 'puppy' || id === 'cat';
+          for (let i = 0; i < d.length; i += 4) {
+            let r = d[i] / 255;
+            let g = d[i + 1] / 255;
+            let b = d[i + 2] / 255;
+            const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            // Preserve crisp dark eyes/mouth/nose & rich warm fur tones while cleaning dull grey-green casts!
+            if (lum > 0.18) {
+              const mask = Math.min(1, (lum - 0.18) / 0.26);
+              const rLift = Math.pow(r, 0.92) * 1.035;
+              const gLift = Math.pow(g, 0.93) * 1.025;
+              const bLift = Math.pow(b, 0.92) * 1.025;
+              r = r + (rLift - r) * mask;
+              g = g + (gLift - g) * mask;
+              b = b + (bLift - b) * mask;
+              // Neutralize greenish-grey cast on Bunny's & Puppy's low-saturation cream-white fur
+              if (isWhiteFur) {
+                const mx = Math.max(r, g, b);
+                const mn = Math.min(r, g, b);
+                const sat = mx > 0.001 ? (mx - mn) / mx : 0;
+                if (sat < 0.18 && lum > 0.52) {
+                  const wClean = (1 - sat / 0.18) * mask;
+                  const targetW = Math.min(0.975, Math.max(r, g, b) * 1.06);
+                  r = r + (targetW * 1.00 - r) * wClean * 0.65;
+                  g = g + (targetW * 0.992 - g) * wClean * 0.65;
+                  b = b + (targetW * 0.976 - b) * wClean * 0.65;
+                }
+              }
+              // Gentle clean chroma vibrancy so caramel bear, tangerine fox & striped shirts stay rich & crisp!
+              const l2 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+              const satMul = 1.0 + 0.10 * mask;
+              r = l2 + (r - l2) * satMul;
+              g = l2 + (g - l2) * satMul;
+              b = l2 + (b - l2) * satMul;
+            }
+            d[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
+            d[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+            d[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+          }
+          ctx.putImageData(idata, 0, 0);
+          tex.image = cv;
+          tex.needsUpdate = true;
+          return;
+        }
+      } catch {
+        // Fallback to raw image if offscreen 2D readback is unavailable
+      }
       tex.image = img;
       tex.needsUpdate = true;
     };
     img.src = asset.tex;
   }
 
-  // Soft ACNH matte-velvet clay shading with warm color-preserving self-bounce so chibi faces & chests
-  // stay sunlit, pastel, and lively under every weather mood (ZERO muddy grey/black mid-values!).
+  // Spotless sunlit ACNH matte-plush clay shading with balanced self-bounce so chibi faces & chests
+  // look rich, crisp, warm, and huggable under every weather mood (ZERO mud, ZERO milky washout!).
   mat = makeAcnhMat(
     {
       map: tex,
       emissiveMap: tex,
-      emissive: new THREE.Color(0xfff5ec),
-      emissiveIntensity: id === 'crab' ? 0.32 : 0.28,
-      roughness: id === 'crab' ? 0.54 : 0.68,
+      emissive: new THREE.Color(0xfffaf4),
+      emissiveIntensity: id === 'crab' ? 0.28 : 0.24,
+      roughness: id === 'crab' ? 0.56 : 0.70,
       metalness: 0.0,
-      envMapIntensity: id === 'crab' ? 0.44 : 0.38,
+      envMapIntensity: id === 'crab' ? 0.42 : 0.36,
     },
-    0.10,
-    0.09,
+    0.08,
+    0.06,
   );
   matCache.set(id, mat);
   return mat;
