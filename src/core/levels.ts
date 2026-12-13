@@ -100,7 +100,6 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 1,
     difficulty: 'easy',
     archetype: 'tutorial',
-    parMoves: 7,
     assistBias: 0.85,
     title: '海岛初见面',
     subtitle: '新手引导 · 拖放托盘自动归类满六打包',
@@ -118,7 +117,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'rose_martini', need: 2 },
-      { sku: 'berry_cake', need: 2 },
+      { sku: 'berry_cake', need: 3 },
     ],
     scriptedDeals: [
       [
@@ -145,7 +144,6 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 1,
     difficulty: 'easy',
     archetype: 'domino',
-    parMoves: 10,
     assistBias: 0.82,
     title: '双响甜心链',
     subtitle: '一盘居中 · 同时引爆两侧连续打包',
@@ -165,7 +163,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     quotas: [
       { sku: 'rose_martini', need: 2 },
       { sku: 'blue_mojito', need: 2 },
-      { sku: 'berry_cake', need: 2 },
+      { sku: 'berry_cake', need: 3 },
     ],
     scriptedDeals: [
       [
@@ -207,7 +205,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { sku: 'caramel_pudding', need: 3 },
       { sku: 'rose_martini', need: 3 },
       { sku: 'berry_cake', need: 2 },
-      { sku: 'blue_mojito', need: 2 },
+      { sku: 'blue_mojito', need: 3 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -219,10 +217,10 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     waves: [
       { fromPacks: 0, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
-      { fromPacks: 4, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
+      { fromPacks: 5, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 770,
+    seed: 1268,
   },
 
   // Lv.4: an extra working space and one fewer order ease the first double-layer cooler.
@@ -249,7 +247,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'blue_mojito', need: 3 },
-      { sku: 'matcha_mousse', need: 2 },
+      { sku: 'matcha_mousse', need: 3 },
       { sku: 'rose_martini', need: 2 },
       { sku: 'berry_cake', need: 2 },
     ],
@@ -293,7 +291,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'peach_bellini', need: 2 },
-      { sku: 'caramel_pudding', need: 2 },
+      { sku: 'caramel_pudding', need: 3 },
       { sku: 'rose_martini', need: 2 },
       { sku: 'matcha_mousse', need: 2 },
     ],
@@ -319,7 +317,6 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 2,
     difficulty: 'easy',
     archetype: 'cloche_expand',
-    parMoves: 15,
     assistBias: 0.80,
     title: '玻璃罩初揭幕',
     subtitle: '新机制 · 累计打包自动揭罩扩桌',
@@ -338,7 +335,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'peach_bellini', need: 3 },
-      { sku: 'violet_fizz', need: 2 },
+      { sku: 'violet_fizz', need: 3 },
       { sku: 'berry_cake', need: 2 },
     ],
     scriptedDeals: [
@@ -379,7 +376,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'blue_mojito', need: 2 },
-      { sku: 'choco_cupcake', need: 2 },
+      { sku: 'choco_cupcake', need: 3 },
       { sku: 'caramel_pudding', need: 2 },
     ],
     scriptedDeals: [
@@ -421,7 +418,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     quotas: [
       { sku: 'violet_fizz', need: 3 },
       { sku: 'berry_cake', need: 3 },
-      { sku: 'blue_mojito', need: 2 },
+      { sku: 'blue_mojito', need: 3 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -436,7 +433,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['violet_fizz', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 813,
+    seed: 818,
   },
 
   // Lv.9: first combination of coolers and two-stage cloches.
@@ -445,7 +442,6 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     chapter: 2,
     difficulty: 'medium',
     archetype: 'cloche_expand',
-    parMoves: 23,
     assistBias: 0.40,
     title: '焦糖玻璃迷廊',
     subtitle: '双机制合体 · 冰桶与玻璃罩双线并进',
@@ -464,7 +460,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'caramel_pudding', need: 3 },
-      { sku: 'matcha_mousse', need: 3 },
+      { sku: 'matcha_mousse', need: 4 },
       { sku: 'rose_martini', need: 2 },
       { sku: 'choco_cupcake', need: 2 },
     ],
@@ -478,10 +474,10 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     waves: [
       { fromPacks: 0, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.48, rate2: 0.58 },
-      { fromPacks: 4, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.34, rate2: 0.48 },
+      { fromPacks: 5, skus: ['caramel_pudding', 'matcha_mousse', 'rose_martini', 'choco_cupcake', 'peach_bellini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.34, rate2: 0.48 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 919,
+    seed: 901,
   },
 
   // Lv.10: introduce the three-layer cooler with two opening packs.
@@ -508,7 +504,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'rose_martini', need: 3 },
-      { sku: 'blue_mojito', need: 3 },
+      { sku: 'blue_mojito', need: 4 },
       { sku: 'peach_bellini', need: 2 },
       { sku: 'choco_cupcake', need: 2 },
     ],
@@ -522,7 +518,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     waves: [
       { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.55, rate2: 0.65 },
-      { fromPacks: 4, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.42, rate2: 0.56 },
+      { fromPacks: 5, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.42, rate2: 0.56 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
     seed: 1044,
@@ -551,7 +547,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { row: 1, col: 2, items: ['berry_cake', 'berry_cake', 'berry_cake', 'berry_cake'] },
     ],
     quotas: [
-      { sku: 'rose_martini', need: 3 },
+      { sku: 'rose_martini', need: 4 },
       { sku: 'berry_cake', need: 3 },
       { sku: 'matcha_mousse', need: 2 },
       { sku: 'peach_bellini', need: 2 },
@@ -646,7 +642,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { sku: 'caramel_pudding', need: 3 },
       { sku: 'violet_fizz', need: 3 },
       { sku: 'berry_cake', need: 3 },
-      { sku: 'matcha_mousse', need: 2 },
+      { sku: 'matcha_mousse', need: 3 },
     ],
     clearAllBoxes: true,
     scriptedDeals: [
@@ -687,7 +683,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { row: 2, col: 1, items: ['choco_cupcake', 'choco_cupcake', 'choco_cupcake'] },
     ],
     quotas: [
-      { sku: 'peach_bellini', need: 3 },
+      { sku: 'peach_bellini', need: 4 },
       { sku: 'choco_cupcake', need: 3 },
       { sku: 'blue_mojito', need: 3 },
       { sku: 'rose_martini', need: 2 },
@@ -705,7 +701,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.20, rate2: 0.34 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1417,
+    seed: 1516,
   },
 
   // Lv.15: the heavy center cooler returns, with an extra opening pack.
@@ -732,7 +728,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     ],
     quotas: [
       { sku: 'berry_cake', need: 3 },
-      { sku: 'violet_fizz', need: 3 },
+      { sku: 'violet_fizz', need: 4 },
       { sku: 'caramel_pudding', need: 3 },
       { sku: 'matcha_mousse', need: 3 },
     ],
@@ -1349,31 +1345,30 @@ const GRAND_4X4_TEMPLATES: readonly LayoutTemplate[] = [
   },
 ];
 
-// The last five boards of the pilot share a wave schedule. Keep their deal seeds
-// independent of recipe sampling so balancing a hand doesn't change the menu.
+// Keep deal seeds independent of recipe sampling so balancing a hand doesn't change the menu.
 const CHAPTER_FOUR: readonly (LayoutTemplate & { targets: number; assist: number; dealSeed: number })[] = [
   {
-    name: '双塔冰桶', targets: 12, assist: 0.28, dealSeed: 10214,
+    name: '双塔冰桶', targets: 13, assist: 0.28, dealSeed: 10162,
     grid: [[3, 0, 3], [0, 0, 0], [0, -3, 0], [6, -4, 0]],
     presetSpots: [[1, 1], [2, 2]],
   },
   {
-    name: '海湾木桥', targets: 12, assist: 0.26, dealSeed: 10408,
+    name: '海湾木桥', targets: 13, assist: 0.32, dealSeed: 11177,
     grid: [[0, 0, 3], [AD_LOCK, 0, -2], [0, 0, 0], [6, -3, 0]],
     presetSpots: [[0, 1], [2, 1]],
   },
   {
-    name: '回廊巧思', targets: 13, assist: 0.24, dealSeed: 10491,
+    name: '回廊巧思', targets: 14, assist: 0.24, dealSeed: 10503,
     grid: [[3, -3, 0], [0, -3, 0], [0, 0, 0], [0, -3, 6]],
     presetSpots: [[1, 0], [2, 1]],
   },
   {
-    name: '多层冰桶', targets: 13, assist: 0.22, dealSeed: 10645,
+    name: '多层冰桶', targets: 14, assist: 0.22, dealSeed: 10818,
     grid: [[3, 0, 0], [0, 0, 0], [0, -4, 0], [6, -3, -2]],
     presetSpots: [[1, 1], [2, 0]],
   },
   {
-    name: '黄金满贯', targets: 14, assist: 0.20, dealSeed: 10795,
+    name: '黄金满贯', targets: 15, assist: 0.20, dealSeed: 10795,
     grid: [[3, 0, 7], [0, 0, 0], [0, -4, 0], [-3, -4, 0]],
     presetSpots: [[1, 1], [2, 2]],
   },
@@ -1600,12 +1595,13 @@ function buildCuratedLevel(id: number): LevelDef {
   //   Act 3 (~56-62%): high-stakes endgame pushing Hard/Boss failures into Close-Fail zone (>=75% progress)!
   const waves: LevelWave[] = [];
   if (pilot) {
-    // Give the last board a gentler first wave while the two corner locks are closed.
+    // Leave one more pack of simple trays on the tighter boards before mixed trays arrive.
     const finale = id === 20;
+    const mixedFrom = id === 17 || id === 19 || finale ? 5 : 4;
     waves.push(
       { fromPacks: 0, skus: pool.slice(0, 4), outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: finale ? 0.64 : 0.42, rate2: finale ? 0.74 : 0.52 },
-      { fromPacks: finale ? 5 : 4, skus: pool, outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.16, rate2: 0.30 },
-      { fromPacks: finale ? 8 : 7, skus: pool, outputNum: [9, 12], outputMax: 5, outputKind: [2, 3], rate1: 0.10, rate2: 0.22 },
+      { fromPacks: mixedFrom, skus: pool, outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.16, rate2: 0.30 },
+      { fromPacks: id === 17 || finale ? 8 : 7, skus: pool, outputNum: [9, 12], outputMax: 5, outputKind: [2, 3], rate1: 0.10, rate2: 0.22 },
     );
   } else if (difficulty === 'easy') {
     const w1Skus = pool.slice(0, Math.min(3, pool.length));
@@ -1775,8 +1771,8 @@ function buildCuratedLevel(id: number): LevelDef {
 
 // Three-star thresholds calibrated with video seats still blocked.
 const CALIBRATED_PAR_MOVES: readonly number[] = [
-  7, 11, 23, 22, 20, 14, 12, 18, 23, 25,
-  22, 6, 26, 26, 28, 28, 27, 29, 31, 33,
+  9, 13, 26, 24, 23, 17, 14, 21, 26, 28,
+  24, 6, 28, 29, 31, 30, 29, 31, 33, 35,
   15, 16, 22, 24, 30, 16, 6, 24, 26, 32,
   17, 19, 23, 26, 32, 16, 19, 24, 27, 30,
   17, 6, 22, 26, 30, 16, 19, 23, 29, 29,
@@ -1831,11 +1827,21 @@ function buildAll100Levels(): LevelDef[] {
 
 export const LEVELS: readonly LevelDef[] = buildAll100Levels();
 
+// Side orders borrow the opening layouts and deals but keep their short menus and star thresholds.
+function sideOrderTemplate(id: 1 | 2 | 6): LevelDef {
+  const base = LEVELS[id - 1];
+  return {
+    ...base,
+    quotas: base.quotas.map((q, i) => ({ ...q, need: id === 6 && i === 0 ? 3 : 2 })),
+    parMoves: { 1: 7, 2: 11, 6: 14 }[id],
+  };
+}
+
 /** A short, two-plate tasting. The chosen dish is always the first order. */
 export function buildTastingLevel(dish: NewDish): LevelDef {
   const selected = NEW_MENU.find(d => d.id === dish)!;
   const pairing = NEW_MENU.find(d => d.debut === selected.debut && d.id !== dish)!;
-  const board = serveMenu(LEVELS[0], { rose_martini: dish, berry_cake: pairing.id });
+  const board = serveMenu(sideOrderTemplate(1), { rose_martini: dish, berry_cake: pairing.id });
   return {
     ...board, id: 1001 + NEW_MENU.indexOf(selected), chapter: undefined, tasting: dish,
     title: '新品试做 · ' + selected.name, subtitle: selected.name + ' × ' + pairing.name,
@@ -1848,7 +1854,7 @@ export function buildVisitLevel(visit: Visit): LevelDef {
   const { guest, number } = visit;
   const dishes = visitMenu(visit);
   const index = REGULARS.indexOf(guest);
-  const base = number === 5 ? LEVELS[5] : number === 4 ? LEVELS[1] : LEVELS[0];
+  const base = sideOrderTemplate(number === 5 ? 6 : number === 4 ? 2 : 1);
   const board = serveMenu(base, Object.fromEntries(base.quotas.map((q, i) => [q.sku, dishes[i]])));
   // Seat each pair around an open space. Only move trays, never rotate the food.
   if (number <= 2) {

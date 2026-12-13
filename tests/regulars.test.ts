@@ -35,6 +35,7 @@ describe('Café regulars', () => {
         expect(new Set(dishes).size).toBe(dishes.length);
         expect(dishes[0]).toBe(GUESTS[guest].favorite);
         expect(level.quotas.map(q => q.sku)).toEqual(dishes);
+        expect(level.quotas.reduce((total, q) => total + q.need, 0)).toBe([2, 4, 5, 6, 7][n - 1]);
         expect(level.subtitle).toBeTruthy();
         expect(applyDifficultyTuning(level, { ...DEFAULT_TUNING, skuDelta: 2 })).toBe(level);
         const engine = new PuzzleEngine(level);

@@ -7,6 +7,7 @@
 
 import { dailyProgress, daysInMonth } from './dailyCalendar';
 import type { SkuId } from '../../core/skus';
+import type { GameSnapshot, LevelDef } from '../../core/types';
 import type { UiScreenId } from './metaScreens';
 
 /** Classic cute elastic pop-in with gentle overshoot (0 -> ~1.06 -> 1.0). */
@@ -269,6 +270,21 @@ export class UiMotionController {
 
   getDisplayedSkuDone(sku: SkuId, realDone: number): number {
     return Math.max(0, realDone - (this.pendingSkuHold[sku] ?? 0));
+  }
+
+  /** Count all orders, including off-screen ones. A delivery counts only when its icon lands. */
+  getClosingGoals(level: LevelDef, snap: Readonly<GameSnapshot>): (SkuId | 'cooler')[] | null {
+    if (!snap.moves || snap.status !== 'playing' || level.clearBoard) return null;
+    const coolers = level.clearAllBoxes ? snap.boxesLeft + this.pendingCoolerHold : 0;
+    if (coolers > 2) return null;
+    const goals: (SkuId | 'cooler')[] = [];
+    for (const { sku, need } of level.quotas) {
+      const left = need - this.getDisplayedSkuDone(sku, snap.quotaDone[sku] ?? 0);
+      if (goals.length + left + coolers > 2) return null;
+      for (let i = 0; i < left; i++) goals.push(sku);
+    }
+    for (let i = 0; i < coolers; i++) goals.push('cooler');
+    return goals.length ? goals : null;
   }
 
   /** Triggers tactile marshmallow press-squish on pointer down! */

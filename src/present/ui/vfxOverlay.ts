@@ -319,7 +319,7 @@ export class BrimVfxOverlay {
         driftY: -5 * scale,
         rot: 0,
         liveHeadline: '完美清盘！',
-        liveMult: '全部打包',
+        liveMult: scoreText ?? '继续加油！',
         liveTextColor: '#fffdf2',
         liveTextTilt: -0.072,
       });
@@ -342,7 +342,7 @@ export class BrimVfxOverlay {
         driftY: -5 * scale,
         rot: 0,
         liveHeadline: '过关啦！',
-        liveMult: scoreText ?? '全部打包完成！',
+        liveMult: scoreText ?? '订单完成！',
         liveTextColor: '#fffdf2',
         liveTextTilt: -0.072,
       });

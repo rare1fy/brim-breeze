@@ -852,6 +852,8 @@ export class SalonHud {
         this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock, hits);
         this.moveLimitCenter = [barLeft + 48 * sc, pillY + 15 * sc];
         this.goalHudBottomY = Math.max(this.goalHudBottomY, pillY + Math.round(34 * sc));
+      } else if (totalGoalNeed - totalGoalDone <= 2 && !isFtue && !this.intro.isActive() && !this.narrator.isActive() && !this.goalTip) {
+        this.drawClosingGoals(ctx, st, barLeft, this.goalHudBottomY, maxBarW);
       }
     }
 
@@ -1182,6 +1184,38 @@ export class SalonHud {
       ctx.restore();
     });
     hits.push({ id: 'goal_tip', x: x - 4, y: y - 4, w: w + 8, h: h + 8, payload: 'moves' });
+  }
+
+  private drawClosingGoals(ctx: CanvasRenderingContext2D, st: HudRenderState, x: number, y: number, barW: number): void {
+    const goals = this.motion.getClosingGoals(st.level, st.snap);
+    if (!goals) return;
+    const [first, second] = goals;
+    let text = '还差 2 盒';
+    if (goals.length === 1) {
+      text = first === 'cooler' ? '最后一个冰桶' : '最后一盒 · ' + SKU_BY_ID[first].name;
+    } else if (first === 'cooler') {
+      text = '还差 2 个冰桶';
+    } else if (second === 'cooler') {
+      text = '还差 1 盒和 1 个冰桶';
+    }
+    const iconsW = goals.length * 22;
+    const w = Math.min(barW * 0.58, 26 + iconsW + text.replace(/ /g, '').length * 13 + 8);
+    const t = Math.min(this.motion.goalCardBounceT, this.motion.coolerCardBounceT);
+    const scale = 1 + 0.06 * jellyWave(t, 2, 4);
+    ctx.save();
+    ctx.translate(x + w / 2, y + 12);
+    ctx.scale(scale, scale);
+    ctx.translate(-w / 2, 0);
+    this.kit.drawPill(ctx, 'pill_secondary_cream', 0, -14, w, 28, 0.32);
+    goals.forEach((goal, i) => {
+      const cx = 21 + i * 22;
+      if (goal === 'cooler') this.kit.drawContain(ctx, 'icon_goal_cooler', cx, -1, 23, 22);
+      else this.drawSkuPortrait(ctx, goal, cx, -1, 23);
+    });
+    drawRoundedText(ctx, text, (w + iconsW) * 0.5, -1, {
+      size: 13, weight: 900, color: goals.length === 1 ? '#b75025' : '#17695d', maxWidth: w - iconsW - 24,
+    });
+    ctx.restore();
   }
 
   /** Renders a crisp miniature SKU portrait (NB3 painted or live 3D icon). */

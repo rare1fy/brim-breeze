@@ -56,6 +56,7 @@ describe('Island menu', () => {
       expect(level.id).not.toBe(999);
       expect(level.tasting).toBe(dish.id);
       expect(level.quotas[0].sku).toBe(dish.id);
+      expect(level.quotas.map(q => q.need)).toEqual([2, 2]);
       const engine = new PuzzleEngine(level);
       for (let step = 0; step < 8 && engine.getState().status === 'playing'; step++) {
         const move = engine.pickBestMove()!;

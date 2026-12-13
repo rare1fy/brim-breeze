@@ -165,11 +165,11 @@ describe('Patisserie Pack — 100-Level Commercial Puzzle Engine, Pacing & Tunin
 
   it('steps down after the first challenge and builds back up around the six-move puzzle', () => {
     const targets = LEVELS.slice(0, 20).map(l => l.quotas.reduce((sum, q) => sum + q.need, 0));
-    expect(targets.slice(0, 7)).toEqual([4, 6, 10, 9, 8, 7, 6]);
+    expect(targets.slice(0, 7)).toEqual([5, 7, 11, 10, 9, 8, 7]);
     expect(targets[11]).toBe(6);
     const ramp = targets.slice(6, 11).concat(targets.slice(12));
     expect(ramp).toEqual([...ramp].sort((a, b) => a - b));
-    expect(ramp[ramp.length - 1]).toBe(14);
+    expect(ramp[ramp.length - 1]).toBe(15);
     const first = new PuzzleEngine(LEVELS[2]);
     expect(first.countEmptySlots()).toBeLessThan(new PuzzleEngine(LEVELS[3]).countEmptySlots());
     expect(first.placeTray(0, 0, 0)?.unwrappedBoxes).toHaveLength(1);

@@ -31,6 +31,42 @@ describe('difficulty preview', () => {
 });
 
 describe('delivery feedback', () => {
+  it('includes hidden orders and updates the last two boxes only when deliveries land', () => {
+    const motion = new UiMotionController();
+    const level = LEVELS[1];
+    const snap = { ...new PuzzleEngine(level).getState(), moves: 9 };
+    const [a, b, hidden] = level.quotas;
+    snap.quotaDone = { [a.sku]: a.need, [b.sku]: b.need, [hidden.sku]: hidden.need - 1 };
+    motion.holdIncomingGoal(2, [a.sku, b.sku], 0);
+    expect(motion.getClosingGoals(level, snap)).toBeNull();
+    motion.onGoalPillArrive('pack', a.sku);
+    expect(motion.getClosingGoals(level, snap)).toEqual([b.sku, hidden.sku]);
+    motion.onGoalPillArrive('pack', b.sku);
+    expect(motion.getClosingGoals(level, snap)).toEqual([hidden.sku]);
+    expect(motion.getClosingGoals(level, { ...snap, status: 'lost' })).toBeNull();
+    expect(motion.getClosingGoals(level, { ...snap, status: 'won' })).toBeNull();
+    expect(motion.getClosingGoals({ ...level, clearBoard: true }, snap)).toBeNull();
+    snap.quotaDone[hidden.sku]--;
+    expect(motion.getClosingGoals(level, snap)).toEqual([hidden.sku, hidden.sku]);
+  });
+
+  it('never calls a pack the final goal while a required cooler remains', () => {
+    const motion = new UiMotionController();
+    const level = LEVELS[2];
+    const snap = { ...new PuzzleEngine(level).getState(), moves: 20, boxesLeft: 1 };
+    for (const q of level.quotas) snap.quotaDone[q.sku] = q.need;
+    const sku = level.quotas[0].sku;
+    expect(motion.getClosingGoals(level, snap)).toEqual(['cooler']);
+    snap.quotaDone[sku]--;
+    expect(motion.getClosingGoals(level, snap)).toEqual([sku, 'cooler']);
+    expect(motion.getClosingGoals({ ...level, clearAllBoxes: false }, snap)).toEqual([sku]);
+    snap.boxesLeft = 0;
+    motion.holdIncomingGoal(0, [], 1);
+    expect(motion.getClosingGoals(level, snap)).toEqual([sku, 'cooler']);
+    motion.onGoalPillArrive('cooler');
+    expect(motion.getClosingGoals(level, snap)).toEqual([sku]);
+  });
+
   it('counts a delivery only once, aligned with the gift box, even alongside a bonus', () => {
     const overlay = new BrimVfxOverlay();
     const motion = new UiMotionController();

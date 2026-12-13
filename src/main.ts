@@ -736,7 +736,8 @@ function bootstrap(): void {
 
       if (remainingPlaced === 0 && snap.totalPacks >= 2) {
         showedPerfectClearBanner = true;
-        hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY, undefined, null, { delay: packVfxDelay + 0.05 });
+        const caption = res.status === 'won' ? '订单完成！' : '继续加油！';
+        hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY, caption, null, { delay: packVfxDelay + 0.05 });
       } else if (res.comboLevel >= 2) {
         hud.spawnVfx(res.comboLevel >= 3 ? 'combo3' : 'combo2', curW * 0.5, vistaCenterY, `+${pts}`, null, {
           delay: packVfxDelay + 0.04,
@@ -1957,7 +1958,7 @@ function bootstrap(): void {
                 hud.getGoalHudBottomY() + (curH < 720 ? 36 : 46),
                 curH * (curH < 720 ? 0.175 : 0.185),
               );
-              hud.spawnVfx('level_clear', curW * 0.5, vistaY, '全部打包完成！');
+              hud.spawnVfx('level_clear', curW * 0.5, vistaY);
             }
           } else {
             audio.playRescuePrompt();
