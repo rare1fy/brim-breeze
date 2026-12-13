@@ -4,10 +4,12 @@
 import type { GuestAnimalId } from '../../assets/animalModelsData';
 import { GUESTS, REGULARS, STAMPS_PER_GIFT, nextVisit, visitMenu, type GuestBook } from '../../core/regulars';
 import type { GuestIcons } from '../models/guestIcons';
+import { campaignTarget, milestones, type Career } from '../../core/career';
+import type { JournalBook } from '../../core/roundJournal';
 import { starChest } from '../../core/lobbyRewards';
 import { drawChestCloud, drawDockBadge, drawLobbyMotif, stitchAwning } from './lobbyArt';
 import { dailyMilestones, dailyProgress, daysInMonth } from './dailyCalendar';
-import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
+import { CHAPTER_THEMES, getStarTargets, TOTAL_LEVELS } from '../../core/levels';
 import { DIFFICULTY_META } from '../../core/tuning';
 import { CLASSIC_MENU, NEW_MENU, SKU_BY_ID, SKU_LIST, type NewDish, type SkuId } from '../../core/skus';
 import type { DifficultyTier, GameSnapshot, LevelDef } from '../../core/types';
@@ -61,6 +63,16 @@ export interface HitRegion {
 }
 
 export interface MetaRenderState {
+  progress: {
+    rounds: JournalBook;
+    career: Career;
+    careerOpen: boolean;
+    bestScores: Record<number, number>;
+    restartArmed: boolean;
+    replayArmed: boolean;
+    storageFailed: boolean;
+    date: string;
+  };
   screen: UiScreenId;
   returnScreen: 'lobby' | 'gameplay';
   clock: number;
@@ -112,7 +124,7 @@ export interface MetaRenderState {
 
 export const VINYL_TRACKS: readonly string[] = [
   '午后海风 Bossa Nova',
-  '日落棕榈 Lo-Fi',
+  '日落椰林 Lo-Fi',
   '星空露台 Ukulele',
 ];
 
@@ -160,7 +172,7 @@ const SKU_BOOK_META: Record<SkuId, BookEntry> = {
   peach_bellini: { short: '蜜桃贝里尼', unlockLv: 5, note: '蜜桃贝里尼 · 日落海滩人气蜜桃果饮，果香清甜不腻口！' },
   matcha_mousse: { short: '抹茶千层', unlockLv: 4, note: '抹茶千层 · 层层薄饼夹宇治抹茶奶油，微苦回甘最耐吃！' },
   violet_fizz: { short: '紫罗兰气泡', unlockLv: 6, note: '紫罗兰气泡 · 海风露台限定紫苏气泡饮，气泡绵密超解渴！' },
-  choco_cupcake: { short: '黑巧裱花杯', unlockLv: 7, note: '黑巧裱花杯 · 浓郁可可戚风配海盐奶油裱花，老饕私藏！' },
+  choco_cupcake: { short: '黑巧裱花杯', unlockLv: 7, note: '黑巧裱花杯 · 浓郁可可戚风配海盐奶油裱花，店长私藏！' },
 };
 
 function fmtNum(n: number): string {
@@ -635,7 +647,8 @@ function drawU02Lobby(
     hits.push({ id, x: x - 4, y: yBase - 4, w: wingS + 8, h: wingS + 8 });
   };
 
-  drawWing('open_leaderboard', leftX, wingY1, 0.0, 'icon_trophy_shell', '战绩');
+  const canClaim = milestones({ ...st, career: st.progress.career }).some(goal => goal.ready);
+  drawWing('open_leaderboard', leftX, wingY1, 0.0, 'icon_trophy_shell', '战绩', canClaim ? '领' : undefined);
   drawWing('open_book', leftX, wingY2, 1.4, 'icon_book_leaf', '图鉴');
   drawWing(
     'claim_supply',
@@ -644,7 +657,7 @@ function drawU02Lobby(
     0.7,
     'icon_supply_bag',
     '补给',
-    st.supplyClaimedToday ? (st.pendingToolSets ? '+' + st.pendingToolSets : undefined) : '领',
+    st.supplyClaimedToday ? (st.pendingToolSets ? '+' + Math.min(99, st.pendingToolSets) : undefined) : '领',
   );
   drawWing('open_jukebox', rightX, wingY2, 2.1, 'icon_vinyl_disc_note', '点唱机');
 
@@ -682,13 +695,18 @@ function drawU02Lobby(
     kit.drawContain(ctx, 'vfx_pt_star_gold', dockW * .248, ctaH * .235, 15 + 4 * wink, 18 + 4 * wink, .18);
     kit.drawContain(ctx, 'vfx_pt_star_gold', dockW * .056, ctaH * .70, 15, 17, -.11);
 
-    const curLv = highestUnlockedLevel(st.completedIds);
-    const chapter = CHAPTER_THEMES[Math.floor((curLv - 1) / 5)] ?? '海风序曲';
-    drawArcedRoundedText(ctx, '开始摆摊', titleX, ctaH * .368, 3.1, {
+    const { id: curLv, mode } = campaignTarget(st.completedIds, st.levelStars);
+    const chapter = CHAPTER_THEMES[Math.floor((curLv - 1) / 5)];
+    const journal = st.progress.rounds[curLv];
+    const title = mode === 'finished' ? '每日挑战' : journal ? (journal.lost ? '继续解围' : '继续摆摊')
+      : mode === 'perfect' ? '挑战三星' : '开始摆摊';
+    const note = mode === 'finished' ? '百关三星 · 圆满收官'
+      : '第 ' + curLv + ' 关 · ' + (journal ? '已走 ' + journal.moves + ' 步' : chapter);
+    drawArcedRoundedText(ctx, title, titleX, ctaH * .368, 3.1, {
       weight: 900, size: Math.min(33, ctaH * .364), color: '#fffef8',
       strokeWidth: 2, strokeColor: '#178f7e66', shadowColor: '#07645888', shadowBlur: 2, shadowY: 3,
     });
-    drawRoundedText(ctx, `第 ${curLv} 关 · ${chapter}`, titleX, ctaH * .688, {
+    drawRoundedText(ctx, note, titleX, ctaH * .688, {
       weight: 800, size: Math.min(15.5, ctaH * .159), color: '#ffffef', maxWidth: dockW * .49,
       shadowColor: '#146955', shadowBlur: 3, shadowY: 1,
     });
@@ -739,7 +757,7 @@ function drawU02Lobby(
         weight: 900, size: Math.min(18, subW * .107), maxWidth: subW * .52, color: '#5a3825',
       });
       const doneToday = daily && st.dailyPlayedToday;
-      const sub = daily ? (doneToday ? '已打卡' : '首胜 ×2') : `${st.completedIds.size} / ${TOTAL_LEVELS}`;
+      const sub = daily ? (st.progress.rounds[999] ? '继续挑战' : doneToday ? '已打卡' : '首胜 ×2') : `${st.completedIds.size} / ${TOTAL_LEVELS}`;
       if (doneToday) kit.drawContain(ctx, 'icon_check_green', center - 24, subH * .686, 14, 14);
       drawRoundedText(ctx, sub, center + (doneToday ? 8 : 0), subH * .682, {
         weight: 800, size: Math.min(14.5, subH * .246), maxWidth: subW * .45,
@@ -936,6 +954,7 @@ function drawU07LevelMap(
       color: locked ? '#97765c' : '#5a3d29',
     });
 
+    const journal = st.progress.rounds[lvId];
     if (isDone || isCurrent) {
       const starSz = Math.max(10, drawCardW * 0.21);
       const sp = starSz * 1.02;
@@ -944,14 +963,14 @@ function drawU07LevelMap(
         const sy = cy + cardH * 0.67;
         kit.drawContain(ctx, s < stars ? 'icon_star_filled' : 'icon_star_empty', sx, sy, starSz, starSz);
       }
-      if (isCurrent) {
+      if (isCurrent || journal) {
         const bw = drawCardW * 0.72;
         ctx.save();
         roundRectPath(ctx, cx + (drawCardW - bw) * 0.5, cy + cardH - 12, bw, 15, 7.5);
         ctx.fillStyle = '#2ebca7';
         ctx.fill();
         ctx.restore();
-        drawRoundedText(ctx, '当前', cx + drawCardW * 0.5, cy + cardH - 4, {
+        drawRoundedText(ctx, journal ? '继续' : '当前', cx + drawCardW * 0.5, cy + cardH - 4, {
           weight: 800,
           size: 9.5,
           color: '#fffef8',
@@ -973,10 +992,28 @@ function drawU07LevelMap(
       ctx.arc(0, size * 0.08, size * 0.11, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      continue;
     }
 
     hits.push({ id: 'select_level', x: slotX, y: cy, w: cardW, h: cardH, payload: lvId });
+  }
+
+  // Use the space below the map to give a playable target for this page.
+  const gridEnd = gridTop + 4 * cardH + 3 * rowGap;
+  const gapH = botBarY - gridEnd;
+  if (gapH > 32) {
+    const page = st.allLevels.slice(startId - 1, startId + 19);
+    const focus = page.find(l => l.id <= curUnlocked && st.progress.rounds[l.id])
+      ?? page.find(l => l.id === curUnlocked)
+      ?? page.find(l => l.id <= curUnlocked && (st.levelStars[l.id] ?? 0) < 3);
+    const cy = gridEnd + gapH * .48;
+    const best = focus && st.progress.bestScores[focus.id];
+    const resume = focus && st.progress.rounds[focus.id];
+    const detail = resume ? '已走 ' + resume.moves + ' 步' : best ? '最高 ' + fmtNum(best) + ' 分' : '点关卡开始';
+    const copy = focus ? '第 ' + focus.id + ' 关   ·   ' + getStarTargets(focus).par3 + ' 步内三星   ·   ' + detail
+      : startId > curUnlocked ? '通过第 ' + (startId - 1) + ' 关后开启这片海岛' : '这片海岛已集齐 60 颗星！';
+    kit.drawPill(ctx, 'strip_tasting_mint', gridX + 4, cy - 17, gridW - 8, 34, .20);
+    drawRoundedText(ctx, copy, W / 2, cy, { weight: 800, size: 13, color: '#276e60', maxWidth: gridW - 34 });
+    if (focus) hits.push({ id: 'select_level', x: gridX, y: cy - 17, w: gridW, h: 34, payload: focus.id });
   }
 
   // Bottom action buttons: 返回大厅 + 每日特调·双倍积分 (measured pill body centers!)
@@ -1093,7 +1130,8 @@ function drawGuestBook(
     });
     hits.push({ id, x: bx, y: by, w: btnW, h: btnH });
   }
-  action('visit_guest', unlocked ? '重温' : '接单', x + w - 10, !unlocked);
+  const hasVisit = st.progress.rounds[1100 + REGULARS.indexOf(chosen) * STAMPS_PER_GIFT + visit.number];
+  action('visit_guest', hasVisit ? '继续' : unlocked ? '重温' : '接单', x + w - 10, !unlocked);
   if (unlocked) action('display_gift', book.display === chosen ? '收起' : '摆上', x + w - 14 - btnW, true);
 }
 
@@ -1143,7 +1181,7 @@ function drawU08CollectionBook(
   const guests = st.bookTab === 'guests';
   const counter = guests
     ? REGULARS.reduce((total, id) => total + st.guestBook.stamps[id], 0) + ' / ' + (REGULARS.length * STAMPS_PER_GIFT)
-    : collectedCount + ' / ' + SKU_LIST.length;
+    : st.bookTab === 'specials' ? '试做 ' + st.progress.career.tasted.length + '/8' : collectedCount + ' / ' + SKU_LIST.length;
 
   drawRoundedText(ctx, guests ? '常客手册' : '美食图鉴', m.x + m.w * 0.14, hdrY, {
     weight: 900,
@@ -1153,7 +1191,7 @@ function drawU08CollectionBook(
   });
 
   const cntX = m.x + m.w * 0.52;
-  const cntW = 60;
+  const cntW = 78;
   const cntH = 24;
   kit.drawPill(ctx, 'pill_setting_value_beige', cntX, hdrY - cntH * 0.5, cntW, cntH, 0.34);
   drawRoundedText(ctx, counter, cntX + cntW * 0.5, hdrY + 0.5, {
@@ -1236,6 +1274,9 @@ function drawU08CollectionBook(
           color: '#5a3d29',
           maxWidth: cardW * 0.54,
         });
+        if (tasting && st.progress.career.tasted.includes(sku.id)) {
+          kit.drawContain(ctx, 'icon_check_green', cx + cardW - 9, cy + 10, 18, 18);
+        }
         const pillW = cardW * 0.46;
         const pillH = Math.max(19, cardH * 0.27);
         const px = cx + cardW * 0.44;
@@ -1282,7 +1323,8 @@ function drawU08CollectionBook(
       const h = Math.min(44, stripH * 0.68);
       const y = stripY + (stripH - h) / 2;
       kit.drawPill(ctx, 'btn_cta_yellow_stripe', x, y, buttonW, h, 0.34);
-      drawRoundedText(ctx, '练习', x + buttonW / 2, y + h * 0.48, {
+      const recipeIndex = NEW_MENU.findIndex(s => s.id === st.bookSelectedSku);
+      drawRoundedText(ctx, st.progress.rounds[1001 + recipeIndex] ? '继续' : '练习', x + buttonW / 2, y + h * 0.48, {
         weight: 900, size: Math.min(17, h * 0.41), color: '#67401c',
       });
       hits.push({ id: 'taste_sku', x, y, w: buttonW, h });
@@ -1309,8 +1351,8 @@ function drawU08CollectionBook(
     const items: Array<{ sprite: BrimSpriteId | 'video'; title: string; desc: string; theme: 'mint' | 'peach' | 'yellow' | 'sky' }> = [
       {
         sprite: 'icon_goal_cocktail',
-        title: '满 6 自动打包',
-        desc: '相邻托盘同款自动聚拢，凑满{amber:6个相同物品}即自动打包{teal:1盘}！',
+        title: '合盘与连击',
+        desc: '拖放或先点托盘再点空格。上下左右同款凑满{amber:6份}打包，连续打包有加分。',
         theme: 'mint',
       },
       {
@@ -1321,14 +1363,14 @@ function drawU08CollectionBook(
       },
       {
         sprite: 'icon_star_filled',
-        title: '连续打包加分',
-        desc: '将{amber:双色托盘}摆在{teal:中央空格}，触发{coral:连续打包}赢取高倍连击分！',
+        title: '玻璃罩',
+        desc: '每打包{amber:1盒}，所有罩子的数字都减一。减到{teal:0}就能放托盘。',
         theme: 'peach',
       },
       {
         sprite: 'icon_tool_hammer',
-        title: '碎盘锤 & 清整列',
-        desc: '{coral:碎盘锤}清一格，{blue:魔法棒}清一列，可清托盘、冰桶和玻璃罩。',
+        title: '清理与换盘',
+        desc: '{coral:碎盘锤}清一格，{blue:魔法棒}清一列。{teal:换一批}换掉手牌，清掉的食物不算打包。',
         theme: 'sky',
       },
       {
@@ -1511,7 +1553,7 @@ function drawU09DailySpecial(
   const ctaX = m.x + (m.w - ctaW) * 0.5;
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
   kit.drawContain(ctx, 'icon_goal_cocktail', ctaX + 24, ctaY + ctaH * 0.45, ctaH * 0.96, ctaH * 0.80);
-  drawRoundedText(ctx, st.dailyPlayedToday ? '再战今日挑战' : '开始今日挑战', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
+  drawRoundedText(ctx, st.progress.rounds[999] ? '继续今日挑战' : st.dailyPlayedToday ? '再战今日挑战' : '开始今日挑战', m.x + m.w * 0.53, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(16, ctaH * 0.36),
     color: '#fffef8',
@@ -1538,9 +1580,20 @@ function drawU10Records(
   drawRoundedText(ctx, '我的战绩', x + w * 0.2, hdrY, {
     weight: 900, size: m.w * 0.068, color: '#5a3d29', align: 'left',
   });
-  drawRoundedText(ctx, '本机记录', x + w * 0.70, hdrY + 1, {
-    weight: 800, size: m.w * 0.036, color: '#866447',
+  const goals = milestones({ ...st, career: st.progress.career });
+  const showGoals = st.progress.careerOpen;
+  const tabX = x + w * .56;
+  const tabW = w * .285;
+  const tabH = m.h * .058;
+  const tabLabel = showGoals ? '关卡记录' : '小店成就';
+  kit.drawPill(ctx, 'btn_cta_yellow_stripe', tabX, hdrY - tabH / 2, tabW, tabH, .3);
+  drawRoundedText(ctx, tabLabel, tabX + tabW / 2, hdrY, {
+    weight: 900, size: m.w * .038, color: '#744219',
   });
+  if (!showGoals && goals.some(g => g.ready)) {
+    kit.drawContain(ctx, 'icon_milestone_gift_7d', tabX + tabW, hdrY - tabH * .35, 23, 23, .1);
+  }
+  hits.push({ id: 'career_toggle', x: tabX, y: hdrY - 21, w: tabW, h: 42 });
 
   const stripY = m.y + m.h * 0.126;
   const stripH = w * 128 / 560;
@@ -1552,6 +1605,52 @@ function drawU10Records(
   drawRoundedText(ctx, fmtNum(st.totalScore), x + w * 0.92, stripY + stripH * 0.46, {
     weight: 900, size: w * 0.085, color: '#56351c', align: 'right', maxWidth: w * 0.46,
   });
+
+  if (showGoals) {
+    const colors = ['mint', 'peach', 'sky', 'yellow'] as const;
+    const icons = ['icon_book_leaf', 'icon_goal_cocktail', 'icon_player_avatar_hat', 'icon_trophy_shell'] as const;
+    const top = stripY + stripH + m.h * .014;
+    const step = (m.y + m.h * .879 - top) / goals.length;
+    for (const [index, goal] of goals.entries()) {
+      const y = top + index * step;
+      const h = step - 7;
+      const cy = y + h * .49;
+      drawHorizontalWaveCard(ctx, x, y, w, h, colors[index]);
+      kit.drawContain(ctx, icons[index], x + w * .095, cy, w * .15, h * .78, -.07);
+      const labelX = x + w * .18;
+      const labelW = w * .535;
+      drawRoundedText(ctx, goal.title, labelX, y + h * .23, {
+        weight: 900, size: w * .048, color: '#543824', align: 'left',
+      });
+      for (let s = 0; s < goal.stages; s++) {
+        const tx = labelX + labelW - (goal.stages - s - .5) * w * .05;
+        kit.drawContain(ctx, s < goal.tier ? 'icon_star_filled' : 'icon_star_empty', tx, y + h * .23, w * .047, w * .047);
+      }
+      drawRoundedText(ctx, goal.description, labelX, cy, {
+        weight: 700, size: w * .036, color: '#6e4d36', maxWidth: labelW, align: 'left',
+      });
+      drawRoundedText(ctx, fmtNum(goal.count) + ' / ' + fmtNum(goal.goal), labelX, y + h * .77, {
+        weight: 900, size: w * .041, color: '#126b60', maxWidth: labelW, align: 'left',
+      });
+      const bx = x + w * .742;
+      const bw = w * .23;
+      const bh = Math.min(40, h * .56);
+      const label = goal.ready ? '领取' : goal.finished ? '已完成' : goal.id === 'guests' ? '接单' : goal.id === 'tasting' ? '试做' : '闯关';
+      if (goal.ready || !goal.finished) {
+        kit.drawPill(ctx, goal.ready ? 'btn_cta_yellow_stripe' : 'pill_secondary_cream', bx, cy - bh / 2, bw, bh, .27);
+        if (goal.ready) kit.drawContain(ctx, 'icon_milestone_gift_7d', bx + bw * .88, cy - bh * .4, 22, 22, .1);
+        hits.push({ id: 'career_track', x, y, w, h, payload: goal.id });
+      }
+      drawRoundedText(ctx, label, bx + bw / 2, cy - 1, {
+        weight: 900, size: w * .044, color: goal.ready ? '#744219' : '#246456',
+      });
+    }
+    kit.drawContain(ctx, 'icon_supply_bag', x + w * .091, m.y + m.h * .919, 32, 34);
+    drawRoundedText(ctx, '每档奖励一套道具，下个主线普通关使用', x + w * .555, m.y + m.h * .922, {
+      weight: 800, size: w * .038, color: '#715034', maxWidth: w * .84,
+    });
+    return;
+  }
 
   const perfect = st.allLevels.filter(l => st.levelStars[l.id] === 3).length;
   const stats = [
@@ -2253,10 +2352,11 @@ function drawU11Jukebox(
   const statY = jbY + jbH * 0.56;
   ctx.save();
   roundRectPath(ctx, statX, statY, statW, statH, 8.5);
-  ctx.fillStyle = st.muted ? '#b89f85' : '#2ebca7';
+  const quiet = st.muted || st.bgmVolume <= .01;
+  ctx.fillStyle = quiet ? '#b89f85' : '#2ebca7';
   ctx.fill();
   ctx.restore();
-  drawRoundedText(ctx, st.muted ? '已静音' : '播放中 ♪', textCx, statY + statH * 0.50, {
+  drawRoundedText(ctx, quiet ? '已静音' : '播放中 ♪', textCx, statY + statH * 0.50, {
     weight: 800,
     size: 9.8,
     color: '#fffef8',
@@ -2286,7 +2386,7 @@ function drawU11Jukebox(
 
   // Apply CTA
   kit.drawPill(ctx, 'cta_primary_teal_arched', ctaX, ctaY, ctaW, ctaH, 0.28);
-  drawRoundedText(ctx, '应用到海滩', m.x + m.w * 0.5, ctaY + ctaH * 0.46, {
+  drawRoundedText(ctx, st.returnScreen === 'gameplay' ? '返回游戏' : '返回海滩', m.x + m.w * 0.5, ctaY + ctaH * 0.46, {
     weight: 900,
     size: Math.max(15.5, ctaH * 0.36),
     color: '#fffef8',
@@ -2326,10 +2426,10 @@ function drawU13PauseNookPhone(
   // Top NookPhone Status Bar: live HH:MM + close X
   const now = new Date();
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  drawRoundedText(ctx, hhmm, W * 0.5, phY + phH * 0.068, {
+  drawRoundedText(ctx, st.progress.storageFailed ? '存储不可用' : hhmm, W * 0.5, phY + phH * 0.068, {
     weight: 800,
     size: Math.max(12, phW * 0.042),
-    color: '#c9b292',
+    color: st.progress.storageFailed ? '#b44f3b' : '#957150',
   });
   const closeS = Math.max(28, phW * 0.102);
   const closeX = phX + phW - closeS - phW * 0.072;
@@ -2502,7 +2602,7 @@ function drawU13PauseNookPhone(
     const tw = (innerW - gap) * 0.5;
     st.motion.withButtonTransform(ctx, 'restart_level', phX + padX + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', phX + padX, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.495, {
+      drawRoundedText(ctx, st.progress.restartArmed ? '确认重开' : '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -2513,7 +2613,7 @@ function drawU13PauseNookPhone(
     const rx = phX + padX + tw + gap;
     st.motion.withButtonTransform(ctx, 'go_lobby', rx + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', rx, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, '返回大厅', rx + tw * 0.5, twinY + twinH * 0.495, {
+      drawRoundedText(ctx, st.progress.storageFailed ? '返回大厅' : '保存离开', rx + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -2522,11 +2622,17 @@ function drawU13PauseNookPhone(
     hits.push({ id: 'go_lobby', x: rx, y: twinY, w: tw, h: twinH });
   }
 
+  if (!fromGameplay) {
+    const n = st.pendingToolSets;
+    drawRoundedText(ctx, n ? '下个主线普通关 · 道具各 +' + n : '每日补给、星星礼盒可领道具', W / 2, twinY + twinH * .5, {
+      weight: 800, size: Math.min(14, phW * .044), color: '#397968', maxWidth: innerW,
+    });
+  }
   // Bottom Link centered directly inside panel_nookphone_pebble's NATIVE baked dashed well
   const tutCy = phY + phH * 0.912;
   const tutW = innerW * 0.86;
   const tutH = phH * 0.068;
-  drawRoundedText(ctx, '重看第1关新手引导', W * 0.5, tutCy, {
+  drawRoundedText(ctx, st.progress.replayArmed ? '确认重开第1关' : '重看第1关新手引导', W * 0.5, tutCy, {
     weight: 800,
     size: Math.max(12, phW * 0.040),
     color: '#6e503a',
@@ -2673,8 +2779,12 @@ function drawU14VictoryCard(
   });
 
   // Headline centered cleanly below native cobalt ribbon
-  const headline =
-    st.lastEarnedStars >= 3
+  const allDone = st.level.id === TOTAL_LEVELS && st.completedIds.size === TOTAL_LEVELS;
+  const headline = allDone
+    ? (st.totalStars === TOTAL_LEVELS * 3 ? '百关三星 · 圆满收官' : '海岛百关 · 全部通关！')
+    : st.level.visit && st.stampedVisit ? '常客订单完成！'
+    : st.level.tasting ? '新品试做成功！'
+    : st.lastEarnedStars >= 3
       ? '三星完美 · 满载而归'
       : st.lastEarnedStars === 2
         ? '两星通关 · 干得漂亮'
@@ -2720,12 +2830,17 @@ function drawU14VictoryCard(
   const giftEarned = visit && st.stampedVisit && visit.number === STAMPS_PER_GIFT;
   const visitCopy = visit && (giftEarned
     ? GUESTS[visit.guest].gift + '已摆上吧台！'
-    : st.stampedVisit ? GUESTS[visit.guest].name + '送来一颗星星 · ' + visit.number + ' / ' + STAMPS_PER_GIFT
+    : st.stampedVisit ? GUESTS[visit.guest].name + '送来一颗星 · ' + visit.number + ' / ' + STAMPS_PER_GIFT
       : '重温常客订单，星星已收下');
-  const credit = st.level.id === 999 && !st.scoreAdded ? '首胜已计分' : '本次入账 +' + fmtNum(st.scoreAdded);
+  const daily = st.level.id === 999;
+  const credit = daily && !st.scoreAdded ? '首胜已计分'
+    : !daily && !st.scoreAdded ? '未超过最高分'
+    : '本次入账 +' + fmtNum(st.scoreAdded);
   const reward = st.dailyBonus ? '打卡奖励 · 下局道具各 +' + st.dailyBonus : '海风总分 ' + fmtNum(st.totalScore);
-  const resultCopy = visitCopy ?? (st.level.tasting ? '练习完成，本局不计入海风总分'
-    : `${credit} · ${reward}`);
+  const best = st.progress.bestScores[st.level.id];
+  const resultCopy = visitCopy ?? (st.level.tasting ? '新品试做 ' + st.progress.career.tasted.length + ' / 8 · 练习不计分'
+    : !daily && best && !st.scoreAdded ? credit + ' · 本关最高 ' + fmtNum(best)
+    : credit + ' · ' + reward);
   const gift = giftEarned && st.guestArt?.gifts[visit.guest];
   if (gift) ctx.drawImage(gift, stripX + 2, stripCy - 18, 36, 36);
   else kit.drawContain(ctx, visit ? 'icon_star_filled' : 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
@@ -2735,6 +2850,23 @@ function drawU14VictoryCard(
     color: '#4f3828',
     align: 'left',
     maxWidth: stripW - 48,
+  });
+
+  // Tell players what they can improve or collect without adding a second dialog.
+  const chest = starChest(st.totalStars, st.starChestTier);
+  const ready = milestones({ ...st, career: st.progress.career }).some(g => g.ready);
+  const target = getStarTargets(st.level).par3;
+  const detail = daily ? st.progress.date.split('-').slice(1).join('/') + ' 已打卡 · 每日只计首胜'
+    : chest.ready && !visit && !st.level.tasting ? '大厅有星星礼盒可领取'
+    : ready ? '战绩里有小店成就可领取'
+    : st.lastEarnedStars < 3 ? '再省 ' + (st.snap.moves - target) + ' 步可得三星'
+    : allDone ? '已收集 ' + st.totalStars + ' / 300 颗星'
+    : visit ? (visit.number === STAMPS_PER_GIFT ? GUESTS[visit.guest].thanks : '集齐 5 颗星，收下' + GUESTS[visit.guest].gift)
+    : st.level.tasting ? '在图鉴中试做全部 8 道新品'
+    : '再集 ' + chest.remaining + ' 颗星可开礼盒';
+  drawRoundedText(ctx, chest.finished && !daily && !visit && !st.level.tasting ? '已集齐 300 颗星' : detail, W / 2, cY + cH * .76, {
+    weight: 800, size: Math.max(11.8, cW * .036), color: '#835736', maxWidth: stripW,
+    strokeColor: '#fff3dc', strokeWidth: 5,
   });
 
   // Bottom Row: 重玩 + 下一关 (staggered Q-bouncy entrance + gentle CTA breathing shine!)
@@ -2772,6 +2904,14 @@ function drawU14VictoryCard(
     });
   }, nextBreath);
   if (ctaPopU >= 0.5) hits.push({ id: 'next_level', x: nextX, y: btnY, w: nextW, h: btnH });
+
+  const backW = Math.min(105, cW * .32);
+  const backY = cY - 44;
+  st.motion.withButtonTransform(ctx, 'go_lobby', W / 2, backY + 19, () => {
+    kit.drawPill(ctx, 'pill_secondary_cream', (W - backW) / 2, backY, backW, 38, .3);
+    drawRoundedText(ctx, '返回大厅', W / 2, backY + 17, { weight: 800, size: 14, color: '#69482c' });
+  }, ctaSc);
+  if (ctaPopU >= .5) hits.push({ id: 'go_lobby', x: (W - backW) / 2, y: backY, w: backW, h: 42 });
 
   // The optional first-clear reward has its own row, leaving both ordinary actions in place.
   if (st.victoryOffer) {
@@ -2872,9 +3012,16 @@ function drawU15RescueModal(
   ctx.restore();
 
   const msgSz = Math.max(12.2, cW * 0.038);
-  const rescueRuleCopy = st.canRescue
-    ? '看完广告可{teal:撤回上一步}，\n再拿{coral:一把碎盘锤}，本局仅一次。'
-    : st.canUndo ? '撤回上一步，换个位置再试试！' : '本局续关已用完，重新挑战吧！';
+  const left = st.level.quotas.reduce((n, q) => n + Math.max(0, q.need - (st.snap.quotaDone[q.sku] ?? 0)), 0);
+  const remains = [
+    left ? left + '盒订单' : '',
+    st.level.clearAllBoxes && st.snap.boxesLeft ? st.snap.boxesLeft + '个冰桶' : '',
+    st.level.clearBoard ? '清空桌面' : '',
+  ].filter(Boolean).join('、');
+  const suggestion = st.canUndo ? '先{teal:撤回一步}，换个位置试试。'
+    : st.canRescue ? '看完广告{teal:撤回一步}，再拿{coral:碎盘锤}。'
+    : '重新挑战，先给中间留个空位。';
+  const rescueRuleCopy = (remains ? '还差{amber:' + remains + '}\n' : '') + suggestion;
   drawRichText(ctx, rescueRuleCopy, W * 0.5, boxY + boxH * 0.52, {
     weight: 800,
     keywordWeight: 900,

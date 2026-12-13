@@ -275,14 +275,14 @@ function runSingleSim(baseLvl: LevelDef, seed: number, bot: 'casual' | 'tactical
   return playToOutcome(new PuzzleEngine({ ...baseLvl, seed }), bot);
 }
 
-function playToOutcome(eng: PuzzleEngine, bot: 'casual' | 'tactical', choices?: Rng): RunOutcome {
+function playToOutcome(eng: PuzzleEngine, bot: 'casual' | 'tactical' | 'hint', choices?: Rng): RunOutcome {
   const lvl = eng.getLevel();
   const hadObstacles = countRemainingObstacles(eng.getState()) > 0;
   let obsClearMove: number | null = hadObstacles ? null : 0;
   let minEmpty = eng.countEmptySlots();
 
   while (eng.getState().status === 'playing' && eng.getState().moves < 220) {
-    const mv = bot === 'casual' ? pickCasualMove(eng, choices) : pickTacticalMove(eng);
+    const mv = bot === 'hint' ? eng.pickBestMove() : bot === 'casual' ? pickCasualMove(eng, choices) : pickTacticalMove(eng);
     if (!mv) break;
     eng.placeTray(mv.trayIndex, mv.row, mv.col);
     const s = eng.getState();
@@ -328,7 +328,7 @@ export function solveSetPieceExact(lvl: LevelDef, maxNodes = 40000): {
         row
           .map((c) =>
             c.kind === 'placed'
-              ? c.slots.map((u) => (u ? u.sku[0] + u.sku.slice(-1) : '_')).join('')
+              ? c.slots.map(u => u?.sku ?? '_').join('.')
               : c.kind === 'giftbox'
                 ? `B${c.boxLayers}`
                 : c.kind === 'chargelock'
@@ -338,8 +338,8 @@ export function solveSetPieceExact(lvl: LevelDef, maxNodes = 40000): {
           .join(','),
       )
       .join('|');
-    const handStr = s.hand.map((h) => (h.used ? '-' : h.items.map((u) => u.sku[0]).join(''))).join('/');
-    return `${s.dealIndex}#${gridStr}#${handStr}`;
+    const handStr = s.hand.map(h => h.used ? '-' : h.items.map(u => u.sku).join('.')).join('/');
+    return `${s.dealIndex}#${s.totalPacks}#${Object.values(s.quotaDone)}#${gridStr}#${handStr}`;
   };
 
   const dfs = (path: Array<{ trayIndex: number; row: number; col: number }>) => {
@@ -465,6 +465,8 @@ interface LevelAuditRow {
   tacticalWinPct: number;
   defaultCasualWon: boolean;
   defaultTacticalWon: boolean;
+  defaultHintWon: boolean;
+  defaultBestStars: number;
   variedChoices?: ReturnType<typeof auditDefaultSeed>;
   closeFailPct: number;
   earlyDeadPct: number;
@@ -529,6 +531,7 @@ function main(): void {
     const targetBoxes = lvl.quotas.reduce((acc, q) => acc + q.need, 0);
     const adLocks = lvl.layout.flat().filter(v => v === AD_LOCK).length;
     const variedChoices = lvl.id <= 20 ? auditDefaultSeed(lvl, seedsPerLevel) : undefined;
+    const hint = playToOutcome(new PuzzleEngine(lvl), 'hint');
 
     if (lvl.strictScript) {
       const exact = solveSetPieceExact(lvl);
@@ -552,6 +555,8 @@ function main(): void {
         tacticalWinPct: exact.solvable ? 100 : 0,
         defaultCasualWon: cas.won,
         defaultTacticalWon: tac.won,
+        defaultHintWon: hint.won,
+        defaultBestStars: exact.solvable ? computeLevelStars(lvl, exact.minMoves) : 0,
         variedChoices,
         closeFailPct: 100,
         earlyDeadPct: 0,
@@ -570,6 +575,7 @@ function main(): void {
     let tacWins = 0;
     let defaultCasualWon = false;
     let defaultTacticalWon = false;
+    let defaultBestStars = hint.stars;
     let tacLosses = 0;
     let closeFails = 0;
     let earlyDeads = 0;
@@ -586,6 +592,7 @@ function main(): void {
       if (sIdx === 0) {
         defaultCasualWon = cas.won;
         defaultTacticalWon = tac.won;
+        defaultBestStars = Math.max(hint.stars, tac.stars, cas.stars);
       }
       if (tac.won) {
         tacWins++;
@@ -636,6 +643,8 @@ function main(): void {
       tacticalWinPct,
       defaultCasualWon,
       defaultTacticalWon,
+      defaultHintWon: hint.won,
+      defaultBestStars,
       variedChoices,
       closeFailPct,
       earlyDeadPct,
@@ -650,6 +659,13 @@ function main(): void {
   }
 
   const opening = auditOpening(rows, seedsPerLevel);
+  // Random-seed percentages guide tuning. The actual release deals must
+  // always have a playable hint line and a verified three-star solution.
+  const regressions = rows.filter(row => !row.defaultHintWon || row.defaultBestStars < 3);
+  if (regressions.length) {
+    console.error('Missing hint or three-star route on default deal:', regressions.map(row => row.id));
+    process.exitCode = 1;
+  }
   // Check per-chapter sawtooth inversions after the first 20 levels.
   let sawtoothInversions = 0;
   for (let ch = 5; ch <= 20; ch++) {
@@ -691,6 +707,7 @@ function main(): void {
   const videoLevels = rows.filter(r => r.adLocks);
   const adLocks = videoLevels.reduce((sum, r) => sum + r.adLocks, 0);
   console.log(`Video seats left locked: ${adLocks} | Default tactical wins without ads or tools: ${videoLevels.filter(r => r.defaultTacticalWon).length}/${videoLevels.length}`);
+  console.log(`Default deals, no ads or tools: hint wins ${rows.filter(r => r.defaultHintWon).length}/${rows.length} | verified three-star routes ${rows.filter(r => r.defaultBestStars === 3).length}/${rows.length}`);
 
   // Flag histogram
   const flagCounts = new Map<string, number>();

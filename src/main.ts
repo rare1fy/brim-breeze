@@ -6,11 +6,13 @@ import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { IS_DEV_BUILD } from './platform/dev';
 import { hasRewardedAdProvider, showRewardedAd, type RewardedAdResult } from './platform/rewardedAd';
-import { IAA_RULES, bankScore, OrderLedger, RoundRewards, type AdReward } from './core/roundRewards';
+import { IAA_RULES, bankScore, type AdReward } from './core/roundRewards';
 import type { AdSession } from './present/ui/adModal';
-import { PuzzleEngine } from './core/engine';
+import { readJournals, RoundSession, type JournalBook } from './core/roundJournal';
+import { campaignTarget, claimMilestone, milestones, readCareer, type Career } from './core/career';
+import { getTutorialStep } from './present/ui/narratorOverlay';
 import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
-import { starChest, takeToolSets } from './core/lobbyRewards';
+import { starChest } from './core/lobbyRewards';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
@@ -52,6 +54,8 @@ import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 const SAVE_KEY = IS_DEV_BUILD ? 'brim_breeze_dev' : 'brim_breeze_v1';
 
 interface SaveData {
+  rounds: JournalBook;
+  career: Career;
   levelIdx: number;
   completed: number[];
   levelStars: Record<number, number>;
@@ -89,6 +93,8 @@ function todayKey(): string {
 
 function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
   const defaults: SaveData = {
+    rounds: {},
+    career: readCareer(),
     levelIdx: 0,
     completed: [],
     levelStars: {},
@@ -129,12 +135,19 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       skuServedCounts[sku.id] = Math.max(0, (Number(p.skuServedCounts?.[sku.id]) || 0) - (legacy ? sampleSales[i] || 0 : 0));
     }
     for (const sku of NEW_MENU) skuServedCounts[sku.id] = Math.max(0, Number(p.skuServedCounts?.[sku.id]) || 0);
+    const bestScores: Record<number, number> = {};
+    for (const id of completed) {
+      const score = p.bestScores?.[id];
+      if (Number.isSafeInteger(score) && score > 0) bestScores[id] = score;
+    }
     return {
-      levelIdx: typeof p.levelIdx === 'number' ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
+      rounds: readJournals(p.rounds, todayKey()),
+      career: readCareer(p.career),
+      levelIdx: Number.isInteger(p.levelIdx) ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
       completed,
       levelStars,
       totalScore: Math.max(0, (Number(p.totalScore) || 0) - (legacy ? 12480 : 0)),
-      bestScores: { ...p.bestScores },
+      bestScores,
       streak: Math.max(0, (Number(p.streak) || 0) - (legacy ? 3 : 0)),
       guestBook: readGuestBook(p.guestBook),
       skuServedCounts,
@@ -151,20 +164,12 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       weather: (DAY_CYCLE_ORDER.includes(p.weather) ? p.weather : 'sunny') as WeatherId,
       vistaTheme: (VISTA_THEME_ORDER.includes(p.vistaTheme) ? p.vistaTheme : 'palm_cove') as VistaThemeId,
       tableTheme: (TABLE_THEME_ORDER.includes(p.tableTheme) ? p.tableTheme : 'honey_wood') as TableThemeId,
-      trackIdx: typeof p.trackIdx === 'number' ? ((p.trackIdx % 3) + 3) % 3 : 0,
+      trackIdx: Number.isInteger(p.trackIdx) ? ((p.trackIdx % 3) + 3) % 3 : 0,
       tutorialDone: Boolean(p.tutorialDone),
       tuning: IS_DEV_BUILD && p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
     };
   } catch {
     return defaults;
-  }
-}
-
-function persistSave(plat: ReturnType<typeof initPlatform>, data: SaveData): void {
-  try {
-    plat.writeStore(SAVE_KEY, JSON.stringify(data));
-  } catch {
-    /* ignore */
   }
 }
 
@@ -195,6 +200,7 @@ function bootstrap(): void {
   let startLevelIdx = save.levelIdx;
   let customBaseLevel: LevelDef | null = null;
   let initialScreen: UiScreenId = 'splash';
+  let inspectRetina = false;
   let bookTab: BookTab = 'specials';
   let bookGuest: GuestAnimalId = save.guestBook.display ?? 'red_panda';
   let guestArt: GuestArt | undefined;
@@ -202,6 +208,7 @@ function bootstrap(): void {
 
   if (__DEV__ && IS_DEV_BUILD && HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
+    inspectRetina = qs.get('retina') === '1';
     const lvParam = qs.get('level');
     const rndParam = qs.get('random');
     if (qs.get('play') === '1') initialScreen = 'gameplay';
@@ -253,6 +260,15 @@ function bootstrap(): void {
   const shadowSize = plat.name !== 'browser' ? 1024 : 2048;
 
   const audio = new SalonAudio();
+  let graphicsLost = false;
+  if (HAS_DOM) {
+    plat.canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      graphicsLost = true;
+      audio.setForeground(false);
+      showStartupError('画面连接已中断，请重新载入游戏。');
+    });
+  }
   audio.setBgmVolume(save.bgmVolume);
   audio.setSfxVolume(save.sfxVolume);
   audio.setTrack(save.trackIdx);
@@ -284,7 +300,8 @@ function bootstrap(): void {
 
   const initW = plat.width();
   const initH = plat.height();
-  const initDpr = Math.min(2, Math.max(1, plat.dpr()));
+  const renderDpr = (value: number) => inspectRetina ? 3 : Math.min(isMobile ? 1.75 : 2, Math.max(1, value));
+  const initDpr = renderDpr(plat.dpr());
   const postfx = new MiamiPostPipeline(
     renderer,
     () => ({
@@ -370,9 +387,8 @@ function bootstrap(): void {
   let curBaseLevel: LevelDef = customBaseLevel ?? LEVELS[curLevelIdx];
   const initialLevel = applyDifficultyTuning(curBaseLevel, curTuning);
   // The board behind the splash or lobby is only a preview.
-  const firstRound = initialScreen === 'gameplay' ? takeToolSets(initialLevel, save) : initialLevel;
-  const engine = new PuzzleEngine(firstRound);
-  if (firstRound !== initialLevel) persistSave(plat, save);
+  let round = new RoundSession(initialLevel, '', initialScreen === 'gameplay' ? save : undefined);
+  let { engine, ledger, rewards } = round;
   let initialBoxes = countLayoutBoxes(engine.getLevel());
 
   let screen: UiScreenId = initialScreen;
@@ -397,16 +413,21 @@ function bootstrap(): void {
   let winStarChimesPlayed = 0;
   let lastEarnedStars = 3;
   let lastLevelScore = 2680;
-  let ledger = new OrderLedger();
-  let rewards = new RoundRewards(firstRound);
+  let careerOpen = false;
+  let restartUntil = 0;
+  let replayUntil = 0;
+  let blockedHint = false;
+  let warnedStorage = false;
+  let day = todayKey();
   let scoreAdded = 0;
   let dailyBonus = 0;
   let ad: AdSession | null = null;
   let foreground = true;
-  if (typeof wx !== 'undefined') {
-    wx.onHide?.(() => { foreground = false; });
-    wx.onShow?.(() => { foreground = true; });
-  }
+  plat.onForegroundChange(active => {
+    foreground = active;
+    audio.setForeground(active && !graphicsLost);
+    hud.markDirty();
+  });
   let lastComboBarkClock = -99;
   let isDailyRun = false;
   let bannerToast: { text: string; alpha: number; t: number } | null = null;
@@ -422,63 +443,6 @@ function bootstrap(): void {
 
   const showToast = (text: string) => {
     bannerToast = { text, alpha: 0.02, t: 0 };
-    hud.markDirty();
-  };
-
-  /** Shows contextual non-interrupting 店长阿柴 dialogue cleanly right after opening goals lock into the top HUD! */
-  const triggerPostIntroNarrator = (tier: 'normal' | 'hard' | 'super_hard', lv: LevelDef) => {
-    if (screen !== 'gameplay') return;
-    if (lv.id === 1 && !save.tutorialDone) {
-      hud.narrator.show({
-        id: 'ftue_step1',
-        mood: 'guide',
-        theme: 'mint',
-        text: '把左下{berry:「红粉佳人」}拖到{teal:发光格}，同款自动聚拢，满{amber:6份}自动打包！',
-        canSkip: true,
-      });
-    } else if (lv.id === 2) {
-      hud.narrator.show({
-        id: 'lv2_domino',
-        mood: 'wink',
-        theme: 'mint',
-        text: '试试把首盘{amber:双色托盘}放到{teal:正中空格}，一次触发{coral:连续打包}超解压！',
-        autoHideSec: 4.5,
-      });
-    } else if (lv.id === 3) {
-      hud.narrator.show({
-        id: 'lv3_cooler',
-        mood: 'guide',
-        theme: 'mint',
-        text: '客人带来{amber:绑带冰桶}啦！{teal:贴邻满6打包}就能{coral:解开绑带}腾空位～',
-        autoHideSec: 4.8,
-      });
-    } else if (lv.id === 8 && engine.getState().grid.some(row => row.some(c => c.kind === 'adlock'))) {
-      hud.narrator.show({
-        id: 'video_slot', mood: 'guide', theme: 'mint',
-        text: '点{teal:播放图标}看完广告，能多用{amber:一个空位}。也可以直接完成订单！',
-        autoHideSec: 4.8,
-      });
-    } else if (tier === 'super_hard') {
-      hud.narrator.show({
-        id: `boss_${lv.id}`,
-        mood: 'alert',
-        theme: 'coral',
-        text: '{coral:章节大考}来啦！稳住{teal:中央中转位}，危急时善用底部{amber:海风道具}哦！',
-        autoHideSec: 4.8,
-      });
-    } else if (tier === 'hard') {
-      const shortTip =
-        lv.archetype === 'cloche_expand'
-          ? '注意！优先完成前几次打包{blue:揭开玻璃罩}，桌面会立刻{teal:豁然开朗}！'
-          : '注意！{amber:双层绑带冰桶}需贴邻打包{coral:两次}，先破外围打开通道吧！';
-      hud.narrator.show({
-        id: `hard_${lv.id}`,
-        mood: 'alert',
-        theme: 'coral',
-        text: shortTip,
-        autoHideSec: 4.5,
-      });
-    }
     hud.markDirty();
   };
 
@@ -507,8 +471,9 @@ function bootstrap(): void {
       hud.motion.triggerGoalImpactBounce(item.kind, item.sku, toX, toY);
       hud.markDirty();
     },
-    onIntroComplete: (tier) => {
-      triggerPostIntroNarrator(tier, engine.getLevel());
+    onIntroComplete: () => {
+      if (screen === 'gameplay') hud.narrator.showOpeningAdvice(engine.getLevel(), engine.getState(), save.tutorialDone);
+      hud.markDirty();
     },
   };
   hud.narrator.onPopSound = (mood) => {
@@ -527,10 +492,20 @@ function bootstrap(): void {
     save.sfxVolume = audio.sfxVolume;
     save.trackIdx = audio.trackIdx;
     save.tuning = { ...curTuning };
-    persistSave(plat, save);
+    if (plat.writeStore(SAVE_KEY, JSON.stringify(save))) warnedStorage = false;
+    else if (!warnedStorage) {
+      showToast('无法保存进度，请检查本机存储空间');
+      warnedStorage = true;
+    }
   };
 
+  const checkpoint = () => {
+    round.saveInto(save.rounds, todayKey());
+    syncSave();
+  };
   const syncBackdropStage = () => {
+    restartUntil = 0;
+    replayUntil = 0;
     if (screen === 'splash') {
       boardView.setBackdropStage('splash');
     } else if (
@@ -583,20 +558,35 @@ function bootstrap(): void {
       })
     : null;
 
-  const openLevel = (idx: number, customLevel?: LevelDef, dailyMode = false, skipIntro = false) => {
+  const openLevel = (idx: number, customLevel?: LevelDef, options: {
+    daily?: boolean; skipIntro?: boolean; resume?: boolean; tutorialReplay?: boolean;
+  } = {}) => {
+    const { daily: dailyMode = false, resume, tutorialReplay } = options;
+    let skipIntro = options.skipIntro ?? false;
     curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
     stampedVisit = false;
-    const effective = takeToolSets(applyDifficultyTuning(curBaseLevel, curTuning), save);
-    engine.loadLevel(effective);
+    const base = applyDifficultyTuning(curBaseLevel, curTuning);
+    const date = dailyMode ? todayKey() : '';
+    const journal = resume ? save.rounds[base.id] : undefined;
+    const restored = journal && RoundSession.resume(base, journal, date);
+    if (journal && !restored && journal.date === date) {
+      // When a board changes between versions, return its original supplies once.
+      save.pendingToolSets += journal.bonus;
+      showToast('本关已更新，补给已保留');
+    }
+    const supplies = tutorialReplay ? { pendingToolSets: save.rounds[1]?.bonus ?? 0 } : save;
+    round = restored || new RoundSession(base, date, supplies);
+    ({ engine, ledger, rewards } = round);
+    const effective = engine.getLevel();
+    skipIntro = skipIntro || !!restored;
+    blockedHint = false;
     initialBoxes = countLayoutBoxes(effective);
     goalDisplayOverride = 'auto';
     activeTool = null;
     hoveredToolCell = null;
     ad = null;
-    rewards = new RoundRewards(effective);
-    ledger = new OrderLedger();
     scoreAdded = 0;
     dailyBonus = 0;
     idleClock = 0;
@@ -611,11 +601,8 @@ function bootstrap(): void {
 
     boardView.setToolMode('none');
 
-    if (save.autoWeather) {
-      applyWeatherMood(dailyMode ? 'sakura_sunset' : defaultWeatherForLevel(effective.id), false);
-      boardView.setVistaTheme(dailyMode ? 'sakura_lighthouse' : defaultVistaForLevel(effective.id));
-      boardView.setTableTheme(defaultTableForLevel(effective.id));
-    } else {
+    if (save.autoWeather) followLevel();
+    else {
       applyWeatherMood(save.weather, false);
       boardView.setVistaTheme(save.vistaTheme);
       boardView.setTableTheme(save.tableTheme);
@@ -623,8 +610,12 @@ function bootstrap(): void {
     boardView.setLevelGuest(effective.id, !skipIntro, effective.visit?.guest);
     boardView.syncSnapshot(engine.getState(), !skipIntro);
 
-    screen = 'gameplay';
+    screen = engine.getState().status === 'lost' ? 'rescue' : 'gameplay';
     returnScreen = 'gameplay';
+    if (restored && screen === 'gameplay') {
+      if (base.id === 1 && !save.tutorialDone) hud.narrator.syncTutorial(engine.getState());
+      else showToast('已恢复上次进度');
+    }
     levelPage = Math.floor(curLevelIdx / 20);
 
     const useModeB =
@@ -639,8 +630,10 @@ function bootstrap(): void {
 
     syncBackdropStage();
     tuningPanel?.sync();
-    syncSave();
+    checkpoint();
   };
+
+  if (initialScreen === 'gameplay') checkpoint();
 
   // Initialize board snapshot, weather, vista & tabletop cleanly behind splash/lobby
   boardView.setKeepsake(save.guestBook.display);
@@ -654,11 +647,11 @@ function bootstrap(): void {
 
   let curW = initW;
   let curH = initH;
-  let curDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, plat.dpr()));
+  let curDpr = renderDpr(plat.dpr());
   const applySize = (w: number, h: number, dpr: number) => {
     curW = Math.max(2, Math.round(w));
     curH = Math.max(2, Math.round(h));
-    const clampedDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, dpr));
+    const clampedDpr = renderDpr(dpr);
     curDpr = clampedDpr;
     renderer.setPixelRatio(clampedDpr);
     renderer.setSize(curW, curH, false);
@@ -712,8 +705,9 @@ function bootstrap(): void {
 
 
     // Tally served counts & live score + schedule 2D VFX in EXACT SYNC with 3D item flights & pack bursts!
+    restartUntil = 0;
     const mult = isDailyRun ? 2 : 1;
-    const pts = ledger.record(res, mult);
+    const pts = round.lastPackPoints;
     const openedBoxes = res.unwrappedBoxes.filter((b) => b.opened);
     const packVfxDelay = animTiming.hasAnims ? Math.max(0.06, animTiming.maxFlightEnd + 0.14) : 0;
 
@@ -808,23 +802,7 @@ function bootstrap(): void {
     const curLv = engine.getLevel();
     if (res.status === 'playing') {
       if (curLv.id === 1 && !save.tutorialDone) {
-        if (snap.moves === 1 && !snap.hand[1]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
-          hud.narrator.show({
-            id: 'ftue_step2',
-            mood: 'cheer',
-            theme: 'gold',
-            text: '太棒啦！再把{berry:「草莓奶油」}拖到{teal:中间}，凑满{amber:6份}完成第二单～',
-            canSkip: true,
-          });
-        } else if (snap.moves >= 2 && (hud.narrator.getCurrentId() === 'ftue_step1' || hud.narrator.getCurrentId() === 'ftue_step2')) {
-          hud.narrator.show({
-            id: 'ftue_step3',
-            mood: 'wink',
-            theme: 'gold',
-            text: '学得真快！剩下的{teal:打包目标}就交给你{amber:大显身手}啦～',
-            autoHideSec: 3.2,
-          });
-        }
+        hud.narrator.syncTutorial(snap);
       } else if (res.comboLevel >= 3 && clock - lastComboBarkClock >= 14 && !hud.narrator.isActive()) {
         lastComboBarkClock = clock;
         hud.narrator.show({
@@ -854,9 +832,11 @@ function bootstrap(): void {
         stampedVisit = updated !== save.guestBook;
         save.guestBook = updated;
         boardView.setKeepsake(updated.display);
-      } else if (!lv.tasting) {
+      } else if (lv.tasting) {
+        if (!save.career.tasted.includes(lv.tasting)) save.career.tasted.push(lv.tasting);
+      } else {
         const firstClear = lv.id <= TOTAL_LEVELS && !completedIds.has(lv.id);
-        scoreAdded = bankScore(save, lv.id, lastLevelScore, isDailyRun, todayKey());
+        scoreAdded = bankScore(save, lv.id, lastLevelScore, isDailyRun, round.date);
         if (firstClear) save.streak++;
         rewards.victoryOffer = firstClear && rewards.eligible;
         ledger.settleSales(save.skuServedCounts);
@@ -868,14 +848,14 @@ function bootstrap(): void {
       }
       if (lv.id === 1) save.tutorialDone = true;
       if (isDailyRun) {
-        const today = todayKey();
+        const today = round.date;
+        const [year, month] = today.split('-').map(Number);
         const before = daysThisMonth(save.dailyCheckedDays, save.dailyLastDate, today).length;
         save.dailyCheckedDays = recordDailyStamp(save.dailyCheckedDays, save.dailyLastDate, today);
-        dailyBonus = dailyToolSets(before, save.dailyCheckedDays.length, daysInMonth(new Date()));
+        dailyBonus = dailyToolSets(before, save.dailyCheckedDays.length, daysInMonth(new Date(year, month - 1, 1)));
         save.pendingToolSets += dailyBonus;
         save.dailyLastDate = today;
       }
-      syncSave();
 
       pendingOutcome = {
         kind: 'won',
@@ -888,7 +868,6 @@ function bootstrap(): void {
     } else if (res.status === 'lost') {
       if (curLv.id <= TOTAL_LEVELS && !completedIds.has(curLv.id)) {
         save.streak = 0;
-        syncSave();
       }
       pendingOutcome = {
         kind: 'lost',
@@ -899,6 +878,8 @@ function bootstrap(): void {
         lossReason: snap.lossReason ?? undefined,
       };
     }
+    blockedHint = false;
+    checkpoint();
     hud.markDirty();
   };
 
@@ -907,12 +888,11 @@ function bootstrap(): void {
     const val = Math.max(0, Math.min(1, (uiX - geom.left) / Math.max(1, geom.width)));
     if (which === 'bgm') {
       audio.setBgmVolume(val);
-      boardView.setMusicPlaying(!audio.muted && val > 0.01);
     } else {
       audio.setSfxVolume(val);
     }
+    boardView.setMusicPlaying(!audio.muted && audio.bgmVolume > 0.01);
     audio.playSliderTick(val);
-    syncSave();
     hud.markDirty();
   };
 
@@ -928,9 +908,9 @@ function bootstrap(): void {
   };
 
   const undoAction = (rescue = false) => {
-    if ((!rescue && rewards.undos === 0) || !engine.undo()) return false;
-    if (!rescue && rewards.undos !== null) rewards.undos--;
-    ledger.undo();
+    if (!round.undo(rescue)) return false;
+    blockedHint = false;
+    checkpoint();
     pendingOutcome = null;
     packVoice = null;
     activeTool = hoveredToolCell = null;
@@ -941,6 +921,9 @@ function bootstrap(): void {
     boardView.setToolMode('none');
     boardView.syncSnapshot(engine.getState());
     screen = 'gameplay';
+    if (engine.getLevel().id === 1 && !save.tutorialDone) hud.narrator.syncTutorial(engine.getState());
+    else hud.narrator.clearImmediate();
+    bannerToast = null;
     syncBackdropStage();
     audio.playUndo();
     return true;
@@ -976,21 +959,20 @@ function bootstrap(): void {
     const reward = session.reward;
     switch (reward.kind) {
       case 'cell':
-        if (!engine.unlockAdCell(reward.row, reward.col)) return;
+        if (!round.unlock(reward.row, reward.col)) return;
+        blockedHint = false;
+        checkpoint();
         boardView.playAdUnlock(reward.row, reward.col, engine.getState());
         showToast('已解锁空位，本局可用');
         break;
       case 'refill':
-        if (!rewards.canRefill(reward.tool) || engine.getState().status !== 'playing') return;
-        rewards.refills.add(reward.tool);
-        engine.grantBonusTool(reward.tool);
+        if (!round.refill(reward.tool)) return;
+        checkpoint();
         audio.playRewardChest();
         showToast('道具已补充，点选即可使用');
         break;
       case 'rescue':
         if (!rewards.canRescue || !undoAction(true)) return;
-        rewards.rescued = true;
-        engine.grantBonusTool('smash');
         showToast('已撤回一步，碎盘锤 +1');
         break;
       case 'victory':
@@ -1018,6 +1000,29 @@ function bootstrap(): void {
     finishAd(session, result);
   };
 
+  const useManualAmbience = () => {
+    // Pin all three choices. Changing only the music table must not reset the vista next round.
+    save.weather = boardView.getWeather();
+    save.vistaTheme = boardView.getVistaTheme();
+    save.tableTheme = boardView.getTableTheme();
+    save.autoWeather = false;
+    boardView.setTimeCycleSpeed(0);
+  };
+
+  const followLevel = () => {
+    save.autoWeather = true;
+    boardView.setTimeCycleSpeed(1);
+    const id = engine.getLevel().id;
+    applyWeatherMood(isDailyRun ? 'sakura_sunset' : defaultWeatherForLevel(id));
+    boardView.setVistaTheme(isDailyRun ? 'sakura_lighthouse' : defaultVistaForLevel(id));
+    boardView.setTableTheme(defaultTableForLevel(id));
+  };
+
+  const startDaily = (resume: boolean) => {
+    const seed = todayKey().split('-').reduce((n, part) => n * 100 + Number(part), 0);
+    openLevel(curLevelIdx, buildRandomChallengeLevel(seed), { daily: true, resume });
+  };
+
   const handleHudTap = (hit: { id: string; payload?: any }, tapX: number): boolean => {
     audio.unlock();
 
@@ -1042,8 +1047,35 @@ function bootstrap(): void {
 
       case 'start_play': {
         audio.playUiTap();
-        const highest = highestUnlockedLevel(completedIds);
-        travel(() => openLevel(highest - 1));
+        const target = campaignTarget(completedIds, levelStars);
+        if (target.mode === 'finished') return handleHudTap({ id: 'open_daily' }, tapX);
+        travel(() => openLevel(target.id - 1, undefined, { resume: true }));
+        return true;
+      }
+
+      case 'career_toggle':
+        careerOpen = !careerOpen;
+        audio.playUiTab();
+        hud.markDirty();
+        return true;
+
+      case 'career_track': {
+        const goal = milestones(save).find(m => m.id === hit.payload);
+        if (!goal) return true;
+        if (claimMilestone(save, goal.id)) {
+          audio.playRewardChest();
+          plat.vibrate('medium');
+          showToast('已领取！下个主线普通关道具各 +1');
+          syncSave();
+        } else if (goal.finished) {
+          showToast('这项成就已全部完成');
+        } else if (goal.id === 'guests' || goal.id === 'tasting') {
+          bookTab = goal.id === 'guests' ? 'guests' : 'specials';
+          bookGuest = REGULARS.find(id => save.guestBook.stamps[id] < 5) ?? bookGuest;
+          bookSelectedSku = NEW_MENU.find(s => !save.career.tasted.includes(s.id))?.id ?? NEW_MENU[0].id;
+          return handleHudTap({ id: 'open_book' }, tapX);
+        } else return handleHudTap({ id: 'open_levels' }, tapX);
+        hud.markDirty();
         return true;
       }
 
@@ -1071,6 +1103,7 @@ function bootstrap(): void {
 
       case 'open_leaderboard':
         audio.playModalOpen();
+        careerOpen = milestones(save).some(m => m.ready);
         screen = 'leaderboard';
         levelPage = Math.floor((highestUnlockedLevel(completedIds) - 1) / 20);
         returnScreen = 'lobby';
@@ -1088,7 +1121,8 @@ function bootstrap(): void {
         audio.playModalOpen();
         returnScreen = screen === 'gameplay' ? 'gameplay' : 'lobby';
         screen = 'pause';
-        activeTool = null;
+        activeTool = hoveredToolCell = null;
+        boardView.selectHandTray(-1);
         boardView.setToolMode('none');
         syncBackdropStage();
         return true;
@@ -1167,7 +1201,7 @@ function bootstrap(): void {
           showToast('先完成前一关吧！');
           return true;
         }
-        travel(() => openLevel(lvId - 1));
+        travel(() => openLevel(lvId - 1, undefined, { resume: true }));
         return true;
       }
 
@@ -1193,7 +1227,7 @@ function bootstrap(): void {
         if (bookTab !== 'guests') return false;
         const visit = nextVisit(save.guestBook, bookGuest);
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, buildVisitLevel(visit)));
+        travel(() => openLevel(curLevelIdx, buildVisitLevel(visit), { resume: true }));
         return true;
       }
 
@@ -1209,7 +1243,7 @@ function bootstrap(): void {
         const dish = NEW_MENU.find(item => item.id === bookSelectedSku);
         if (!dish || bookTab !== 'specials') return false;
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, buildTastingLevel(dish.id)));
+        travel(() => openLevel(curLevelIdx, buildTastingLevel(dish.id), { resume: true }));
         return true;
       }
 
@@ -1221,8 +1255,7 @@ function bootstrap(): void {
 
       case 'start_daily': {
         audio.playUiTap();
-        const seed = todayKey().split('-').reduce((n, part) => n * 100 + Number(part), 0);
-        travel(() => openLevel(curLevelIdx, buildRandomChallengeLevel(seed), true));
+        travel(() => startDaily(true));
         return true;
       }
 
@@ -1238,8 +1271,7 @@ function bootstrap(): void {
 
       case 'set_weather': {
         const wid = hit.payload as WeatherId;
-        save.autoWeather = false;
-        boardView.setTimeCycleSpeed(0);
+        useManualAmbience();
         applyWeatherMood(wid, false);
         audio.playThemeSwitch('weather', wid);
         syncSave();
@@ -1249,9 +1281,7 @@ function bootstrap(): void {
       case 'set_vista': {
         const vid = hit.payload as VistaThemeId;
         if (VISTA_THEME_ORDER.includes(vid)) {
-          save.autoWeather = false;
-          boardView.setTimeCycleSpeed(0);
-          save.weather = boardView.getWeather();
+          useManualAmbience();
           save.vistaTheme = vid;
           boardView.setVistaTheme(vid);
           audio.playThemeSwitch('vista', vid);
@@ -1264,9 +1294,7 @@ function bootstrap(): void {
       case 'set_table': {
         const tid = hit.payload as TableThemeId;
         if (TABLE_THEME_ORDER.includes(tid)) {
-          save.autoWeather = false;
-          boardView.setTimeCycleSpeed(0);
-          save.weather = boardView.getWeather();
+          useManualAmbience();
           save.tableTheme = tid;
           boardView.setTableTheme(tid);
           audio.playThemeSwitch('table', tid);
@@ -1278,14 +1306,12 @@ function bootstrap(): void {
 
       case 'cycle_weather_mode': {
         if (save.autoWeather) {
-          save.autoWeather = false;
-          boardView.setTimeCycleSpeed(0);
-          applyWeatherMood('sunny', false);
+          useManualAmbience();
+          applyWeatherMood(DAY_CYCLE_ORDER[0]);
         } else {
-          const curIdx = DAY_CYCLE_ORDER.indexOf(boardView.getWeather());
+          const curIdx = DAY_CYCLE_ORDER.indexOf(save.weather);
           if (curIdx >= DAY_CYCLE_ORDER.length - 1) {
-            save.autoWeather = true;
-            boardView.setTimeCycleSpeed(1.0);
+            followLevel();
           } else {
             applyWeatherMood(DAY_CYCLE_ORDER[curIdx + 1], false);
           }
@@ -1296,9 +1322,8 @@ function bootstrap(): void {
       }
 
       case 'toggle_auto_weather':
-        save.autoWeather = !save.autoWeather;
-        if (!save.autoWeather) save.weather = boardView.getWeather();
-        boardView.setTimeCycleSpeed(save.autoWeather ? 1.0 : 0);
+        if (save.autoWeather) useManualAmbience();
+        else followLevel();
         audio.playToggle(save.autoWeather);
         syncSave();
         hud.markDirty();
@@ -1319,7 +1344,11 @@ function bootstrap(): void {
         return true;
 
       case 'toggle_mute':
-        if (!audio.muted) {
+        if (audio.bgmVolume <= .01) {
+          audio.muted = false;
+          audio.setBgmVolume(.65);
+          audio.playToggle(true);
+        } else if (!audio.muted) {
           audio.playToggle(false);
           audio.muted = true;
         } else {
@@ -1354,7 +1383,16 @@ function bootstrap(): void {
 
       case 'restart_level':
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined, isDailyRun), 'retry');
+        if ((screen === 'pause' || screen === 'gameplay') && (engine.canUndo() || save.rounds[curBaseLevel.id]) &&
+            clock >= restartUntil) {
+          restartUntil = clock + 3;
+          showToast('再点一次重开，本局进度将清空');
+          return true;
+        }
+        travel(() => {
+          if (isDailyRun) startDaily(false);
+          else openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined);
+        }, 'retry');
         return true;
 
       case 'next_level':
@@ -1374,7 +1412,7 @@ function bootstrap(): void {
             syncBackdropStage();
           }, 'return');
         } else if (curBaseLevel.id !== 999 && curLevelIdx + 1 < LEVELS.length) {
-          travel(() => openLevel(curLevelIdx + 1));
+          travel(() => openLevel(curLevelIdx + 1, undefined, { resume: true }));
         } else {
           travel(() => {
             screen = curBaseLevel.id === 999 ? 'daily' : 'levels';
@@ -1386,9 +1424,14 @@ function bootstrap(): void {
 
       case 'replay_ftue':
         audio.playUiTap();
+        if (save.rounds[1]?.commands.length && clock >= replayUntil) {
+          replayUntil = clock + 3;
+          showToast('再点一次重开第1关，保留本关补给');
+          return true;
+        }
         travel(() => {
           save.tutorialDone = false;
-          openLevel(0);
+          openLevel(0, undefined, { tutorialReplay: true });
         });
         return true;
 
@@ -1408,7 +1451,6 @@ function bootstrap(): void {
 
       case 'goal_tip': {
         const kind = (hit.payload ?? 'pack') as GoalTipKind;
-        hud.motion.pressButton(`goal_tip:${kind}`);
         const opened = hud.toggleGoalTip(kind);
         if (opened) {
           audio.playTipPop();
@@ -1450,14 +1492,14 @@ function bootstrap(): void {
           if (rewards.canRefill(tool)) offerAd({ kind: 'refill', tool });
           else showToast('本局该道具已用完');
         } else if (tool === 'reroll') {
-          const res = engine.useToolReroll();
+          const res = round.move(['reroll']);
           if (res) {
             activeTool = hoveredToolCell = null;
             boardView.setToolMode('none');
             handleMoveResult(res);
             plat.vibrate('light');
             showToast('已换上一批新餐盘！');
-          }
+          } else showToast('没有能腾位的新盘，试试清理或撤回');
         } else {
           const target = findDefaultToolTarget();
           if (!target) {
@@ -1487,14 +1529,18 @@ function bootstrap(): void {
   let pointerIsDown = false;
   let draggingHand = false;
   let downHandIndex = -1;
+  let selectedAtPickup = -1;
+  let boardPress: { row: number; col: number; tool: ToolId | null; tray: number } | null = null;
+  let pressed: { id: string; payload?: unknown; screen: UiScreenId } | null = null;
+  let renderedScreen: UiScreenId | undefined;
   let movedFar = false;
   let downIsTouch = false;
   let dragElapsed = 0;
 
   /**
    * Sushi Drop / Block Blast mobile drag mapping:
-   * - Touch: instantly springs the tray ~94px ABOVE the thumb over ~95ms so the thumb NEVER covers
-   *   the held tray or target board cell, with 1.20x vertical / 1.06x horizontal reach gain for effortless
+   * - Touch: instantly springs the tray 66–82px ABOVE the thumb over ~95ms so the thumb NEVER covers
+   *   the held tray or target board cell, with 1.14x vertical / 1.05x horizontal reach gain for effortless
    *   one-handed play across all 4 board rows, plus a safe cancel-to-dock zone when dragged back down!
    * - Desktop mouse: crisp 1:1 exact tracking with a subtle 6px lift.
    */
@@ -1542,34 +1588,74 @@ function bootstrap(): void {
     );
   };
 
+  const releaseBoardTap = (x: number, y: number) => {
+    const held = boardPress;
+    boardPress = null;
+    if (!held || screen !== 'gameplay' || pendingOutcome || hud.tide.active || activeTool !== held.tool) return;
+    const snap = engine.getState();
+    const cell = boardView.hitTestBoardCell(x, y, held.tray >= 0, snap);
+    if (!cell || cell.col !== held.col || (held.tool !== 'clearCol' && cell.row !== held.row)) return;
+    const { row, col } = cell;
+    if (held.tool === 'smash' || held.tool === 'clearCol') {
+      const result = round.move(held.tool === 'smash' ? ['smash', row, col] : ['clearCol', col]);
+      if (!result) {
+        audio.playInvalidDrop();
+        showToast(held.tool === 'clearCol' ? '这列没有可以清理的物品'
+          : snap.grid[row][col].kind === 'adlock' ? '播放图标格只能看广告解锁' : '请点冰桶、玻璃罩或托盘');
+        return;
+      }
+      activeTool = hoveredToolCell = null;
+      boardView.setToolMode('none');
+      handleMoveResult(result);
+    } else if (held.tray >= 0 && boardView.getSelectedHandIndex() === held.tray) {
+      boardView.selectHandTray(-1);
+      handleMoveResult(round.move(['place', held.tray, row, col]));
+    } else if (snap.grid[row][col].kind === 'adlock') offerAd({ kind: 'cell', row, col });
+  };
+
   plat.onPointer((type, pt) => {
     const x = pt.x;
     const y = pt.y;
     const isTouch = pt.pointerType === 'touch' || (pt.pointerType !== 'mouse' && isMobile);
 
+    if (graphicsLost) return;
     if (tuningPanel?.isOpen() && (type === 'down' || type === 'move')) return;
-    if (ad) {
-      if (type === 'down') {
-        const hit = hud.hitTest(x, y);
-        if (hit?.id === 'ad_watch' && ad.phase === 'confirm') {
-          hud.motion.pressButton(hit.id);
-          void playAd(ad);
-        } else if (hit?.id === 'ad_close' && ad.phase !== 'provider') {
-          finishAd(ad, 'cancelled');
-        }
-      } else if (type === 'up' || type === 'cancel') {
-        hud.motion.releaseButton(type === 'up');
-        pointerIsDown = false;
-      }
+    if (type === 'cancel') {
+      pressed = boardPress = null;
+      if (draggingHand) boardView.cancelDrag();
+      if (activeSlider) syncSave();
+      activeSlider = activeSliderGeom = null;
+      pointerIsDown = draggingHand = false;
+      downHandIndex = -1;
+      hud.motion.releaseButton(false);
+      hud.markDirty();
       return;
     }
-    if (hud.tide.active) {
-      if (type === 'up' || type === 'cancel') {
-        hud.motion.releaseButton(type === 'up');
-        pointerIsDown = false;
-      }
+    // Only commit buttons on release inside the original control. Ignore stale hit
+    // regions between a scene change and its first draw (e.g. impatient double taps).
+    if (type === 'up' && boardPress) {
+      pointerIsDown = false;
+      releaseBoardTap(x, y);
+      hud.markDirty();
       return;
     }
+    if (type === 'up' && pressed) {
+      const target = pressed;
+      pressed = null;
+      const hit = hud.hitTest(x, y);
+      const commit = !hud.tide.active && !pendingOutcome && target.screen === screen &&
+        hit?.id === target.id && hit.payload === target.payload;
+      pointerIsDown = false;
+      hud.motion.releaseButton(commit);
+      hud.markDirty();
+      if (!commit) return;
+      if (ad) {
+        if (hit.id === 'ad_watch' && ad.phase === 'confirm') void playAd(ad);
+        else if (hit.id === 'ad_close' && ad.phase !== 'provider') finishAd(ad, 'cancelled');
+      } else handleHudTap(hit, x);
+      return;
+    }
+    if (hud.tide.active || (type === 'down' && renderedScreen !== screen)) return;
     if (type === 'down') {
       pointerIsDown = true;
       downX = x;
@@ -1598,15 +1684,19 @@ function bootstrap(): void {
 
       // 1. HUD Hit Regions Always Take Priority (with Q-bouncy marshmallow press squish!)
       if (hit) {
-        if (hit.id === 'ad_watch' || hit.id === 'ad_close') return;
+        if (hit.id !== 'restart_level') restartUntil = 0;
+        if (hit.id !== 'replay_ftue') replayUntil = 0;
+        if (ad && hit.id !== 'ad_watch' && hit.id !== 'ad_close') return;
         // Lock gameplay HUD buttons cleanly during end-of-level celebration finale!
         if (pendingOutcome && screen === 'gameplay') return;
         if (hit.id !== 'goal_tip' && hit.id !== 'dismiss_goal_tip' && hud.isGoalTipActive()) {
           hud.dismissGoalTip();
         }
-        hud.motion.pressButton(hit.id);
+        hud.motion.pressButton(hit.id === 'goal_tip' ? `goal_tip:${hit.payload ?? 'pack'}` : hit.id);
         hud.markDirty();
-        if (handleHudTap(hit, x)) return;
+        if (hit.id === 'slider_bgm' || hit.id === 'slider_sfx') handleHudTap(hit, x);
+        else pressed = { id: hit.id, payload: hit.payload, screen };
+        return;
       } else if (screen === 'gameplay' && hud.isGoalTipActive()) {
         // Tapping outside the Goal Tip cleanly tucks it away without blocking board play!
         hud.dismissGoalTip();
@@ -1655,58 +1745,29 @@ function bootstrap(): void {
       const snap = engine.getState();
 
       if (snap.status !== 'playing') return;
-      if (!activeTool && boardView.getSelectedHandIndex() < 0) {
+      const selIdx = boardView.getSelectedHandIndex();
+      if (activeTool || selIdx < 0) {
         const cell = boardView.hitTestBoardCell(x, y, false, snap);
-        if (cell && snap.grid[cell.row][cell.col].kind === 'adlock') {
-          offerAd({ kind: 'cell', ...cell });
+        if (cell && (activeTool || snap.grid[cell.row][cell.col].kind === 'adlock')) {
+          boardPress = { ...cell, tool: activeTool, tray: -1 };
+          if (activeTool) {
+            hoveredToolCell = cell;
+            boardView.updateToolHover(x, y);
+            hud.markDirty();
+          }
           return;
         }
-      }
-
-      // 3. Active Tool Target Application
-      if (activeTool === 'smash') {
-        const cell = boardView.hitTestBoardCell(x, y, false, snap);
-        if (cell) {
-          const res = engine.useToolSmash(cell.row, cell.col);
-          if (res) {
-            activeTool = null;
-            hoveredToolCell = null;
-            boardView.setToolMode('none');
-            handleMoveResult(res);
-          } else {
-            audio.playInvalidDrop();
-            showToast(snap.grid[cell.row][cell.col].kind === 'adlock'
-              ? '播放图标格只能看广告解锁' : '请点选有冰桶、玻璃罩或托盘的格子哦～');
-          }
-        } else {
+        if (activeTool) {
           audio.playInvalidDrop();
-          showToast('请点选棋盘上的冰桶或托盘，或再点碎盘锤取消');
+          showToast('请点选棋盘，或再点道具取消');
+          return;
         }
-        return;
-      }
-      if (activeTool === 'clearCol') {
-        const cell = boardView.hitTestBoardCell(x, y, false, snap);
-        if (cell) {
-          const res = engine.useToolClearCol(cell.col);
-          if (res) {
-            activeTool = null;
-            hoveredToolCell = null;
-            boardView.setToolMode('none');
-            handleMoveResult(res);
-          } else {
-            audio.playInvalidDrop();
-            showToast('这一列已经是空的啦，请点选其他有冰桶或托盘的列～');
-          }
-        } else {
-          audio.playInvalidDrop();
-          showToast('请点选棋盘上要清空的那一列，或再点清整列取消');
-        }
-        return;
       }
 
       // 4. Hand tray drag pickup OR tap-to-place
       const handIdx = boardView.hitTestHandTray(x, y);
       if (handIdx >= 0) {
+        selectedAtPickup = boardView.getSelectedHandIndex();
         downHandIndex = handIdx;
         draggingHand = true;
         dragElapsed = 0;
@@ -1717,14 +1778,11 @@ function bootstrap(): void {
         return;
       }
 
-      // Tap-to-place onto open board cell when a hand tray is selected
-      const selIdx = boardView.getSelectedHandIndex();
+      // Tap-to-place also commits on release, with the same input-cancel rules.
       if (selIdx >= 0) {
         const cell = boardView.hitTestBoardCell(x, y, true, snap);
         if (cell) {
-          boardView.selectHandTray(-1);
-          const res = engine.placeTray(selIdx, cell.row, cell.col);
-          if (res) handleMoveResult(res);
+          boardPress = { ...cell, tool: null, tray: selIdx };
           return;
         }
         boardView.selectHandTray(-1);
@@ -1752,9 +1810,10 @@ function bootstrap(): void {
       } else if (boardView.getSelectedHandIndex() >= 0) {
         boardView.updateSelectHover(x, y, engine.getState(), (ti, r, c) => engine.previewPlace(ti, r, c));
       }
-    } else if (type === 'up' || type === 'cancel') {
+    } else if (type === 'up') {
       hud.motion.releaseButton(type === 'up');
       hud.markDirty();
+      if (activeSlider) syncSave();
       activeSlider = null;
       activeSliderGeom = null;
       if (draggingHand && pointerIsDown) {
@@ -1764,7 +1823,7 @@ function bootstrap(): void {
         boardView.cancelDrag();
         if (movedFar && dropCell && idx >= 0) {
           boardView.selectHandTray(-1);
-          const res = engine.placeTray(idx, dropCell.row, dropCell.col);
+          const res = round.move(['place', idx, dropCell.row, dropCell.col]);
           if (res) handleMoveResult(res);
         } else if (movedFar && !dropCell && idx >= 0) {
           if (mappedRelease && !mappedRelease.inCancelDock) {
@@ -1774,7 +1833,7 @@ function bootstrap(): void {
             audio.playModalClose();
           }
         } else if (!movedFar && idx >= 0) {
-          const curSel = boardView.getSelectedHandIndex();
+          const curSel = selectedAtPickup;
           boardView.selectHandTray(curSel === idx ? -1 : idx);
           if (curSel === idx) audio.playModalClose();
         }
@@ -1788,7 +1847,7 @@ function bootstrap(): void {
 
   // Keyboard shortcuts (Escape toggles Pause, Z undo, R restart)
   plat.onKey((type, code) => {
-    if (type !== 'down' || hud.tide.active || draggingHand) return;
+    if (graphicsLost || type !== 'down' || hud.tide.active || draggingHand || activeSlider || pressed || boardPress) return;
     if (tuningPanel?.isOpen()) {
       if (code === 'Escape') tuningPanel.setOpen(false);
       return;
@@ -1799,10 +1858,12 @@ function bootstrap(): void {
     }
     if (code === 'Escape') {
       if (screen === 'gameplay' && !pendingOutcome) {
-        audio.playModalOpen();
-        returnScreen = 'gameplay';
-        screen = 'pause';
-        syncBackdropStage();
+        if (activeTool || boardView.getSelectedHandIndex() >= 0) {
+          activeTool = hoveredToolCell = null;
+          boardView.setToolMode('none');
+          boardView.selectHandTray(-1);
+          hud.markDirty();
+        } else handleHudTap({ id: 'open_pause' }, 0);
       } else if (screen === 'pause' || screen === 'levels' || screen === 'book' || screen === 'daily' || screen === 'leaderboard' || screen === 'jukebox') {
         audio.playModalClose();
         screen = returnScreen;
@@ -1823,7 +1884,7 @@ function bootstrap(): void {
     const snap = engine.getState();
     if (lv.id !== 1 || snap.status !== 'playing') return null;
 
-    if (snap.moves === 0 && !snap.hand[0]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
+    if (getTutorialStep(snap) === 0) {
       return {
         active: true,
         text: '把左下「红粉佳人」拖到发光空格',
@@ -1835,7 +1896,7 @@ function bootstrap(): void {
         canSkip: true,
       };
     }
-    if (snap.moves === 1 && !snap.hand[1]?.used && snap.grid[1]?.[1]?.kind === 'empty') {
+    if (getTutorialStep(snap) === 1) {
       return {
         active: true,
         text: '干得漂亮！再拖「草莓奶油」到中间',
@@ -1858,6 +1919,12 @@ function bootstrap(): void {
 
   let backdrop = '';
   const frame = (ts: number) => {
+    if (graphicsLost) return;
+    if (!foreground) {
+      lastTs = ts;
+      plat.raf(frame);
+      return;
+    }
     // Pace the wipe by wall time, separately from the capped physics step.
     const uiDt = Math.max(.001, Math.min(.10, (ts - lastTs) / 1000));
     const dt = Math.min(.05, uiDt);
@@ -1867,7 +1934,7 @@ function bootstrap(): void {
     // Live safety guard: catch any programmatic/DevTools/split-screen viewport or DPR change cleanly!
     const liveW = plat.width();
     const liveH = plat.height();
-    const liveDpr = Math.min(isMobile ? 1.75 : 2, Math.max(1, plat.dpr()));
+    const liveDpr = renderDpr(plat.dpr());
     if (Math.round(liveW) !== curW || Math.round(liveH) !== curH || Math.abs(liveDpr - curDpr) > 0.01) {
       applySize(liveW, liveH, plat.dpr());
     }
@@ -2021,12 +2088,20 @@ function bootstrap(): void {
       !tutorial?.active &&
       snap.status === 'playing' &&
       !boardView.isAnimating() &&
+      !hud.intro.isActive() && !hud.isGoalTipActive() &&
+      boardView.getSelectedHandIndex() < 0 &&
       boardView.getDraggingIndex() < 0 &&
       activeTool === null;
     if (canIdleHint) {
       idleClock += dt;
       if (idleClock >= 8.5) {
-        if (!cachedIdleMove) cachedIdleMove = engine.pickBestMove();
+        if (!blockedHint && !cachedIdleMove) {
+          if (engine.hasSafePlacement()) cachedIdleMove = engine.pickBestMove();
+          else {
+            blockedHint = true;
+            showToast(engine.getLevel().strictScript ? '试试撤回一步，换个位置' : '先用道具腾出空位，或撤回一步');
+          }
+        }
         if (cachedIdleMove) {
           const fp = boardView.getHandTrayScreenPos(cachedIdleMove.trayIndex);
           const tp = boardView.getCellScreenPos(cachedIdleMove.row, cachedIdleMove.col);
@@ -2057,12 +2132,27 @@ function bootstrap(): void {
     // Compute active tool target rect on 3D board
     let toolTargetRect: [number, number, number, number] | null = null;
     if (screen === 'gameplay' && (activeTool === 'smash' || activeTool === 'clearCol')) {
-      const target = hoveredToolCell ?? findDefaultToolTarget();
-      if (target) toolTargetRect = boardView.cellScreenRect(target.row, target.col);
+      const target = hoveredToolCell || findDefaultToolTarget();
+      if (target && activeTool === 'clearCol') {
+        const rects = snap.grid.map(row => row[target.col])
+          .filter(c => c.kind !== 'void' && c.kind !== 'adlock')
+          .map(c => boardView.cellScreenRect(c.row, c.col)).filter(rc => rc !== null);
+        if (rects.length) {
+          const x = Math.min(...rects.map(r => r[0]));
+          const y = Math.min(...rects.map(r => r[1]));
+          toolTargetRect = [x, y, Math.max(...rects.map(r => r[0] + r[2])) - x,
+            Math.max(...rects.map(r => r[1] + r[3])) - y];
+        }
+      } else if (target) toolTargetRect = boardView.cellScreenRect(target.row, target.col);
     }
 
     const today = todayKey();
-    if (screen === 'book' && bookTab === 'guests') {
+    if (today !== day) {
+      day = today;
+      if (save.rounds[999]?.date !== today) delete save.rounds[999];
+      hud.markDirty();
+    }
+    if ((screen === 'book' && bookTab === 'guests') || (screen === 'victory' && engine.getLevel().visit)) {
       guestArt ??= new GuestArt();
       if (guestArt.prepare(renderer, boardView.mats)) hud.markDirty();
     }
@@ -2083,7 +2173,7 @@ function bootstrap(): void {
       bgmVolume: audio.bgmVolume,
       sfxVolume: audio.sfxVolume,
       hapticsOn: save.hapticsOn,
-      weather: boardView.getWeather(),
+      weather: save.autoWeather ? boardView.getWeather() : save.weather,
       vistaTheme: boardView.getVistaTheme(),
       tableTheme: boardView.getTableTheme(),
       jukeboxTab,
@@ -2093,6 +2183,11 @@ function bootstrap(): void {
       completedIds,
       levelStars,
       totalStars: computeTotalStars(),
+      progress: {
+        rounds: save.rounds, career: save.career, careerOpen, bestScores: save.bestScores,
+        restartArmed: clock < restartUntil, replayArmed: clock < replayUntil,
+        storageFailed: warnedStorage, date: round.date,
+      },
       totalScore: save.totalScore,
       lastLevelScore,
       streak: save.streak,
@@ -2124,6 +2219,7 @@ function bootstrap(): void {
     hud.stepOverlays(dt, hudState);
     hud.stepMotion(dt, hudState);
     hud.renderIfNeeded(hudState);
+    renderedScreen = screen;
 
     // Drive real-time shallow-DOF optical blur & ACNH atmospheric glaze during level-start intro OR gentle FTUE spotlight!
     if (screen === 'gameplay') {
@@ -2140,7 +2236,7 @@ function bootstrap(): void {
           const hy = Math.max(0.03, (h * 0.5 + padY) / curH);
           spots.push([cx, cy, hx, hy]);
         };
-        const isStep2 = snap.moves === 1;
+        const isStep2 = getTutorialStep(snap) === 1;
         const handIdx = isStep2 ? 1 : 0;
         const handPt = draggingHand
           ? ([lastPtrX, lastPtrY - (downIsTouch ? Math.min(82, Math.max(66, curH * 0.094)) : 0)] as [number, number])
@@ -2241,32 +2337,26 @@ function bootstrap(): void {
           break;
         case 'U03A':
           save.tutorialDone = false;
-          openLevel(0, undefined, false, true);
+          openLevel(0, undefined, { skipIntro: true });
           applyWeatherMood('sunny', true);
-          hud.narrator.show({
-            id: 'ftue_step1',
-            mood: 'guide',
-            theme: 'mint',
-            text: '把左下「红粉佳人」拖到发光格，同款会自动聚拢，满6份就能打包哦！',
-            canSkip: true,
-          });
+          hud.narrator.syncTutorial(engine.getState());
           hud.narrator.snapVisibleForQa();
           break;
         case 'U04':
           save.tutorialDone = true;
-          openLevel(4, undefined, false, true); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
+          openLevel(4, undefined, { skipIntro: true }); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
           goalDisplayOverride = 'modeA';
           applyWeatherMood('sunny', true);
           break;
         case 'U05':
           save.tutorialDone = true;
-          openLevel(2, undefined, false, true); // Lv.3 Mode B+ Guest Orders!
+          openLevel(2, undefined, { skipIntro: true }); // Lv.3 Mode B+ Guest Orders!
           goalDisplayOverride = 'modeB';
           applyWeatherMood('sunny', true);
           break;
         case 'U06': {
           save.tutorialDone = true;
-          openLevel(4, undefined, false, true);
+          openLevel(4, undefined, { skipIntro: true });
           goalDisplayOverride = 'modeA';
           applyWeatherMood('sakura_sunset', true);
           activeTool = 'smash';
@@ -2323,7 +2413,7 @@ function bootstrap(): void {
           break;
         case 'U13':
           save.tutorialDone = true;
-          openLevel(4, undefined, false, true);
+          openLevel(4, undefined, { skipIntro: true });
           returnScreen = 'gameplay';
           screen = 'pause';
           applyWeatherMood('sunny', true);
@@ -2331,7 +2421,7 @@ function bootstrap(): void {
           break;
         case 'U14':
           save.tutorialDone = true;
-          openLevel(4, undefined, false, true);
+          openLevel(4, undefined, { skipIntro: true });
           applyWeatherMood('sakura_sunset', true);
           lastEarnedStars = 3;
           lastLevelScore = 2680;
@@ -2342,15 +2432,15 @@ function bootstrap(): void {
           break;
         case 'U15':
           save.tutorialDone = true;
-          openLevel(4, undefined, false, true);
+          openLevel(4, undefined, { skipIntro: true });
           // Arrange a genuine full-board loss so the recovery actions can be exercised.
           for (let i = 0; i < 80 && engine.getState().status === 'playing'; i++) {
             const state = engine.getState();
             const tray = state.hand.find(h => !h.used && h.items.length);
             const cell = state.grid.flat().find(c => c.kind === 'empty');
             if (!tray || !cell) break;
-            const move = engine.placeTray(tray.index, cell.row, cell.col);
-            if (move) ledger.record(move, 1);
+            const move = round.move(['place', tray.index, cell.row, cell.col]);
+            if (!move) break;
           }
           boardView.syncSnapshot(engine.getState());
           applyWeatherMood('starry_breeze', true);
@@ -2378,11 +2468,11 @@ function bootstrap(): void {
       hasActiveArcs: hud.vfx.hasActiveArcs(),
     }),
     bestMove: () => engine.pickBestMove(),
-    level: (n: number, skipIntro = false) => openLevel(n - 1, undefined, false, skipIntro),
+    level: (n: number, skipIntro = false) => openLevel(n - 1, undefined, { skipIntro }),
     /** Deterministic QA preview of Pure-ACNH Level-Start Showcase & Fly-To-HUD states! */
     previewIntro: (levelNum: number, stage: 'showcase' | 'fly' = 'showcase', goalMode: 'auto' | 'modeA' | 'modeB' = 'modeA') => {
       save.tutorialDone = true;
-      openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)), undefined, false, false);
+      openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)));
       goalDisplayOverride = goalMode;
       applyWeatherMood('sunny', true);
       hud.jumpIntroForQa(stage);
@@ -2507,7 +2597,7 @@ function bootstrap(): void {
       hud.markDirty();
     },
     place: (trayIdx: number, r: number, c: number) => {
-      const res = engine.placeTray(trayIdx, r, c);
+      const res = round.move(['place', trayIdx, r, c]);
       handleMoveResult(res);
       return res;
     },
@@ -2530,6 +2620,7 @@ function bootstrap(): void {
       calls: lastBoardCalls,
       triangles: lastBoardTris,
       level: engine.getLevel().id,
+      selectedTray: boardView.getSelectedHandIndex(),
       screen,
       spritesReady: hud.isReady(),
       titleReady: !!hud.kit.get('logo_manpan'),
@@ -2539,6 +2630,35 @@ function bootstrap(): void {
   G.__dhready = true;
 }
 
+function showStartupError(message: string): void {
+  if (HAS_DOM) {
+    const loader = document.getElementById('sea-loader')!;
+    loader.hidden = false;
+    loader.removeAttribute('aria-label');
+    loader.className = 'boot failed';
+    loader.style.opacity = '1';
+    const card = document.createElement('div');
+    card.textContent = message;
+    const retry = document.createElement('button');
+    retry.textContent = '重新载入';
+    retry.onclick = () => location.reload();
+    card.appendChild(retry);
+    loader.replaceChildren(card);
+    retry.focus();
+  } else if (typeof wx !== 'undefined') {
+    wx.showModal?.({ title: '小店暂时无法开门', content: '请关闭小游戏后重新进入。', showCancel: false });
+  }
+}
+
+function start(): void {
+  try {
+    bootstrap();
+  } catch (err) {
+    console.error(err);
+    showStartupError('游戏启动失败，请检查浏览器是否支持 WebGL 和硬件加速。');
+  }
+}
+
 // Let the browser present the animated loading mark before creating the GPU resources.
-if (HAS_DOM) requestAnimationFrame(() => requestAnimationFrame(bootstrap));
-else bootstrap();
+if (HAS_DOM) requestAnimationFrame(() => requestAnimationFrame(start));
+else start();

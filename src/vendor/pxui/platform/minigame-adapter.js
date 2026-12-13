@@ -11,7 +11,7 @@
   var c = G.canvas, noop = function () {};
   if (!c.addEventListener) { c.addEventListener = noop; c.removeEventListener = noop; }
   if (!c.style) c.style = {};
-  if (!c.getBoundingClientRect) c.getBoundingClientRect = function () { var s = api.getSystemInfoSync(); return { left: 0, top: 0, width: s.windowWidth, height: s.windowHeight }; };
+  if (!c.getBoundingClientRect) c.getBoundingClientRect = function () { var s = api.getWindowInfo ? api.getWindowInfo() : api.getSystemInfoSync(); return { left: 0, top: 0, width: s.windowWidth, height: s.windowHeight }; };
   if (typeof G.self === 'undefined') G.self = G;
   if (typeof G.requestAnimationFrame === 'undefined' && typeof requestAnimationFrame !== 'undefined') G.requestAnimationFrame = requestAnimationFrame;
   if (typeof G.cancelAnimationFrame === 'undefined' && typeof cancelAnimationFrame !== 'undefined') G.cancelAnimationFrame = cancelAnimationFrame;

@@ -82,11 +82,16 @@ const ARCHETYPE_TIPS: Record<LevelArchetype, readonly string[]> = {
   ],
 };
 
-/** Computes calibrated 1–3 Star mastery rating for any completed level based on move efficiency. */
-export function computeLevelStars(level: LevelDef, moves: number): 1 | 2 | 3 {
+/** Shared by the live move counter and settlement. */
+export function getStarTargets(level: LevelDef): { par2: number; par3: number } {
   const totalBoxes = Math.max(4, level.quotas.reduce((s, q) => s + q.need, 0));
   const par3 = level.parMoves ?? Math.round(totalBoxes * 2.1 + 3);
   const par2 = Math.max(par3 + 3, Math.round(par3 * 1.32));
+  return { par2, par3 };
+}
+
+export function computeLevelStars(level: LevelDef, moves: number): 1 | 2 | 3 {
+  const { par2, par3 } = getStarTargets(level);
   if (moves <= par3) return 3;
   if (moves <= par2) return 2;
   return 1;
@@ -176,7 +181,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 0, skus: ['rose_martini', 'blue_mojito', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.72, rate2: 0.80 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 202,
+    seed: 205,
   },
 
   // Lv.3: the two guaranteed packs open a narrow waist before mixed trays arrive.
@@ -220,7 +225,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 5, skus: ['caramel_pudding', 'rose_martini', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1268,
+    seed: 1293,
   },
 
   // Lv.4: an extra working space and one fewer order ease the first double-layer cooler.
@@ -264,7 +269,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['blue_mojito', 'matcha_mousse', 'rose_martini', 'berry_cake'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.32, rate2: 0.46 },
     ],
     tools: { smash: 1, reroll: 1, clearCol: 1 },
-    seed: 523,
+    seed: 534,
   },
 
   // Lv.5: keep the three signature coolers, now all single-layer.
@@ -349,7 +354,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 0, skus: ['peach_bellini', 'violet_fizz', 'berry_cake'], outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.72, rate2: 0.80 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 0 },
-    seed: 606,
+    seed: 609,
   },
 
   // Lv.7: a dramatic preview with an easy double-pack and no blockers.
@@ -361,7 +366,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
     assistBias: 0.88,
     title: '贝壳十字岛',
     subtitle: '异形桌面 · 四向中心畅快连消',
-    tip: '四角镂空的十字海景桌！把双色盘放正中枢纽格，轻松引爆连续打包！',
+    tip: '十字海景桌的四角是空的！把双色盘放正中，两盘一起打包！',
     rows: 4,
     cols: 3,
     layout: [
@@ -433,7 +438,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['violet_fizz', 'berry_cake', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 2], rate1: 0.52, rate2: 0.62 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 818,
+    seed: 819,
   },
 
   // Lv.9: first combination of coolers and two-stage cloches.
@@ -521,7 +526,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 5, skus: ['rose_martini', 'blue_mojito', 'peach_bellini', 'choco_cupcake', 'violet_fizz'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.42, rate2: 0.56 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1044,
+    seed: 1048,
   },
 
   // Lv.11: let the two new recipes shine on the opening tray, then defend the narrow center.
@@ -657,7 +662,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['caramel_pudding', 'violet_fizz', 'berry_cake', 'matcha_mousse', 'blue_mojito'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.20, rate2: 0.34 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed: 1335,
+    seed: 1365,
   },
 
   // Lv.14 (Ch.3 Pos 4 — Hard, Asymmetric Diagonal Corridor + Twin Cloches!)
@@ -701,7 +706,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['peach_bellini', 'choco_cupcake', 'blue_mojito', 'rose_martini', 'matcha_mousse'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.20, rate2: 0.34 },
     ],
     tools: { smash: 2, reroll: 2, clearCol: 1 },
-    seed: 1516,
+    seed: 1522,
   },
 
   // Lv.15: the heavy center cooler returns, with an extra opening pack.
@@ -745,7 +750,7 @@ const HANDCRAFTED_FIRST_15: LevelDef[] = [
       { fromPacks: 4, skus: ['berry_cake', 'violet_fizz', 'caramel_pudding', 'matcha_mousse', 'rose_martini'], outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.36, rate2: 0.50 },
     ],
     tools: { smash: 2, reroll: 3, clearCol: 2 },
-    seed: 1614,
+    seed: 1621,
   },
 ];
 
@@ -1125,7 +1130,7 @@ const MEDIUM_TEMPLATES: readonly LayoutTemplate[] = [
     name: 'Wooden Island Bridge',
     grid: [
       [0, 0, 0],
-      [-9, 0, -9],
+      [3, 0, 5],
       [-2, 0, -3],
       [0, 0, 0],
     ],
@@ -1147,7 +1152,7 @@ const MEDIUM_TEMPLATES: readonly LayoutTemplate[] = [
       [101, 0, 101],
       [-2, 0, -2],
       [0, 0, 0],
-      [102, 0, 102],
+      [0, 0, 102],
     ],
     presetSpots: [[0, 1], [2, 1]],
   },
@@ -1228,7 +1233,7 @@ const HARD_TEMPLATES: readonly LayoutTemplate[] = [
   {
     name: 'Cloche Diamond Lock',
     grid: [
-      [101, 0, 0],
+      [2, 0, 0],
       [-2, -3, 0],
       [0, 0, 0],
       [0, -2, 102],
@@ -1348,63 +1353,82 @@ const GRAND_4X4_TEMPLATES: readonly LayoutTemplate[] = [
 // Keep deal seeds independent of recipe sampling so balancing a hand doesn't change the menu.
 const CHAPTER_FOUR: readonly (LayoutTemplate & { targets: number; assist: number; dealSeed: number })[] = [
   {
-    name: '双塔冰桶', targets: 13, assist: 0.28, dealSeed: 10162,
+    name: '双塔冰桶', targets: 13, assist: 0.28, dealSeed: 10197,
     grid: [[3, 0, 3], [0, 0, 0], [0, -3, 0], [6, -4, 0]],
     presetSpots: [[1, 1], [2, 2]],
   },
   {
-    name: '海湾木桥', targets: 13, assist: 0.32, dealSeed: 11177,
+    name: '海湾木桥', targets: 13, assist: 0.32, dealSeed: 11219,
     grid: [[0, 0, 3], [AD_LOCK, 0, -2], [0, 0, 0], [6, -3, 0]],
     presetSpots: [[0, 1], [2, 1]],
   },
   {
-    name: '回廊巧思', targets: 14, assist: 0.24, dealSeed: 10503,
+    name: '回廊巧思', targets: 14, assist: 0.24, dealSeed: 10533,
     grid: [[3, -3, 0], [0, -3, 0], [0, 0, 0], [0, -3, 6]],
     presetSpots: [[1, 0], [2, 1]],
   },
   {
-    name: '多层冰桶', targets: 14, assist: 0.22, dealSeed: 10818,
+    name: '多层冰桶', targets: 14, assist: 0.22, dealSeed: 10832,
     grid: [[3, 0, 0], [0, 0, 0], [0, -4, 0], [6, -3, -2]],
     presetSpots: [[1, 1], [2, 0]],
   },
   {
-    name: '黄金满贯', targets: 15, assist: 0.20, dealSeed: 10795,
+    name: '黄金满贯', targets: 15, assist: 0.20, dealSeed: 10820,
     grid: [[3, 0, 7], [0, 0, 0], [0, -4, 0], [-3, -4, 0]],
     presetSpots: [[1, 1], [2, 2]],
   },
 ];
 
-// Extra room is optional. Most seats replace a cutout. The tighter medium
-// and hard layouts still leave at least five free spaces after the presets.
-// Deal seeds are independent of the menu RNG, as in chapter four.
+// Optional seats leave at least five free spaces after the presets.
 const AD_EXPANSIONS: Partial<Record<number, {
   seats: [row: number, col: number][];
-  dealSeed?: number;
   assist?: number;
 }>> = {
   23: { seats: [[1, 2]] },
-  28: { seats: [[3, 2]], dealSeed: 13742 },
-  33: { seats: [[1, 2]], dealSeed: 15364 },
-  38: { seats: [[3, 2]], dealSeed: 17013 },
+  28: { seats: [[3, 2]] },
+  33: { seats: [[1, 2]] },
+  38: { seats: [[0, 2]] },
   40: { seats: [[0, 0]] },
-  43: { seats: [[1, 2]] },
-  48: { seats: [[3, 2]], dealSeed: 20263 },
+  43: { seats: [[0, 0]] },
+  48: { seats: [[3, 2]] },
   53: { seats: [[1, 2]], assist: 0.48 },
-  55: { seats: [[2, 3]], dealSeed: 22160 },
+  55: { seats: [[2, 3]] },
   59: { seats: [[2, 3]] },
-  63: { seats: [[1, 2]], dealSeed: 25161, assist: 0.48 },
-  65: { seats: [[2, 0], [2, 3]], dealSeed: 25449, assist: 0.22 },
-  68: { seats: [[3, 2]], dealSeed: 26794, assist: 0.48 },
-  73: { seats: [[1, 2]], dealSeed: 28423, assist: 0.48 },
-  75: { seats: [[2, 0], [2, 3]], dealSeed: 28720, assist: 0.22 },
-  79: { seats: [[2, 3]], dealSeed: 30191 },
+  63: { seats: [[1, 2]], assist: 0.48 },
+  65: { seats: [[2, 0], [2, 3]], assist: 0.22 },
+  68: { seats: [[3, 0]], assist: 0.48 },
+  73: { seats: [[1, 2]], assist: 0.48 },
+  75: { seats: [[0, 0], [0, 3]], assist: 0.22 },
+  79: { seats: [[2, 3]] },
   83: { seats: [[1, 2]], assist: 0.48 },
-  85: { seats: [[2, 0], [2, 3]], dealSeed: 31967, assist: 0.22 },
-  89: { seats: [[2, 3]], dealSeed: 33452 },
-  93: { seats: [[1, 2]], dealSeed: 34970, assist: 0.48 },
-  95: { seats: [[2, 0], [2, 3]], dealSeed: 35230, assist: 0.22 },
-  99: { seats: [[2, 3]], dealSeed: 36728 },
+  85: { seats: [[0, 3], [2, 3]], assist: 0.22 },
+  89: { seats: [[2, 3]] },
+  93: { seats: [[1, 2]], assist: 0.48 },
+  95: { seats: [[2, 0], [2, 3]], assist: 0.22 },
+  99: { seats: [[2, 3]] },
 };
+
+// Each chapter from L21 has five [board index, deal seed] pairs. A null
+// entry uses a scripted puzzle. Keep board rotation and deals independent
+// from the recipe RNG, so a new menu never changes the solution.
+const CHAPTER_BOARDS = [
+  [[0, 11837], [1, 11968], [5, 12100], [0, 12241], [3, 12383]],
+  [[3, 13469], null,       [2, 13782], [1, 13886], [4, 14015]],
+  [[5, 15102], [4, 15232], [1, 15376], [2, 15501], [1, 15635]],
+  [[6, 16733], [7, 16864], [0, 17020], [3, 17145], [2, 17278]],
+  [[2, 18365], null,       [4, 18702], [4, 18767], [3, 18988]],
+  [[5, 19999], [1, 20128], [3, 20263], [5, 20440], [0, 20569]],
+  [[3, 21630], [6, 21760], [5, 21913], [2, 22050], [1, 22177]],
+  [[7, 23262], null,       [1, 23536], [3, 23689], [2, 23880]],
+  [[0, 24893], [4, 25024], [2, 25168], [0, 25288], [1, 25454]],
+  [[2, 26525], [1, 26660], [0, 26795], [4, 26949], [3, 27173]],
+  [[6, 28157], null,       [1, 28466], [2, 28560], [4, 28741]],
+  [[3, 29789], [7, 29920], [4, 30055], [1, 30217], [0, 30343]],
+  [[5, 31421], [2, 31559], [5, 31683], [4, 31841], [2, 32018]],
+  [[4, 33053], null,       [3, 33322], [3, 33455], [4, 33617]],
+  [[1, 34685], [6, 34817], [2, 34970], [0, 35088], [3, 35230]],
+  [[5, 36317], [4, 36452], [0, 36601], [2, 36746], [5, 36843]],
+] as const;
 
 function buildCuratedLevel(id: number): LevelDef {
   // Handcrafted Zero-RNG Set-Piece Brain-Teasers at Lv.27, 42, 57, 72, 87
@@ -1506,13 +1530,8 @@ function buildCuratedLevel(id: number): LevelDef {
           ? HARD_TEMPLATES
           : SUPER_HARD_TEMPLATES;
 
-  const dominoBank = EASY_TEMPLATES.filter((e) => Boolean(e.dominoCenter));
-  const tmpl = pilot ?? (
-    id === 100
-      ? GRAND_4X4_TEMPLATES[5]
-      : archetype === 'domino' && !useGrand4x4
-        ? dominoBank[(chapter + pos) % dominoBank.length]
-        : bank[(chapter * 3 + pos) % bank.length]);
+  const board = CHAPTER_BOARDS[chapter - 5]?.[pos];
+  const tmpl = pilot ?? bank[board![0]];
   const rows = tmpl.grid.length;
   const cols = tmpl.grid[0].length;
 
@@ -1537,8 +1556,25 @@ function buildCuratedLevel(id: number): LevelDef {
     }),
   );
 
+  // Bridge boards have very few links between the two halves. Give
+  // players a new route after their third pack. The wide boss boards
+  // instead hold back one extra edge seat for the early game.
+  if (useGrand4x4 && difficulty === 'hard') {
+    if (tmpl === GRAND_4X4_TEMPLATES[2]) layout[0][3] = 3;
+    if (tmpl === GRAND_4X4_TEMPLATES[4]) {
+      layout[0][0] = 3;
+      layout[0][3] = 7;
+    }
+  }
+  if (useGrand4x4 && difficulty === 'super_hard') {
+    if (tmpl === GRAND_4X4_TEMPLATES[0]) layout[3][3] = 4;
+    if (tmpl === GRAND_4X4_TEMPLATES[3] || id === 60) layout[2][3] = 4;
+  }
   if (expansion) {
     for (const [row, col] of expansion.seats) layout[row][col] = AD_LOCK;
+  }
+  if (archetype === 'cloche_expand' && !layout.some(row => row.some(code => code > 0))) {
+    archetype = hasGiftBox ? 'ribbon_sweep' : 'order';
   }
 
   // Scripted 1-round Act-1 opener on EVERY curated level -> near-0% Early-Dead + immediate Hook!
@@ -1648,6 +1684,8 @@ function buildCuratedLevel(id: number): LevelDef {
   } else if (difficulty === 'hard') {
     const w1Skus = pool.slice(0, Math.min(4, pool.length));
     const w2Skus = pool.slice(0, Math.min(5, pool.length));
+    // The narrow bridge needs one more clean pack before the mixed trays.
+    const advance = !useGrand4x4 && tmpl !== HARD_TEMPLATES[1] ? 1 : 0;
     waves.push({
       fromPacks: 0,
       skus: w1Skus,
@@ -1658,7 +1696,7 @@ function buildCuratedLevel(id: number): LevelDef {
       rate2: 0.52,
     });
     waves.push({
-      fromPacks: Math.max(3, Math.floor(totalTarget * 0.28)),
+      fromPacks: Math.max(3, Math.floor(totalTarget * 0.28)) - advance,
       skus: w2Skus,
       outputNum: [9, 11],
       outputMax: 5,
@@ -1667,7 +1705,7 @@ function buildCuratedLevel(id: number): LevelDef {
       rate2: 0.30,
     });
     waves.push({
-      fromPacks: Math.max(6, Math.floor(totalTarget * 0.52)),
+      fromPacks: Math.max(6, Math.floor(totalTarget * 0.52)) - advance,
       skus: pool,
       outputNum: [9, 12],
       outputMax: 5,
@@ -1765,21 +1803,21 @@ function buildCuratedLevel(id: number): LevelDef {
     scriptedDeals,
     waves,
     tools,
-    seed: expansion?.dealSeed ?? pilot?.dealSeed ?? seed,
+    seed: pilot?.dealSeed ?? board![1],
   };
 }
 
 // Three-star thresholds calibrated with video seats still blocked.
 const CALIBRATED_PAR_MOVES: readonly number[] = [
   9, 13, 26, 24, 23, 17, 14, 21, 26, 28,
-  24, 6, 28, 29, 31, 30, 29, 31, 33, 35,
-  15, 16, 22, 24, 30, 16, 6, 24, 26, 32,
-  17, 19, 23, 26, 32, 16, 19, 24, 27, 30,
-  17, 6, 22, 26, 30, 16, 19, 23, 29, 29,
+  25, 6, 28, 30, 31, 30, 29, 31, 33, 35,
+  15, 16, 22, 25, 30, 16, 6, 24, 26, 32,
+  17, 19, 23, 27, 32, 16, 19, 24, 27, 30,
+  18, 6, 22, 26, 30, 16, 19, 23, 29, 30,
   16, 19, 23, 28, 34, 16, 5, 23, 29, 33,
-  17, 19, 26, 32, 35, 16, 20, 27, 29, 35,
+  17, 19, 26, 32, 35, 17, 20, 27, 29, 35,
   16, 6, 26, 33, 32, 18, 22, 26, 29, 35,
-  19, 22, 27, 32, 35, 19, 7, 26, 29, 38,
+  20, 22, 28, 32, 35, 19, 7, 26, 29, 38,
   21, 22, 26, 35, 36, 19, 22, 29, 32, 41,
 ];
 
@@ -1893,7 +1931,9 @@ export function buildVisitLevel(visit: Visit): LevelDef {
     }));
   }
   return {
-    ...board, visit, seed: board.seed + index * 37,
+    ...board, visit,
+    // Keep the last order calibrated for each guest's lock positions.
+    seed: number === 5 ? [608, 646, 682, 720, 757, 794][index] : board.seed + index * 37,
     id: 1100 + index * STAMPS_PER_GIFT + number,
     chapter: undefined, archetype: 'order',
     title: GUESTS[guest].name + '的第' + number + '次来访',
@@ -1902,51 +1942,78 @@ export function buildVisitLevel(visit: Visit): LevelDef {
   };
 }
 
-/** Builds a fair, chunky 4×3 replayable seeded challenge level (Daily / Endless Puzzle mode, id = 999). */
+// Daily orders rotate between six boards and three distinct openings.
+// Each board has twelve verified deal sequences. The calendar seed still
+// selects from the entire menu, with one-to-one substitutions to keep the
+// intended stack order and a reachable three-star line for every date.
+const DAILY_BOARDS = [
+  {
+    layout: [[3, 0, 3], [0, 0, 0], [0, -2, 0], [0, -3, 0]],
+    seats: [3, 5], opening: 0, par: 29,
+    seeds: [10, 13, 17, 19, 21, 28, 29, 30, 34, 37, 38, 41],
+  },
+  {
+    layout: [[0, 0, 0], [0, -3, 0], [0, -9, 0], [3, 0, 3]],
+    seats: [3, 5], opening: 1, par: 29,
+    seeds: [132, 133, 135, 139, 146, 156, 165, 170, 171, 172, 173, 175],
+  },
+  {
+    layout: [[-9, 0, -9], [0, 0, 0], [0, -2, 0], [0, -3, 0]],
+    seats: [3, 5], opening: 2, par: 28,
+    seeds: [250, 251, 254, 256, 257, 258, 261, 270, 272, 274, 278, 280],
+  },
+  {
+    layout: [[0, 0, 3], [0, -3, 0], [0, 0, 0], [6, -2, 0]],
+    seats: [3, 7], opening: 0, par: 30,
+    seeds: [370, 371, 374, 375, 379, 380, 385, 387, 391, 392, 393, 394],
+  },
+  {
+    layout: [[0, -2, 0], [0, -3, 0], [0, 0, 0], [0, 0, 0]],
+    seats: [0, 2], opening: 1, par: 29,
+    seeds: [493, 494, 498, 499, 501, 504, 509, 514, 515, 516, 517, 518],
+  },
+  {
+    layout: [[3, 0, 3], [-2, 0, -2], [0, 0, 0], [0, 0, 6]],
+    seats: [6, 8], opening: 2, par: 28,
+    seeds: [613, 617, 621, 625, 626, 629, 630, 633, 636, 638, 639, 640],
+  },
+];
+
 export function buildRandomChallengeLevel(seed: number): LevelDef {
   const rng = new Rng(seed);
-  const allIds = SKU_LIST.map((s) => s.id);
-  const picked = rng.sampleUnique(allIds, 5);
-  const templates: number[][][] = [
-    [
-      [3, 0, 3],
-      [0, 0, 0],
-      [0, -2, 0],
-      [0, -3, 0],
-    ],
-    [
-      [0, 0, 0],
-      [0, -3, 0],
-      [0, -9, 0],
-      [3, 0, 3],
-    ],
-    [
-      [-9, 0, -9],
-      [0, 0, 0],
-      [0, -2, 0],
-      [0, -3, 0],
-    ],
+  const picked = rng.sampleUnique(SKU_LIST.map(s => s.id), 5);
+  const board = rng.pick(DAILY_BOARDS);
+  const pool = CLASSIC_MENU.map(s => s.id).sort().slice(0, 5);
+  const [a, b, c, d] = pool;
+  const openings = [
+    [[a, a, b, b], [c, c, c], [d, d, c]],
+    [[a, a], [b, b, b], [c, c, d, d]],
+    [[a, a, b], [b, b, c], [d, c, d, d]],
   ];
-  const layout = rng.pick(templates).map((row) => row.slice());
-  return {
+  return serveMenu({
     id: 999,
     difficulty: 'medium',
     archetype: 'order',
-    parMoves: 24,
+    parMoves: board.par,
     assistBias: 0.48,
     title: '今日挑战',
     subtitle: '每日首胜双倍积分，同日重玩不重复计分',
     tip: '今天的订单不变，再来一局，试试用更少步数完成！',
     rows: 4,
     cols: 3,
-    layout,
-    quotas: picked.slice(0, 4).map((sku) => ({ sku, need: 3 })),
+    layout: board.layout.map(row => row.slice()),
+    presets: board.seats.map((seat, i) => ({
+      row: Math.floor(seat / 3), col: seat % 3,
+      items: Array(i === 1 && board.opening !== 0 ? 3 : 4).fill(pool[i]),
+    })),
+    scriptedDeals: [openings[board.opening]],
+    quotas: pool.slice(0, 4).map(sku => ({ sku, need: 3 })),
     clearAllBoxes: true,
     waves: [
-      { fromPacks: 0, skus: picked.slice(0, 4), outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.64 },
-      { fromPacks: 4, skus: picked, outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.38, rate2: 0.50 },
+      { fromPacks: 0, skus: pool.slice(0, 4), outputNum: [8, 10], outputMax: 4, outputKind: [1, 2], rate1: 0.54, rate2: 0.64 },
+      { fromPacks: 4, skus: pool, outputNum: [8, 11], outputMax: 4, outputKind: [1, 3], rate1: 0.38, rate2: 0.50 },
     ],
     tools: { smash: 1, reroll: 2, clearCol: 1 },
-    seed,
-  };
+    seed: rng.pick(board.seeds),
+  }, Object.fromEntries(pool.map((dish, i) => [dish, picked[i]])));
 }

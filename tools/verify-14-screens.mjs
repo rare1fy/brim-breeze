@@ -153,14 +153,61 @@ try {
     file: 'e2e_touch_drag.json',
   });
 
-  // Only a completed, foreground spot opens the selected pocket.
-  const hitButton = id => [
-    { waitFor: `__dh.hits().some(b => b.id === '${id}')`, ms: 4000 },
-    { touchPathEval: `(() => {
-      const b = __dh.hits().find(b => b.id === '${id}');
-      return [[b.x + b.w / 2, b.y + b.h / 2]];
+  const hitButton = (id, payload) => {
+    const match = `b.id === '${id}'` + (payload === undefined ? '' : ` && b.payload === ${JSON.stringify(payload)}`);
+    return [
+      { waitFor: `!__dh.travelInfo().active && __dh.hits().some(b => ${match})`, ms: 6000 },
+      { touchPathEval: `(() => {
+        const b = __dh.hits().find(b => ${match});
+        return [[b.x + b.w / 2, b.y + b.h / 2]];
+      })()` },
+    ];
+  };
+  // A saved tray, hand RNG, progress and undo history must survive a cold reload.
+  mobileActions.push(
+    { waitFor: "!__dh.motionInfo().boardAnimating && __dh.state().moves === 1", ms: 6000 },
+    { eval: "sessionStorage.setItem('firstBoard', JSON.stringify(__dh.state()))" },
+    ...hitButton('open_pause'), ...hitButton('restart_level'),
+    { waitFor: "__dh.stats().screen === 'pause' && __dh.state().moves === 1", ms: 1200 },
+    ...hitButton('go_lobby'),
+    { waitFor: "__dh.stats().screen === 'lobby' && !__dh.travelInfo().active", ms: 6000 },
+    { eval: "setTimeout(() => location.reload(), 20)" }, { wait: 900 }, waitForGame,
+    ...hitButton('open_levels'), ...hitButton('select_level', 1),
+    { waitFor: "__dh.stats().screen === 'gameplay' && !__dh.travelInfo().active && JSON.stringify(__dh.state()) === sessionStorage.firstBoard", ms: 8000 },
+    { shot: 'resumed_order' },
+    ...hitButton('open_pause'), ...hitButton('replay_ftue'),
+    { waitFor: "__dh.stats().screen === 'pause' && !__dh.travelInfo().active && __dh.state().moves === 1", ms: 1000 },
+    ...hitButton('close_modal'),
+    ...hitButton('undo'),
+    { waitFor: "__dh.state().moves === 0 && __dh.state().totalPacks === 0", ms: 2500 },
+    { waitFor: "!__dh.motionInfo().boardAnimating", ms: 4000 },
+    { touchPathEval: '[__dh.handPos(0)]' },
+    { waitFor: "__dh.stats().selectedTray === 0", ms: 2000 },
+    { touchPathEval: '[__dh.handPos(0)]' },
+    { waitFor: "__dh.stats().selectedTray === -1 && __dh.state().moves === 0", ms: 2000 },
+    ...hitButton('open_pause'), ...hitButton('go_lobby'),
+    ...hitButton('open_leaderboard'), ...hitButton('career_toggle'),
+    { waitFor: "__dh.hits().filter(h => h.id === 'career_track').length === 4", ms: 4000 },
+    { wait: 400 }, { shot: 'career' },
+    ...hitButton('career_track', 'tasting'), ...hitButton('taste_sku'),
+    { waitFor: "__dh.introState().phase === 'hold' && !__dh.travelInfo().active", ms: 6000 },
+    { tap: [190, 650] },
+    { waitFor: "__dh.introState().phase === 'done'", ms: 4000 },
+    { eval: `(() => {
+        for (let n = 0; n < 30 && __dh.state().status === 'playing'; n++) {
+          const m = __dh.bestMove();
+          __dh.place(m.trayIndex, m.row, m.col);
+        }
+        return __dh.state().status;
     })()` },
-  ];
+    { waitFor: "__dh.pendingOutcome()?.kind === 'won' && __dh.stats().screen === 'gameplay'", ms: 1200 },
+    { waitFor: "__dh.stats().screen === 'victory' && !__dh.motionInfo().hasActiveArcs", ms: 12000 },
+    { wait: 1300 }, { shot: 'tasting_win' },
+    ...hitButton('go_lobby'), ...hitButton('open_leaderboard'),
+    ...hitButton('career_track', 'tasting'),
+    { waitFor: "JSON.parse(localStorage.brim_breeze_dev).pendingToolSets === 1 && JSON.parse(localStorage.brim_breeze_dev).career.claimed.tasting === 1", ms: 3000 },
+  );
+  // Only a completed, foreground spot opens the selected pocket.
   const tapPocket = { touchPathEval: '[__dh.cellPos(1, 0)]' };
   mobileActions.push(
     { eval: '__dh.level(8, true)' }, { wait: 380 },

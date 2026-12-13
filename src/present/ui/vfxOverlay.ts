@@ -6,7 +6,7 @@
 //      HUD counter & spring progress bar jump/squish-pop right on impact!
 //   3. Preserves 100% of our original hand-painted NB3 die-cut stickers (`vfx_sticker_combo2`,
 //      `vfx_sticker_combo3`, `vfx_sticker_perfect_clear`) with live BrimBreezeRounded cheerful
-//      interjections ("好耶！/ 奈斯！/ 棒呆！/ 太秀啦！" + "×N") rendered right on the sticker!
+//      interjections and the current streak rendered right on the sticker!
 
 import type { SkuId } from '../../core/skus';
 import { drawArcedRoundedText, drawRoundedText, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
@@ -53,7 +53,7 @@ interface FloatingSticker {
   rot: number;
   /** Optional live headline rendered in the exact tilted NB3 sticker style inside the blank original sticker! */
   liveHeadline?: string;
-  /** Optional second line inside the sticker (e.g. "×2", "×3", "×4", "×5") */
+  /** A streak is distinct from the number of completed boxes and the score multiplier. */
   liveMult?: string;
   liveTextColor?: string;
   liveStrokeColor?: string;
@@ -113,7 +113,7 @@ function getComboStickerSpec(comboCount: number): {
     return {
       spriteId: 'vfx_sticker_combo2',
       headline: '好耶！',
-      mult: '×2',
+      mult: '2连击',
       textColor: '#663a1a',
       strokeColor: '#fff8e2',
       tilt: -0.105,
@@ -124,7 +124,7 @@ function getComboStickerSpec(comboCount: number): {
     return {
       spriteId: 'vfx_sticker_combo3',
       headline: '奈斯！',
-      mult: '×3',
+      mult: '3连击',
       textColor: '#663a1a',
       strokeColor: '#fff8e4',
       tilt: -0.102,
@@ -135,7 +135,7 @@ function getComboStickerSpec(comboCount: number): {
     return {
       spriteId: 'vfx_sticker_combo3',
       headline: '棒呆！',
-      mult: '×4',
+      mult: '4连击',
       textColor: '#663a1a',
       strokeColor: '#fff8e4',
       tilt: -0.102,
@@ -145,7 +145,7 @@ function getComboStickerSpec(comboCount: number): {
   return {
     spriteId: 'vfx_sticker_perfect_clear',
     headline: '太秀啦！',
-    mult: `×${n}`,
+    mult: `${n}连击`,
     textColor: '#fffdf2',
     strokeColor: undefined,
     tilt: -0.075,
@@ -168,6 +168,12 @@ export class BrimVfxOverlay {
       this.arcs.length > 0 ||
       this.particles.length > 0
     );
+  }
+
+  /** Keep the speech bubble out of the space reserved for a queued or playing celebration. */
+  hasCheer(): boolean {
+    return this.stickers.some(s => !!s.liveHeadline) || this.pending.some(d =>
+      d.kind === 'combo2' || d.kind === 'combo3' || d.kind === 'perfect_clear' || d.kind === 'level_clear');
   }
 
   /** True while any flying goal pill is still queued or mid-flight toward the top Goal HUD! */
@@ -247,9 +253,9 @@ export class BrimVfxOverlay {
         ctrlY: bonus ? y - 52 * scale : gy + (y - gy) * 0.22,
         toX: bonus ? x : gx,
         toY: bonus ? y - 65 * scale : gy,
-        label: scoreText ?? '+100',
-        pillSprite: 'cta_primary_teal_arched',
-        textColor: '#fffef8',
+        label: (bonus ? '额外 ' : '') + (scoreText ?? '+100'),
+        pillSprite: bonus ? 'btn_cta_yellow_stripe' : 'cta_primary_teal_arched',
+        textColor: bonus ? '#5a3d29' : '#fffef8',
         iconId: 'vfx_pt_star_gold',
         scale,
         t: 0,
@@ -616,7 +622,7 @@ export class BrimVfxOverlay {
       ctx.restore();
     }
 
-    // 3. Original Hand-Painted NB3 Celebration Stickers + Live Rounded Cheer Text ("好耶！×2", "奈斯！×3", "棒呆！×4", "太秀啦！×5+")
+    // 3. Original hand-painted celebration stickers + live rounded cheer text
     for (const s of this.stickers) {
       const u = Math.min(1, s.t / s.dur);
       let sx = 1.0;

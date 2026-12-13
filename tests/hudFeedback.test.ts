@@ -1,10 +1,75 @@
 import { PuzzleEngine } from '../src/core/engine';
-import { LEVELS } from '../src/core/levels';
+import { buildRandomChallengeLevel, LEVELS } from '../src/core/levels';
+import { getTutorialStep, NarratorOverlayController } from '../src/present/ui/narratorOverlay';
 import { LevelIntroController } from '../src/present/ui/levelIntro';
 import type { BrimSpriteKit } from '../src/present/ui/spriteKit';
 import { BrimVfxOverlay } from '../src/present/ui/vfxOverlay';
 import { UiMotionController } from '../src/present/ui/uiMotion';
 import { dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from '../src/present/ui/dailyCalendar';
+
+describe('live tutorial and introductions', () => {
+  it('keeps the voice and hand on a guaranteed delivery, including after undo', () => {
+    const engine = new PuzzleEngine(LEVELS[0]);
+    const narrator = new NarratorOverlayController();
+    const check = (step: 0 | 1 | null, id: string) => {
+      const snap = engine.getState();
+      narrator.syncTutorial(snap);
+      expect(narrator.getCurrentId()).toBe(id);
+      expect(getTutorialStep(snap)).toBe(step);
+      if (step !== null) expect(engine.previewPlace(step, 1, 1).willPack).toHaveLength(1);
+    };
+    check(0, 'ftue_step1');
+    engine.placeTray(0, 1, 1);
+    check(1, 'ftue_step2');
+    engine.placeTray(1, 1, 1);
+    check(null, 'ftue_step3');
+    engine.undo();
+    check(1, 'ftue_step2');
+    engine.undo();
+    check(0, 'ftue_step1');
+    engine.placeTray(0, 0, 2);
+    check(null, 'ftue_free');
+    engine.undo();
+    engine.useToolSmash(1, 0);
+    check(null, 'ftue_free');
+    engine.undo();
+    engine.useToolReroll();
+    check(null, 'ftue_free');
+  });
+
+  it('introduces each new obstacle and does not replay the opening after an early move', () => {
+    const narrator = new NarratorOverlayController();
+    const seen: string[] = [];
+    const show = narrator.show.bind(narrator);
+    narrator.show = msg => { seen.push(msg.text); show(msg); };
+    for (const [id, expected] of [[3, '冰桶'], [4, '双层'], [6, '玻璃罩'], [8, '播放图标'], [10, '三层']] as const) {
+      const level = LEVELS[id - 1];
+      const snap = new PuzzleEngine(level).getState();
+      narrator.showOpeningAdvice(level, snap, true);
+      expect(seen.pop()).toContain(expected);
+      narrator.showOpeningAdvice(level, { ...snap, moves: 1 }, true);
+      expect(seen).toHaveLength(0);
+    }
+  });
+
+  it('shows all dishes before play and includes both required goals in the daily challenge', () => {
+    const intro = new LevelIntroController();
+    for (const level of [...LEVELS, buildRandomChallengeLevel(101)]) {
+      const snap = new PuzzleEngine(level).getState();
+      intro.start(level, snap.boxesLeft, true, 375, 667);
+      if (!snap.boxesLeft) {
+        expect(intro.items.map(it => ({ sku: it.sku, need: it.count }))).toEqual(level.quotas);
+      } else {
+        expect(intro.items.map(it => [it.key, it.count])).toEqual([
+          ['primary', level.quotas.reduce((sum, q) => sum + q.need, 0)],
+          ['cooler', snap.boxesLeft],
+        ]);
+      }
+      if (level.strictScript) expect(intro.moveLimitTotal).toBeGreaterThan(0);
+      else expect(intro.moveLimitTotal).toBeNull();
+    }
+  });
+});
 
 describe('difficulty preview', () => {
   it('teases level 7 on the usual goal screen and shows a working opening move', () => {
@@ -31,6 +96,18 @@ describe('difficulty preview', () => {
 });
 
 describe('delivery feedback', () => {
+  it('reserves the speech area while a queued celebration is active and releases it on undo', () => {
+    const overlay = new BrimVfxOverlay();
+    overlay.spawn('perfect_clear', 200, 140, 390, undefined, null, { delay: .1 });
+    expect(overlay.hasCheer()).toBe(true);
+    for (let i = 0; i < 12; i++) overlay.update(1 / 60);
+    expect(overlay.hasCheer()).toBe(true);
+    for (let i = 0; i < 160; i++) overlay.update(1 / 60);
+    expect(overlay.hasCheer()).toBe(false);
+    overlay.spawn('combo2', 200, 140, 390);
+    overlay.clear();
+    expect(overlay.hasCheer()).toBe(false);
+  });
   it('includes hidden orders and updates the last two boxes only when deliveries land', () => {
     const motion = new UiMotionController();
     const level = LEVELS[1];

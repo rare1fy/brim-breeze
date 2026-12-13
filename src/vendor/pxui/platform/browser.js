@@ -12,7 +12,8 @@ export function createBrowserPlatform(opts = {}) {
       if (canvas) return canvas; canvas = document.createElement('canvas'); canvas.id = 'pxui-canvas';
       canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;touch-action:none;image-rendering:pixelated;outline:none';
       document.body.appendChild(canvas); const fit = () => { const d = W.devicePixelRatio || 1; canvas.width = Math.round(W.innerWidth * d); canvas.height = Math.round(W.innerHeight * d); };
-      fit(); W.addEventListener('resize', fit); return canvas;
+      if (opts.autoSize !== false) { fit(); W.addEventListener('resize', fit); }
+      return canvas;
     },
     dpr: () => W.devicePixelRatio || 1,
     canvasSize() { const c = canvas; if (!c) return { w: W.innerWidth, h: W.innerHeight }; const r = c.getBoundingClientRect(); return { w: r.width || c.clientWidth || W.innerWidth, h: r.height || c.clientHeight || W.innerHeight }; },

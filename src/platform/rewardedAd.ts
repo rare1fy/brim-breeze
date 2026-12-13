@@ -29,7 +29,13 @@ async function showWeChat(adUnitId: string): Promise<RewardedAdResult> {
   let active = true;
   let shown = false;
   let finish!: (result: RewardedAdResult) => void;
-  const result = new Promise<RewardedAdResult>(resolve => { finish = resolve; });
+  const result = new Promise<RewardedAdResult>(resolve => {
+    finish = value => {
+      if (!active) return;
+      active = false;
+      resolve(value);
+    };
+  });
   const onError = () => finish('failed');
   const onClose = (res?: { isEnded?: boolean }) =>
     finish(shown && res?.isEnded === true ? 'completed' : 'cancelled');
@@ -58,9 +64,11 @@ async function showWeChat(adUnitId: string): Promise<RewardedAdResult> {
   } finally {
     active = false;
     clearTimeout(timer);
-    ad.offClose(onClose);
-    ad.offError(onError);
-    ad.destroy();
+    // Older SDKs can omit teardown methods or invalidate an instance on close.
+    // A cleanup failure must not revoke a reward already earned by the player.
+    try { ad.offClose?.(onClose); } catch { /* already detached */ }
+    try { ad.offError?.(onError); } catch { /* already detached */ }
+    try { ad.destroy?.(); } catch { /* already disposed */ }
   }
 }
 

@@ -6,14 +6,8 @@ import { SFX_BASE64 } from '../assets/sfxData';
 import type { ToolId } from '../core/types';
 import { G } from '../platform/index';
 import type { WeatherId } from '../present/look/weather';
-
-function decodeBase64ToArrayBuffer(b64: string): ArrayBuffer {
-  const bin = atob(b64);
-  const len = bin.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes.buffer;
-}
+import { decodeBase64 } from '../present/models/tinyInflate';
+import { renderVinyl, VINYL_HZ, vinylLength } from './vinyl';
 
 export class SalonAudio {
   private ctx: AudioContext | null = null;
@@ -28,6 +22,10 @@ export class SalonAudio {
   private musicBus: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private bgmSrc: AudioBufferSourceNode | null = null;
+  private bgmFade: GainNode | null = null;
+  private playingTrack = -1;
+  private rendering = new Set<number>();
+  private foreground = true;
   private ambientBus: GainNode | null = null;
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
@@ -111,7 +109,7 @@ export class SalonAudio {
 
   setBgmVolume(vol: number): void {
     this._bgmVolume = Math.max(0, Math.min(1, vol));
-    if (this._bgmVolume > 0.01 && this._muted) this._muted = false;
+    if (this._bgmVolume > 0.01 && this._muted) this.muted = false;
     if (this.ctx && this.musicBus) {
       const t = this.ctx.currentTime;
       this.musicBus.gain.cancelScheduledValues(t);
@@ -126,6 +124,7 @@ export class SalonAudio {
 
   setSfxVolume(vol: number): void {
     this._sfxVolume = Math.max(0, Math.min(1, vol));
+    if (this._sfxVolume > 0.01 && this._muted) this.muted = false;
     if (this.ctx && this.sfxBus) {
       const t = this.ctx.currentTime;
       this.sfxBus.gain.cancelScheduledValues(t);
@@ -139,19 +138,12 @@ export class SalonAudio {
   }
 
   setTrack(idx: number): void {
-    this._trackIdx = ((idx % 3) + 3) % 3;
-    const rates = [1.0, 0.92, 1.06];
+    this._trackIdx = ((Math.trunc(idx) % 3) + 3) % 3 || 0;
     const freqs = [9600, 6200, 11400];
-    if (this.bgmSrc) {
-      try {
-        this.bgmSrc.playbackRate.value = rates[this._trackIdx];
-      } catch {
-        /* ignore */
-      }
-    }
     if (this.musicFilter && this.ctx) {
       this.musicFilter.frequency.setTargetAtTime(freqs[this._trackIdx], this.ctx.currentTime, 0.12);
     }
+    this.startBgmLoop();
   }
 
   set muted(val: boolean) {
@@ -160,9 +152,7 @@ export class SalonAudio {
       const t = this.ctx.currentTime;
       this.musicBus.gain.cancelScheduledValues(t);
       this.musicBus.gain.setTargetAtTime(val ? 0.0 : 0.42 * this._bgmVolume, t, 0.14);
-      if (!val && !this.bgmSrc && this.buffers.has('turntable_lofi')) {
-        this.startBgmLoop();
-      }
+      if (!val) this.startBgmLoop();
     }
     if (this.ctx && this.ambientBus) {
       const t = this.ctx.currentTime;
@@ -181,7 +171,21 @@ export class SalonAudio {
     }
   }
 
-  private ensureContext(): AudioContext | null {
+  // App suspension and the player's persistent mute preference are independent.
+  setForeground(active: boolean): void {
+    this.foreground = active;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.masterGain) this.masterGain.gain.value = active ? .92 : 0;
+    try {
+      const op = active ? ctx.resume?.() : ctx.suspend?.();
+      op?.catch(() => {}); // some mini-game implementations return void
+    } catch { /* retry audio focus on the next tap */ }
+    if (active) this.startBgmLoop();
+  }
+
+  private ensureContext(synthesis = true): AudioContext | null {
+    if (!this.foreground) return null;
     if (!this.ctx) {
       try {
         if (typeof wx !== 'undefined' && typeof wx.createWebAudioContext === 'function') {
@@ -191,17 +195,20 @@ export class SalonAudio {
           if (Ctor) this.ctx = new Ctor();
         }
         if (this.ctx) {
-          const comp = this.ctx.createDynamicsCompressor();
-          comp.threshold.value = -10;
-          comp.knee.value = 8;
-          comp.ratio.value = 6;
-          comp.attack.value = 0.004;
-          comp.release.value = 0.18;
-
           this.masterGain = this.ctx.createGain();
           this.masterGain.gain.value = 0.92;
-          this.masterGain.connect(comp);
-          comp.connect(this.ctx.destination);
+          const comp = this.ctx.createDynamicsCompressor?.();
+          if (comp) {
+            comp.threshold.value = -10;
+            comp.knee.value = 8;
+            comp.ratio.value = 6;
+            comp.attack.value = 0.004;
+            comp.release.value = 0.18;
+            this.masterGain.connect(comp);
+            comp.connect(this.ctx.destination);
+          } else {
+            this.masterGain.connect(this.ctx.destination);
+          }
 
           this.sfxBus = this.ctx.createGain();
           this.sfxBus.gain.value = this._muted ? 0.0 : 0.95 * this._sfxVolume;
@@ -212,14 +219,18 @@ export class SalonAudio {
           this.voiceBus.connect(this.masterGain);
 
           // Warm vinyl shelf filter on turntable BGM so ASMR foley transients cut cleanly on top
-          const lp = this.ctx.createBiquadFilter();
-          lp.type = 'lowpass';
-          lp.frequency.value = [9600, 6200, 11400][this._trackIdx] ?? 9600;
-          this.musicFilter = lp;
           this.musicBus = this.ctx.createGain();
           this.musicBus.gain.value = this._muted ? 0.0 : 0.42 * this._bgmVolume;
-          this.musicBus.connect(lp);
-          lp.connect(this.masterGain);
+          const lp = this.ctx.createBiquadFilter?.();
+          if (lp) {
+            lp.type = 'lowpass';
+            lp.frequency.value = [9600, 6200, 11400][this._trackIdx] ?? 9600;
+            this.musicFilter = lp;
+            this.musicBus.connect(lp);
+            lp.connect(this.masterGain);
+          } else {
+            this.musicBus.connect(this.masterGain);
+          }
 
           // Dedicated coastal ambient soundscape bus (gentle ocean surf / rainy-mint patter, 0 KB bundle cost!)
           this.ambientBus = this.ctx.createGain();
@@ -232,27 +243,31 @@ export class SalonAudio {
       }
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.ctx && ['suspended', 'interrupted'].includes(this.ctx.state)) {
+      try { this.ctx.resume?.()?.catch(() => {}); } catch { /* retry on next gesture */ }
     }
 
     if (this.ctx && !this.decodingStarted) {
       this.decodingStarted = true;
       void this.decodeAllSamples(this.ctx);
+      this.startBgmLoop();
     }
 
+    // Keep sample playback working on reduced mini-game audio implementations.
+    if (synthesis && this.ctx && (!this.ctx.createOscillator || !this.ctx.createBiquadFilter || !this.ctx.createBuffer)) return null;
     return this.ctx;
   }
 
   private async decodeAllSamples(ctx: AudioContext): Promise<void> {
     const jobs = Object.entries(SFX_BASE64).map(async ([name, b64]) => {
       try {
-        const ab = decodeBase64ToArrayBuffer(b64);
-        const audioBuf = await ctx.decodeAudioData(ab);
+        const ab = decodeBase64(b64).buffer;
+        // Mini-games may lack atob and use the callback-only Web Audio API.
+        const audioBuf = await new Promise<AudioBuffer>((resolve, reject) => {
+          ctx.decodeAudioData(ab, resolve, reject)?.then(resolve, reject);
+        });
         this.buffers.set(name, audioBuf);
-        if (name === 'turntable_lofi' && !this.bgmSrc) {
-          this.startBgmLoop();
-        }
+        if (name === 'turntable_lofi') this.startBgmLoop();
       } catch {
         /* ignore decode failure on unsupported runtime */
       }
@@ -263,21 +278,43 @@ export class SalonAudio {
   private startBgmLoop(): void {
     const ctx = this.ctx;
     const bus = this.musicBus;
-    const buf = this.buffers.get('turntable_lofi');
-    if (!ctx || !bus || !buf || this.bgmSrc) return;
+    const track = this._trackIdx;
+    if (!ctx || !bus || !this.foreground || this._muted || track === this.playingTrack) return;
+    const key = track === 0 ? 'turntable_lofi' : 'vinyl_' + track;
+    const buf = this.buffers.get(key);
     try {
+      if (!buf) {
+        if (track && !this.rendering.has(track)) {
+          const record = ctx.createBuffer(1, vinylLength(track), VINYL_HZ);
+          this.rendering.add(track);
+          void renderVinyl(track, record.getChannelData(0)).then(() => {
+            this.buffers.set(key, record);
+            if (track === this._trackIdx) this.startBgmLoop();
+          }).catch(() => {}).finally(() => this.rendering.delete(track));
+        }
+        return;
+      }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
-      src.playbackRate.value = [1.0, 0.92, 1.06][this._trackIdx] ?? 1.0;
       const fadeGain = ctx.createGain();
       const t = ctx.currentTime;
       fadeGain.gain.setValueAtTime(0.0001, t);
-      fadeGain.gain.linearRampToValueAtTime(1.0, t + 0.9);
+      fadeGain.gain.linearRampToValueAtTime(1, t + (this.bgmSrc ? .38 : .9));
       src.connect(fadeGain);
       fadeGain.connect(bus);
+      if (this.bgmSrc && this.bgmFade) {
+        const fade = this.bgmFade.gain;
+        const level = fade.value;
+        fade.cancelScheduledValues(t);
+        fade.setValueAtTime(level, t);
+        fade.linearRampToValueAtTime(0, t + .32);
+        this.bgmSrc.stop(t + .33);
+      }
       src.start(t);
       this.bgmSrc = src;
+      this.bgmFade = fadeGain;
+      this.playingTrack = track;
     } catch {
       /* ignore */
     }
@@ -314,7 +351,7 @@ export class SalonAudio {
   }
 
   private startAmbientBed(ctx: AudioContext): void {
-    if (this.ambientStarted || !this.ambientBus) return;
+    if (this.ambientStarted || !this.ambientBus || !ctx.createBiquadFilter || !ctx.createOscillator) return;
     this.ambientStarted = true;
     try {
       const loopBuf = this.getAmbientNoiseBuffer(ctx);
@@ -386,10 +423,7 @@ export class SalonAudio {
   }
 
   unlock(): void {
-    const ctx = this.ensureContext();
-    if (ctx && !this._muted && !this.bgmSrc && this.buffers.has('turntable_lofi')) {
-      this.startBgmLoop();
-    }
+    this.ensureContext(false);
   }
 
   playTitleBeat(beat: number): void {
@@ -402,8 +436,8 @@ export class SalonAudio {
   }
 
   private playSample(prefix: string, gain = 0.85, rate = 1.0, delay = 0, jitter = 0.055): boolean {
-    if (this._muted) return false;
-    const ctx = this.ensureContext();
+    if (this._muted || !this._sfxVolume) return false;
+    const ctx = this.ensureContext(false);
     if (!ctx || !this.sfxBus) return false;
 
     const list = this.variantsByPrefix.get(prefix);
@@ -542,7 +576,7 @@ export class SalonAudio {
 
   private playVoiceClip(key: string, priority: number, gain = 0.95, delay = 0): boolean {
     if (this._muted || this._sfxVolume <= 0.01) return false;
-    const ctx = this.ensureContext();
+    const ctx = this.ensureContext(false);
     if (!ctx || !this.voiceBus) return false;
     const buf = this.buffers.get(key);
     if (!buf) return false;

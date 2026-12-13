@@ -87,6 +87,18 @@ describe('rewarded ad gate', () => {
     expect(await second).toBe('cancelled');
   });
 
+  it('preserves a verified reward when the host disposes the video on close', async () => {
+    const ad = setupWeChat();
+    ad.offClose.mockImplementation(() => { throw new Error('already detached'); });
+    ad.destroy.mockImplementation(() => { throw new Error('already disposed'); });
+    const result = showRewardedAd();
+    await Promise.resolve();
+    ad.onClose.mock.calls[0][0]({ isEnded: true });
+    expect(await result).toBe('completed');
+    expect(ad.offError).toHaveBeenCalledOnce();
+    expect(ad.destroy).toHaveBeenCalledOnce();
+  });
+
   it('retries one unloaded WeChat video and fails closed without its close callback', async () => {
     vi.useFakeTimers();
     const ad = setupWeChat();

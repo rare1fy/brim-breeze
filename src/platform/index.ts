@@ -7,8 +7,8 @@ export const G: any = typeof GameGlobal !== 'undefined' ? GameGlobal : globalThi
 export const HAS_DOM: boolean =
   typeof document !== 'undefined' &&
   typeof document.createElement === 'function' &&
-  typeof wx === 'undefined' &&
-  typeof tt === 'undefined';
+  !(typeof wx !== 'undefined' && wx?.createCanvas) &&
+  !(typeof tt !== 'undefined' && tt?.createCanvas);
 
 export type VibeLevel = 'light' | 'medium' | 'heavy';
 
@@ -33,12 +33,13 @@ export interface Platform {
   now(): number;
   raf(cb: (t: number) => void): number;
   onResize(fn: (w: number, h: number, dpr: number) => void): void;
+  onForegroundChange(fn: (active: boolean) => void): void;
   onPointer(fn: (type: 'down' | 'move' | 'up' | 'cancel', pt: PlatformPointerEvent) => void): void;
   onKey(fn: (type: 'down' | 'up', code: string) => void): void;
   vibrate(level: VibeLevel): void;
   safeArea(): SafeArea;
   readStore(key: string): string | null;
-  writeStore(key: string, val: string): void;
+  writeStore(key: string, val: string): boolean;
 }
 
 export function makeCanvas(w: number, h: number): any {
@@ -62,9 +63,24 @@ export const VIBE = { on: true };
 let lastVibe = 0;
 
 export function initPlatform(): Platform {
-  const raw = createPlatform();
+  const raw = createPlatform({ autoSize: false });
   const canvas = raw.createCanvas();
   const mini = raw.name === 'wx' ? wx : raw.name === 'tt' ? tt : null;
+  let foreground = !HAS_DOM || !document.hidden;
+  const listeners = new Set<(active: boolean) => void>();
+  const setForeground = (active: boolean) => {
+    if (active === foreground) return;
+    foreground = active;
+    for (const fn of listeners) fn(active);
+  };
+  if (mini) {
+    mini.onHide?.(() => setForeground(false));
+    mini.onShow?.(() => setForeground(true));
+  } else if (HAS_DOM) {
+    document.addEventListener('visibilitychange', () => setForeground(!document.hidden));
+    window.addEventListener('pagehide', () => setForeground(false));
+    window.addEventListener('pageshow', () => setForeground(!document.hidden));
+  }
 
   let cssW = raw.canvasSize().w;
   let cssH = raw.canvasSize().h;
@@ -84,8 +100,9 @@ export function initPlatform(): Platform {
     // When opened on a wide desktop screen, frame cleanly as a sleek centered mobile portrait phone viewport!
     // Note: WebGL drawing buffer size (`canvas.width/height`) is owned SOLELY by `renderer.setSize(w, h, false)`!
     if (vw > vh * 0.68) {
-      const targetH = Math.max(480, Math.min(vh - 20, 920));
-      const targetW = Math.max(320, Math.min(vw - 24, Math.min(448, Math.round(targetH * 0.485))));
+      // A short or landscape viewport must still expose the hand and tool dock.
+      const targetH = Math.max(2, Math.min(vh - 20, 920));
+      const targetW = Math.max(2, Math.min(vw - 24, 448, Math.round(targetH * 0.485)));
       cssW = targetW;
       cssH = targetH;
       canvas.style.position = 'fixed';
@@ -141,6 +158,10 @@ export function initPlatform(): Platform {
         : Math.min(2, Math.max(1, raw.dpr())),
     now: () => raw.now(),
     raf: (cb) => raw.raf(cb),
+    onForegroundChange(fn) {
+      listeners.add(fn);
+      fn(foreground);
+    },
     onResize: (fn) => {
       const fire = () => {
         cachedSafe = null;
@@ -157,16 +178,29 @@ export function initPlatform(): Platform {
       }
     },
     onPointer: (fn) => {
+      // A second finger cannot steal an active tray, let go of it or trigger a tool.
+      let active: PlatformPointerEvent | null = null;
+      const cancel = () => {
+        if (!active) return;
+        const pt = active;
+        active = null;
+        fn('cancel', { ...pt, type: 'cancel' });
+      };
+      listeners.add(visible => { if (!visible) cancel(); });
       if (!HAS_DOM || typeof window === 'undefined') {
         raw.onPointer((ev) => {
-          fn(ev.type, { ...ev, pointerType: 'touch' });
+          if (!foreground) return;
+          if (ev.type === 'cancel' && ev.id === -1) return cancel();
+          if (ev.type === 'down' ? active !== null : ev.id !== active?.id) return;
+          const pt = { ...ev, pointerType: 'touch' };
+          active = ev.type === 'down' || ev.type === 'move' ? pt : null;
+          fn(ev.type, pt);
           return true;
         });
         return;
       }
 
       // Rock-solid single-finger pointer capture for desktop mouse + mobile touch (iOS Safari / Android Chrome / WeChat)
-      let activeId: number | null = null;
       const toEv = (e: PointerEvent, type: 'down' | 'move' | 'up' | 'cancel'): PlatformPointerEvent => {
         const r = canvas.getBoundingClientRect();
         return {
@@ -180,26 +214,28 @@ export function initPlatform(): Platform {
       };
 
       const onDown = (e: PointerEvent) => {
-        if (e.target !== canvas && e.target !== document.body && e.target !== document.documentElement) return;
-        // Self-heal stale pointer locks (e.g. OS gesture / alt-tab lost pointerup) when a new primary tap arrives!
-        if (activeId !== null && activeId !== e.pointerId && !e.isPrimary) return;
-        activeId = e.pointerId;
+        if (!foreground || e.button !== 0 || !e.isPrimary || active) return;
+        active = toEv(e, 'down');
         try {
           canvas.setPointerCapture(e.pointerId);
         } catch {
           /* best effort */
         }
         if (e.cancelable) e.preventDefault();
-        fn('down', toEv(e, 'down'));
+        fn('down', active);
       };
       const onMove = (e: PointerEvent) => {
-        if (activeId !== null && e.pointerId !== activeId) return;
-        if (activeId !== null && e.cancelable) e.preventDefault();
-        fn('move', toEv(e, 'move'));
+        if (!foreground || (active ? e.pointerId !== active.id : e.pointerType !== 'mouse')) return;
+        const pt = toEv(e, 'move');
+        if (active) {
+          active = pt;
+          if (e.cancelable) e.preventDefault();
+        }
+        fn('move', pt);
       };
       const onEnd = (type: 'up' | 'cancel') => (e: PointerEvent) => {
-        if (activeId !== null && e.pointerId !== activeId) return;
-        activeId = null;
+        if (active?.id !== e.pointerId) return;
+        active = null;
         try {
           if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
         } catch {
@@ -208,25 +244,24 @@ export function initPlatform(): Platform {
         if (e.cancelable) e.preventDefault();
         fn(type, toEv(e, type));
       };
-      const resetStalePointer = () => {
-        activeId = null;
-      };
 
       canvas.addEventListener('pointerdown', onDown, { passive: false });
       window.addEventListener('pointermove', onMove, { passive: false });
       window.addEventListener('pointerup', onEnd('up'), { passive: false });
       window.addEventListener('pointercancel', onEnd('cancel'), { passive: false });
-      window.addEventListener('blur', resetStalePointer);
-      document.addEventListener('visibilitychange', resetStalePointer);
+      canvas.addEventListener('lostpointercapture', e => { if (active?.id === e.pointerId) cancel(); });
+      window.addEventListener('blur', cancel);
     },
     onKey: (fn) => {
       if (HAS_DOM && typeof window !== 'undefined') {
-        window.addEventListener('keydown', (e) => fn('down', e.code));
+        window.addEventListener('keydown', (e) => {
+          if (foreground && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) fn('down', e.code);
+        });
         window.addEventListener('keyup', (e) => fn('up', e.code));
       }
     },
     vibrate: (level: VibeLevel) => {
-      if (!VIBE.on) return;
+      if (!VIBE.on || !foreground) return;
       try {
         if (mini?.vibrateShort) {
           mini.vibrateShort({ type: level });
@@ -274,11 +309,13 @@ export function initPlatform(): Platform {
       try {
         if (mini?.setStorageSync) {
           mini.setStorageSync(key, val);
-          return;
+          return true;
         }
-        if (typeof localStorage !== 'undefined') localStorage.setItem(key, val);
+        if (typeof localStorage === 'undefined') return false;
+        localStorage.setItem(key, val);
+        return true;
       } catch {
-        /* ignore */
+        return false;
       }
     },
   };

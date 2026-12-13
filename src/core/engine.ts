@@ -330,9 +330,6 @@ export class PuzzleEngine {
       if (remQ > 0) {
         // Prioritize unfinished quotas strongly; boost even more in Act 3 cleanup
         weightCopies = inEndgameCleanup ? 7 + Math.min(3, remQ) : 5;
-      } else if (inEndgameCleanup) {
-        // Completed/distractor SKU in Act 3: keep tiny presence only if half-built stack sits on board to clear cleanly
-        weightCopies = onBoard >= 3 ? 2 : 1;
       } else {
         // Mid-game distractor / completed quota keeps board tension without drowning real objectives
         weightCopies = onBoard >= 3 ? 2 : 1;
@@ -390,15 +387,13 @@ export class PuzzleEngine {
       sum += traySkus.length;
     }
 
-    // Clamp excess over wave.outputNum[1]
-    if (sum > wave.outputNum[1]) {
-      let excess = sum - wave.outputNum[1];
-      for (let i = 0; i < rawTrays.length && excess > 0; i++) {
-        while (rawTrays[i].length > 1 && excess > 0) {
-          rawTrays[i].pop();
-          excess--;
-        }
-      }
+    // The last tray alone cannot absorb a shortfall when both earlier draws
+    // were small. Top up the smallest tray without adding extra dish types.
+    while (sum < wave.outputNum[0]) {
+      const shortest = rawTrays.reduce((a, b) => a.length <= b.length ? a : b);
+      if (shortest.length >= wave.outputMax) break;
+      shortest.push(shortest[shortest.length - 1]);
+      sum++;
     }
 
     // Tunable fair anti-starvation assist driven by level.assistBias (0..1):
@@ -422,8 +417,11 @@ export class PuzzleEngine {
             emptyCount <= 2 && assist >= 0.55
               ? Math.min(3, Math.max(2, tray.length))
               : Math.min(2, tray.length);
-          while (tray.length < replaceN) tray.push(helpSku);
-          for (let i = 0; i < replaceN; i++) tray[i] = helpSku;
+          while (tray.length < replaceN && sum < wave.outputNum[1]) {
+            tray.push(helpSku);
+            sum++;
+          }
+          for (let i = 0; i < Math.min(tray.length, replaceN); i++) tray[i] = helpSku;
           tray.sort(this.compareDishes);
           // Second-tray gentle boost reserved for cozy/Easy & forgiving Medium (never trivially bails out Hard/Boss!)
           if ((emptyCount <= 2 && assist >= 0.52) || (emptyCount <= 3 && assist >= 0.76)) {
@@ -433,6 +431,24 @@ export class PuzzleEngine {
             tray2.sort(this.compareDishes);
           }
         }
+      }
+    }
+
+    while (sum > wave.outputNum[1]) {
+      const longest = rawTrays.reduce((a, b) => a.length >= b.length ? a : b);
+      if (longest.length <= 1) break;
+      longest.pop();
+      sum--;
+    }
+
+    // Never spend a full hand waiting for an outstanding order. Preserve
+    // scripted openings, wave progression and any rescue in the first tray.
+    if (totalQuotaRem && !rawTrays.some(tray => tray.some(sku => this.getRemainingQuota(s, sku)))) {
+      const missing = pool.find(sku => this.getRemainingQuota(s, sku));
+      if (missing) {
+        const tray = rawTrays[HAND_SIZE - 1];
+        tray[0] = missing;
+        tray.sort(this.compareDishes);
       }
     }
 
@@ -455,6 +471,24 @@ export class PuzzleEngine {
       }
     }
     return n;
+  }
+
+  /** A move is safe if it wins or leaves space and a hand for the next turn. */
+  hasSafePlacement(): boolean {
+    const s = this.state;
+    if (s.status !== 'playing') return false;
+    const hand = s.hand.filter(t => !t.used && t.items.length);
+    if (!hand.length) return false;
+    const canDeal = s.dealIndex < (this.level.scriptedDeals?.length ?? 0)
+      || (!this.level.strictScript && this.getActiveWave(s) !== null);
+    if (this.countEmptySlots() > 1 && (hand.length > 1 || canDeal)) return true;
+    for (const row of s.grid) for (const cell of row) {
+      if (cell.kind !== 'empty') continue;
+      for (const tray of hand) {
+        if (this.executePlaceOnState(cloneSnapshot(s), tray.index, cell.row, cell.col).status !== 'lost') return true;
+      }
+    }
+    return false;
   }
 
   private countPlacedTrays(s: GameSnapshot): number {
@@ -651,7 +685,7 @@ export class PuzzleEngine {
 
   /** Tool 1: Smash a placed tray, ribbon ice cooler, or glass cloche open into an empty slot. */
   useToolSmash(row: number, col: number): MoveResult | null {
-    if (this.state.status !== 'playing' || this.state.tools.smash <= 0) return null;
+    if (this.level.strictScript || this.state.status !== 'playing' || this.state.tools.smash <= 0) return null;
     const cell = this.state.grid[row]?.[col];
     if (!cell) return null;
     if (cell.kind !== 'placed' && cell.kind !== 'giftbox' && cell.kind !== 'chargelock') return null;
@@ -707,10 +741,36 @@ export class PuzzleEngine {
     if (this.state.status !== 'playing' || this.state.tools.reroll <= 0) return null;
     if (this.level.strictScript) return null;
 
-    this.undoStack.push(cloneSnapshot(this.state));
+    const before = cloneSnapshot(this.state);
     const s = this.state;
+    if (!this.dealNextHand(s, true)) {
+      this.state = before;
+      return null;
+    }
+
+    // A reroll on the last free seat must leave a real way out. Verify the
+    // full cascade because a matching adjacent stack may itself be jammed.
+    if (this.countEmptySlots() === 1 && !this.hasSafePlacement()) {
+      const tray = s.hand.reduce((a, b) => a.items.length <= b.items.length ? a : b);
+      const items = tray.items;
+      let rescued = false;
+      for (const sku of this.findNearCompleteSkus(s)) {
+        for (let count = items.length; count >= 1; count--) {
+          tray.items = items.slice(0, count).map(({ uid }) => ({ uid, sku }));
+          if (this.hasSafePlacement()) {
+            rescued = true;
+            break;
+          }
+        }
+        if (rescued) break;
+      }
+      if (!rescued) {
+        this.state = before;
+        return null;
+      }
+    }
+    this.undoStack.push(before);
     s.tools.reroll--;
-    this.dealNextHand(s, true);
 
     return {
       action: 'reroll',
@@ -728,8 +788,8 @@ export class PuzzleEngine {
 
   /** Tool 3: Clear an entire column of placed trays, ribbon ice coolers, and glass cloches. */
   useToolClearCol(col: number): MoveResult | null {
-    if (this.state.status !== 'playing' || this.state.tools.clearCol <= 0) return null;
-    if (col < 0 || col >= this.state.cols) return null;
+    if (this.level.strictScript || this.state.status !== 'playing' || this.state.tools.clearCol <= 0) return null;
+    if (!Number.isInteger(col) || col < 0 || col >= this.state.cols) return null;
 
     let anyTarget = false;
     for (let r = 0; r < this.state.rows; r++) {

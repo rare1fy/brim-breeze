@@ -10,7 +10,8 @@ const development = process.argv.includes('--dev');
 const output = development ? 'dist-wx-dev' : 'dist-wx';
 const outDir = path.join(rootDir, output);
 
-fs.rmSync(outDir, { recursive: true, force: true });
+// Replace only generated files. Developer Tools stores the AppID and private
+// project preferences alongside them and a rebuild must leave those intact.
 fs.mkdirSync(outDir, { recursive: true });
 
 const wxPlugin = {
@@ -42,21 +43,26 @@ await esbuild.build({
 
 // Copy subsetted rounded Chinese WOFF2 font for WeChat wx.loadFont()
 const fontSrc = path.join(rootDir, 'public/fonts/BrimBreezeRounded-Bold.woff2');
-let fontBytes = 0;
-if (fs.existsSync(fontSrc)) {
-  const fontOutDir = path.join(outDir, 'fonts');
-  fs.mkdirSync(fontOutDir, { recursive: true });
-  const fontDst = path.join(fontOutDir, 'BrimBreezeRounded-Bold.woff2');
-  fs.copyFileSync(fontSrc, fontDst);
-  fontBytes = fs.statSync(fontDst).size;
-}
+const fontOutDir = path.join(outDir, 'fonts');
+fs.mkdirSync(fontOutDir, { recursive: true });
+const fontDst = path.join(fontOutDir, 'BrimBreezeRounded-Bold.woff2');
+fs.copyFileSync(fontSrc, fontDst);
+const fontBytes = fs.statSync(fontDst).size;
+if (!fontBytes) throw new Error('Missing BrimBreezeRounded font');
+
+// WebGLRenderer installs context-loss handlers during construction, before
+// the first frame. Some Mini Game canvases do not implement DOM listeners.
+const adapter = esbuild.transformSync(
+  fs.readFileSync(path.join(rootDir, 'src/vendor/pxui/platform/minigame-adapter.js'), 'utf8'),
+  { minify: true, target: 'es2015' },
+).code;
 
 const gameJs = `// WeChat Mini-Game Entry for 《满盘啦！》
+${adapter}
 if (typeof GameGlobal !== 'undefined' && typeof wx !== 'undefined') {
-  if (!GameGlobal.canvas) GameGlobal.canvas = wx.createCanvas();
   if (typeof GameGlobal.Image === 'undefined' && typeof wx.createImage === 'function') {
     GameGlobal.Image = function () { return wx.createImage(); };
-    globalThis.Image = GameGlobal.Image;
+    if (typeof globalThis !== 'undefined') globalThis.Image = GameGlobal.Image;
   }
   if (typeof wx.loadFont === 'function') {
     try {
@@ -81,8 +87,9 @@ fs.writeFileSync(
   ),
   'utf8',
 );
-fs.writeFileSync(
-  path.join(outDir, 'project.config.json'),
+const projectPath = path.join(outDir, 'project.config.json');
+if (!fs.existsSync(projectPath)) fs.writeFileSync(
+  projectPath,
   JSON.stringify(
     {
       description: '《满盘啦！》微信小游戏包',
@@ -104,10 +111,21 @@ fs.writeFileSync(
 );
 
 const stat = fs.statSync(path.join(outDir, 'game.bundle.js'));
-const totalBytes = stat.size + fontBytes;
+function packageSize(dir) {
+  let size = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (dir === outDir && /^project\.(private\.)?config\.json$/.test(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) throw new Error('Unexpected symlink in WeChat output: ' + file);
+    size += entry.isDirectory() ? packageSize(file) : fs.statSync(file).size;
+  }
+  return size;
+}
+const totalBytes = packageSize(outDir);
 const kb = (stat.size / 1024).toFixed(1);
 const totalKb = (totalBytes / 1024).toFixed(1);
-console.log(`[wx] Built ${output}/game.bundle.js (${kb} KB) + font (${(fontBytes / 1024).toFixed(1)} KB) = ${totalKb} KB — limit 4096 KB`);
-if (totalBytes > 4 * 1024 * 1024) {
+const otherKb = ((totalBytes - stat.size - fontBytes) / 1024).toFixed(1);
+console.log(`[wx] Built ${output}/game.bundle.js (${kb} KB) + font (${(fontBytes / 1024).toFixed(1)} KB) + other (${otherKb} KB) = ${totalKb} KB — limit <4096 KB`);
+if (totalBytes >= 4 * 1024 * 1024) {
   throw new Error(`WeChat main package exceeded 4MB limit (${totalKb} KB)`);
 }

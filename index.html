@@ -20,6 +20,17 @@
       display: grid; place-items: center; overflow: hidden;
     }
     #sea-loader[hidden] { display: none; }
+    #sea-loader.failed { pointer-events: auto; }
+    #sea-loader.failed div {
+      background: #fff7df; border: 4px solid #fffdf6; border-radius: 30px;
+      padding: 26px; width: min(88%, 330px); text-align: center;
+      color: #593c28; line-height: 1.65; font-weight: 700;
+    }
+    #sea-loader.failed button {
+      display: block; margin: 20px auto 0; padding: 10px 32px;
+      border-radius: 36px; border: none; background: #127568; color: white;
+      font: inherit; cursor: pointer;
+    }
     #sea-loader.boot { background: radial-gradient(ellipse at 50% 0%, #85ead1, transparent 72%), linear-gradient(#49cbbf,#168ea4); }
     .tide-mark { position: relative; width: clamp(112px,34vw,150px); aspect-ratio: 1; }
     .tide-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }

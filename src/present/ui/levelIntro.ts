@@ -10,11 +10,11 @@ import {
   drawRoundedText,
   roundRectPath,
   setRoundedFont,
-  SKU_NB3_SPRITE,
   type BrimSpriteId,
   type BrimSpriteKit,
 } from './spriteKit';
 import { easeOutBack, easeOutCubic, easeOutQuart, jellyWave } from './uiMotion';
+import { drawDish, drawOrderStrip } from './orderStrip';
 
 export type IntroTier = 'normal' | 'hard' | 'super_hard';
 export type IntroPhase = 'idle' | 'enter' | 'hold' | 'fly' | 'done';
@@ -132,6 +132,7 @@ export class LevelIntroController {
   chapter = 1;
   subtitle = '';
   moveLimitTotal: number | null = null;
+  private orderDetails: LevelDef['quotas'] = [];
   clock = 0;
   phaseT = 0;
   totalT = 0;
@@ -245,10 +246,12 @@ export class LevelIntroController {
 
     const totalNeed = Math.max(1, level.quotas.reduce((s, q) => s + q.need, 0));
 
-    if (useModeB && level.quotas.length >= 2) {
-      const pair = level.quotas.slice(0, 2);
-      for (let i = 0; i < pair.length; i++) {
-        const q = pair[i];
+    // Daily orders can have mandatory coolers as well. Keep both win conditions visible.
+    const byDish = useModeB && initialBoxes === 0 && level.quotas.length >= 2;
+    this.orderDetails = byDish ? [] : level.quotas;
+    if (byDish) {
+      for (let i = 0; i < level.quotas.length; i++) {
+        const q = level.quotas[i];
         const info = SKU_BY_ID[q.sku];
         const key = `sku:${q.sku}`;
         this.slotReveal.set(key, 0);
@@ -258,7 +261,7 @@ export class LevelIntroController {
           sku: q.sku,
           count: q.need,
           label: info?.name ?? '特色点单',
-          horizonTheme: i === 0 ? 'peach_coral' : 'sky_mint',
+          horizonTheme: i === 0 ? 'peach_coral' : i === 2 ? 'sand_gold' : 'sky_mint',
           trailColorA: i === 0 ? '#f69e8a' : '#39c6b4',
           trailColorB: '#ffe272',
           cardX: viewW * (i === 0 ? 0.34 : 0.66),
@@ -269,7 +272,7 @@ export class LevelIntroController {
           ctrlY: viewH * 0.25,
           toX: viewW * (i === 0 ? 0.48 : 0.80),
           toY: 56,
-          flightDelay: i * 0.11,
+          flightDelay: i * Math.min(0.11, 0.18 / (level.quotas.length - 1)),
           flightT: 0,
           launched: false,
           landed: false,
@@ -574,11 +577,9 @@ export class LevelIntroController {
       it.launchY = it.cardY;
       it.toX = tx;
       it.toY = ty;
-      // Graceful outward S-curve arc so the two comet streams separate cleanly like a fountain!
-      const sideSign = this.items.length === 1 ? 1 : i === 0 ? -1 : 1;
+      const sideSign = this.items.length === 1 ? 1 : i * 2 / (this.items.length - 1) - 1;
       it.ctrlX = (it.launchX + tx) * 0.5 + sideSign * Math.min(64, viewW * 0.14);
       it.ctrlY = Math.min(it.launchY, ty) + (it.launchY - ty) * 0.36;
-      it.flightDelay = i * 0.11;
       it.flightT = 0;
       it.launched = false;
       it.landed = false;
@@ -801,7 +802,10 @@ export class LevelIntroController {
     if (this.phase === 'enter' || this.phase === 'hold' || (this.phase === 'fly' && this.bannerExitT < 0.995)) {
       const exitE = this.phase === 'fly' ? easeOutCubic(this.bannerExitT) : 0;
       const masterAlpha = 1 - exitE;
-      const exitLiftY = -exitE * 20 * s;
+      // On very short screens, keep the final order row above the continue button.
+      const clearance = this.orderDetails.length && this.tier !== 'normal'
+        ? Math.max(0, 440 * s - H * .575) : 0;
+      const exitLiftY = -exitE * 20 * s - clearance;
       const exitScale = 1 - exitE * 0.14;
 
       ctx.save();
@@ -814,7 +818,15 @@ export class LevelIntroController {
       } else {
         promptAnchorY = this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
       }
-      this.drawTapToContinuePrompt(ctx, W, H, s, promptAnchorY, exitLiftY);
+      if (this.orderDetails.length) {
+        const w = (this.orderDetails.length * 72 + 14) * s;
+        ctx.save();
+        ctx.globalAlpha *= easeOutCubic(clamp01((this.totalT - .22) / .24));
+        drawOrderStrip(ctx, kit, skuIcons, this.orderDetails, (W - w) / 2, promptAnchorY - 16 * s, w, 38 * s);
+        ctx.restore();
+        promptAnchorY += 52 * s;
+      }
+      this.drawTapToContinuePrompt(ctx, W, H, s, promptAnchorY, -exitE * 20 * s);
       ctx.restore();
     }
 
@@ -959,7 +971,7 @@ export class LevelIntroController {
     });
     drawRoundedText(ctx, it.label, 0, cardH * 0.362, {
       weight: 800,
-      size: cardH * 0.080,
+      size: Math.max(11.5, cardH * 0.080),
       color: '#6b4d38',
       maxWidth: cardW * 0.84,
     });
@@ -1045,12 +1057,7 @@ export class LevelIntroController {
     } else if (it.kind === 'cooler') {
       kit.drawContain(ctx, 'icon_goal_cooler', cx, cy, sz * 1.04, sz * 0.90);
     } else if (it.sku) {
-      const sp = SKU_NB3_SPRITE[it.sku];
-      if (sp && kit.get(sp)) {
-        kit.drawContain(ctx, sp, cx, cy, sz, sz);
-      } else if (skuIcons?.[it.sku]) {
-        ctx.drawImage(skuIcons[it.sku], cx - sz * 0.5, cy - sz * 0.5, sz, sz);
-      }
+      drawDish(ctx, kit, skuIcons, it.sku, cx, cy, sz);
     }
   }
 
@@ -1150,7 +1157,7 @@ export class LevelIntroController {
       const pillY = ribbonY + ribH * 0.42 + 16 * s;
       const pillU = clamp01((this.totalT - 0.08) / 0.28);
       const pillPop = easeOutBack(pillU, 1.6);
-      const pw = 148 * s;
+      const pw = 178 * s;
       const ph = 30 * s;
       ctx.save();
       ctx.globalAlpha *= Math.min(1, pillU / 0.35);
@@ -1189,7 +1196,7 @@ export class LevelIntroController {
       ctx.closePath();
       ctx.fill();
 
-      drawRoundedText(ctx, `本关限 ${this.moveLimitTotal} 步`, 10 * s, 0.5 * s, {
+      drawRoundedText(ctx, `限 ${this.moveLimitTotal} 步 · 清空桌面`, 10 * s, 0.5 * s, {
         weight: 900,
         size: 13.8 * s,
         color: '#784218',
@@ -1199,15 +1206,15 @@ export class LevelIntroController {
 
     // 2. Twin (or Single) Organic Cream Nook Miles+ Peanut-Pebble Goal Cards
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 148 * s : 134 * s, W * (n === 1 ? 0.41 : 0.36));
+    const gap = Math.min(18 * s, W * (n > 2 ? 0.018 : 0.045));
+    const cardW = Math.min(n === 1 ? 148 * s : 134 * s, W * (n === 1 ? 0.41 : 0.36), (W * .945 - (n - 1) * gap) / n);
     const cardH = cardW / kit.aspect('intro_card_pebble_cream');
     const cardY = ribbonY + ribH * 0.42 + extraCardShift + cardH * 0.5 + 14 * s;
-    const gap = Math.min(18 * s, W * 0.045);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
-      const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.052 : 0.052;
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .052;
       const cardU = clamp01((this.totalT - (0.10 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,
@@ -1226,9 +1233,10 @@ export class LevelIntroController {
 
     // 3. Minimal crisp ACNH 4-point diamond sparkles anchored relative to card group
     const tw = 0.68 + 0.32 * Math.sin(this.clock * 5.4);
-    drawFourPointDiamond(ctx, cx - cardW * 0.96, cardY + cardH * 0.32, 10.5 * s * tw, '#fffdf5', 0, 0.92);
-    drawFourPointDiamond(ctx, cx + cardW * 0.96, cardY - cardH * 0.34, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
-    drawFourPointDiamond(ctx, cx + cardW * 1.08, cardY - cardH * 0.14, 7.2 * s * tw, '#f6c93b', 0, 0.90);
+    const edge = n > 2 ? W * .456 : cardW * .96;
+    drawFourPointDiamond(ctx, cx - edge, cardY + cardH * 0.32, 10.5 * s * tw, '#fffdf5', 0, 0.92);
+    drawFourPointDiamond(ctx, cx + edge, cardY - cardH * 0.34, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, cx + edge + 8 * s, cardY - cardH * 0.14, 7.2 * s * tw, '#f6c93b', 0, 0.90);
     return cardY + cardH * 0.5 * exitScale + 36 * s;
   }
 
@@ -1339,15 +1347,15 @@ export class LevelIntroController {
 
     // 2. Twin Cream Nook Miles+ Goal Stamp Cards popping cleanly beneath the coral sweep band
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 140 * s : 124 * s, W * 0.34);
+    const gap = Math.min(16 * s, W * (n > 2 ? .018 : .042));
+    const cardW = Math.min(n === 1 ? 140 * s : 124 * s, W * 0.34, (W * .945 - (n - 1) * gap) / n);
     const cardH = cardW / kit.aspect('intro_card_pebble_cream');
     const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.40 + 8 * s;
-    const gap = Math.min(16 * s, W * 0.042);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
-      const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.052 : 0.052;
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .052;
       const cardU = clamp01((this.totalT - (0.20 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,
@@ -1502,15 +1510,15 @@ export class LevelIntroController {
 
     // 2. Two Prominent Butter-Yellow Diagonal-Striped Nook Miles+ Goal Cards!
     const n = this.items.length;
-    const cardW = Math.min(n === 1 ? 142 * s : 128 * s, W * 0.35);
+    const gap = Math.min(18 * s, W * (n > 2 ? .018 : .045));
+    const cardW = Math.min(n === 1 ? 142 * s : 128 * s, W * 0.35, (W * .945 - (n - 1) * gap) / n);
     const cardH = cardW / kit.aspect('intro_card_pebble_yellow');
     const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.46 + 12 * s;
-    const gap = Math.min(18 * s, W * 0.045);
 
     for (let i = 0; i < n; i++) {
       const it = this.items[i];
-      const offsetX = n === 1 ? 0 : (i === 0 ? -1 : 1) * (cardW * 0.5 + gap * 0.5);
-      const tilt = n === 1 ? -0.025 : i === 0 ? -0.056 : 0.056;
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .056;
       const cardU = clamp01((this.totalT - (0.24 + i * 0.08)) / 0.30);
       this.drawGoalStampCard(
         ctx,

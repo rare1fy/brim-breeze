@@ -11,6 +11,7 @@ import type { RoundRewards } from '../../core/roundRewards';
 import { drawAdModal, drawVideoBadge, type AdSession } from './adModal';
 import * as THREE from 'three';
 import { starChest } from '../../core/lobbyRewards';
+import { getStarTargets } from '../../core/levels';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
@@ -30,7 +31,6 @@ import {
   BrimSpriteKit,
   drawRoundedText,
   roundRectPath,
-  SKU_NB3_SPRITE,
   type BrimSpriteId,
 } from './spriteKit';
 import { drawRichText } from './richText';
@@ -39,9 +39,10 @@ import { easeOutBack, easeOutCubic, jellyWave, UiMotionController } from './uiMo
 import { LevelIntroController, type IntroGoalItem } from './levelIntro';
 import { TideTransition } from './tideTransition';
 import { NarratorOverlayController } from './narratorOverlay';
+import { drawDish, drawOrderStrip } from './orderStrip';
 
 export type { HitRegion, UiScreenId };
-export type GoalTipKind = 'pack' | 'cooler' | 'moves' | `sku:${SkuId}`;
+export type GoalTipKind = 'pack' | 'cooler' | 'moves' | 'stars' | `sku:${SkuId}`;
 
 export interface TutorialOverlayState {
   active: boolean;
@@ -61,6 +62,7 @@ export interface IdleHintState {
 }
 
 export interface HudRenderState {
+  progress: MetaRenderState['progress'];
   screen: UiScreenId;
   returnScreen: 'lobby' | 'gameplay';
   clock: number;
@@ -147,7 +149,6 @@ export class SalonHud {
   private lastLowSpacePt: [number, number] | null = null;
 
   private skuIcons: Record<SkuId, HTMLCanvasElement> | null = null;
-  private orderSlots: SkuId[] = [];
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private primaryGoalCenter: [number, number] = [206, 92];
   private coolerGoalCenter: [number, number] | null = null;
@@ -284,6 +285,7 @@ export class SalonHud {
   }
 
   startIntro(level: LevelDef, initialBoxes: number, useModeB: boolean): void {
+    this.clearGoalTipImmediate();
     this.intro.start(level, initialBoxes, useModeB, this.uiW, this.uiH);
     this.dirty = true;
   }
@@ -325,7 +327,7 @@ export class SalonHud {
       const p = this.coolerGoalCenter ?? [this.uiW * 0.80, Math.max(40, this.uiSafe.top + 32)];
       return [p[0], p[1] + 24];
     }
-    if (kind === 'moves') {
+    if (kind === 'moves' || kind === 'stars') {
       const p = this.moveLimitCenter ?? [Math.max(58, this.uiW * 0.16), Math.max(76, this.uiSafe.top + 68)];
       return [p[0], p[1] + 18];
     }
@@ -398,6 +400,10 @@ export class SalonHud {
     this.dirty = true;
   }
 
+  private canShowNarrator(st: HudRenderState): boolean {
+    return !this.goalTip && !st.bannerToast && !st.activeTool && !this.vfx.hasCheer();
+  }
+
   /** Steps Level Intro choreography, Shiba Narrator transitions, and smooth HUD overlay envelopes (ZERO hard cuts!). */
   stepOverlays(dt: number, st: HudRenderState): void {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
@@ -406,7 +412,7 @@ export class SalonHud {
       if ((!this.tide.revealing || this.tide.progress >= 0.42) && this.intro.update(cdt, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH)) {
         this.dirty = true;
       }
-      if (this.narrator.update(cdt)) {
+      if ((!this.narrator.getCurrentId() || this.canShowNarrator(st)) && this.narrator.update(cdt)) {
         this.dirty = true;
       }
       if (this.goalTip) {
@@ -450,6 +456,7 @@ export class SalonHud {
     // Smooth continuous FTUE board glow & drag arc fade (waits cleanly until intro banner lifts!)
     const wantFtue =
       st.screen === 'gameplay' &&
+      !wantTool &&
       !!st.tutorial?.active &&
       !this.intro.isBlockingBoardInput() &&
       this.intro.phase !== 'fly';
@@ -532,7 +539,7 @@ export class SalonHud {
     this.uiScale = w > 425 ? w / 390 : w < 350 ? w / 360 : 1.0;
     this.uiW = w / this.uiScale;
     this.uiH = h / this.uiScale;
-    this.dpr = Math.min(2, Math.max(1, dpr));
+    this.dpr = Math.min(__DEV__ ? 3 : 2, Math.max(1, dpr));
     this.safe = safe;
     this.uiSafe = {
       top: safe.top / this.uiScale,
@@ -702,7 +709,7 @@ export class SalonHud {
         this.intro.draw(ctx, W, H, this.kit, this.skuIcons);
       }
       // 3.8 ABSOLUTE HIGHEST Z-LAYER: Non-Interrupting Animal Narrator (店长阿柴 + 说话气泡 strictly above all HUD/VFX/guides!)
-      if (this.narrator.isActive()) {
+      if (this.narrator.isActive() && this.canShowNarrator(st)) {
         const padX = Math.max(10, Math.min(14, W * 0.028));
         this.narrator.draw(ctx, W, H, this.goalHudBottomY + 6, padX, this.kit, gameplayHits);
       }
@@ -724,16 +731,16 @@ export class SalonHud {
     }
 
     // Friendly banner toast inside gameplay with smooth elastic slide-in/fade-out + rich-text bouncy keywords!
-    if (!isModalOverGameplay && st.bannerToast && st.bannerToast.alpha > 0.02) {
+    if (!isModalOverGameplay && !this.goalTip && st.bannerToast && st.bannerToast.alpha > 0.02) {
       const a = Math.min(1, st.bannerToast.alpha);
       const liftY = (1 - a) * -12;
       const sc = 0.92 + 0.08 * a;
       ctx.save();
       ctx.globalAlpha = a;
-      const tw = Math.min(W * 0.84, 312);
-      const th = 42;
+      const tw = Math.min(W * 0.90, 336);
+      const th = 46;
       const tx = (W - tw) * 0.5;
-      const ty = Math.max(this.uiSafe.top + 88, H * 0.24) + liftY;
+      const ty = Math.max(this.goalHudBottomY + 6, H * 0.235) + liftY;
       ctx.translate(W * 0.5, ty + th * 0.5);
       ctx.scale(sc, sc);
       ctx.translate(-W * 0.5, -(ty + th * 0.5));
@@ -746,7 +753,9 @@ export class SalonHud {
         align: 'center',
         valign: 'middle',
         maxWidth: tw - 26,
-        maxLines: 1,
+        maxLines: 2,
+        lineHeight: 16,
+        preferBalancedTwoLines: true,
         clock: st.clock,
         keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
       });
@@ -758,6 +767,7 @@ export class SalonHud {
 
   private toMetaState(st: HudRenderState): MetaRenderState {
     return {
+      progress: st.progress,
       screen: st.screen,
       returnScreen: st.returnScreen,
       clock: st.clock,
@@ -822,8 +832,7 @@ export class SalonHud {
     const useModeB =
       !isFtue &&
       (st.goalDisplayOverride === 'modeB' ||
-        (st.goalDisplayOverride !== 'modeA' &&
-          (st.level.archetype === 'order' || (!hasCoolers && st.level.quotas.length >= 2 && st.level.id > 1))));
+        (st.goalDisplayOverride !== 'modeA' && !hasCoolers && st.level.quotas.length >= 2 && st.level.id > 1));
 
     this.coolerGoalCenter = null;
     const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
@@ -843,22 +852,47 @@ export class SalonHud {
     if (!hideInteractiveChrome) {
       this.drawTopHudLivelyB(ctx, barLeft, maxBarW, rowY, lvText, totalGoalDone, totalGoalNeed, hasCoolers, useModeB, st, hits);
 
-      // Finite-move puzzle badge (`剩 N 步`, aligned cleanly beneath `[⏸][第N关]`, hidden on unlimited levels!)
+      // One stable position per order. Stars are a soft move target, never a loss condition.
       const moveLimit = this.computeMoveLimit(st.level, st.snap);
+      const sc = Math.max(.88, Math.min(1.04, maxBarW / 368));
+      const pillY = rowY + Math.round(53 * sc);
+      const rowHeight = 30 * sc;
       this.moveLimitCenter = null;
+      const rowX = barLeft + 111 * sc;
       if (moveLimit) {
-        const sc = Math.max(0.84, Math.min(1.06, maxBarW / 386));
-        const pillY = rowY + Math.round(44 * sc);
         this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock, hits);
         this.moveLimitCenter = [barLeft + 48 * sc, pillY + 15 * sc];
-        this.goalHudBottomY = Math.max(this.goalHudBottomY, pillY + Math.round(34 * sc));
-      } else if (totalGoalNeed - totalGoalDone <= 2 && !isFtue && !this.intro.isActive() && !this.narrator.isActive() && !this.goalTip) {
-        this.drawClosingGoals(ctx, st, barLeft, this.goalHudBottomY, maxBarW);
+      } else if (!isFtue && !this.intro.isBlockingBoardInput()) {
+        this.drawStarTarget(ctx, st, barLeft, pillY, sc, hits);
+      }
+      if (!isFtue && !this.intro.isBlockingBoardInput()) {
+        const closing = !moveLimit && !this.intro.isActive() && !this.narrator.isActive() && !this.goalTip
+          ? this.motion.getClosingGoals(st.level, st.snap) : null;
+        const details = useModeB ? st.level.quotas.slice(2) : st.level.quotas;
+        const space = barLeft + maxBarW - rowX;
+        if (closing) {
+          this.drawClosingGoals(ctx, closing, rowX, pillY + rowHeight / 2, space);
+        } else if (details.length) {
+          const w = Math.min(space, (details.length * 66 + 10) * sc);
+          const x = rowX + (space - w) * .5;
+          ctx.save();
+          ctx.globalAlpha *= this.intro.getHudSlotReveal(useModeB ? `sku:${details[0].sku}` : 'primary');
+          drawOrderStrip(ctx, this.kit, this.skuIcons, details, x, pillY, w, rowHeight, {
+            done: sku => this.motion.getDisplayedSkuDone(sku, st.snap.quotaDone[sku] ?? 0),
+            bounce: sku => 1 + .16 * jellyWave(this.motion.getSkuCardBounce(sku), 2.3, 4.4),
+            onSlot: (sku, cx, width) => {
+              this.goalChipCenters[sku] = [cx, pillY + rowHeight / 2];
+              hits.push({ id: 'goal_tip', payload: `sku:${sku}`, x: cx - width / 2, y: pillY - 2, w: width, h: rowHeight + 6 });
+            },
+          });
+          ctx.restore();
+        }
+        this.goalHudBottomY = pillY + rowHeight;
       }
     }
 
     // FTUE On-Board Glow & Drag Arc cleanly faded (NEVER hard-blinks!)
-    if (!hideInteractiveChrome && st.tutorial?.active && this.ftueArcAlpha > 0.01) {
+    if (!hideInteractiveChrome && st.tutorial?.active && !st.activeTool && this.ftueArcAlpha > 0.01) {
       this.drawFtueBoardGuide(ctx, st, this.ftueArcAlpha);
     }
 
@@ -921,20 +955,29 @@ export class SalonHud {
     const shownTool = st.activeTool ?? this.lastActiveTool;
     if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && (shownTool === 'smash' || shownTool === 'clearCol')) {
       const isHammer = shownTool === 'smash';
-      const hintW = Math.min(W * 0.83, isHammer ? 288 : 260);
+      const hintW = Math.min(W * 0.92, isHammer ? 310 : 292);
       const hintH = isShort ? 32 : 38;
       const hintY = dockY - hintH - 12 + (1 - easeOutBack(this.toolHintAlpha, 1.25)) * 6;
       ctx.save();
       ctx.globalAlpha *= this.toolHintAlpha;
       this.kit.drawPill(ctx, 'pill_secondary_cream', (W - hintW) / 2, hintY, hintW, hintH, 0.32);
       const copy = isHammer
-        ? '选{amber:冰桶}或{teal:托盘} · 再点锤子取消'
-        : '选一列清除 · 再点{teal:魔棒}取消';
+        ? '点{amber:冰桶}、玻璃罩或托盘 · 再点{teal:锤子}取消'
+        : '点一列清除 · {coral:不计订单} · 再点{teal:魔棒}取消';
       drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.46, {
         weight: 800, keywordWeight: 900, size: isShort ? 13 : 14, baseColor: '#5a3d29',
         align: 'center', valign: 'middle', maxWidth: hintW - 26, maxLines: 1, clock: st.clock,
       });
       ctx.restore();
+    }
+    if (!hideInteractiveChrome && st.selectedTray >= 0 && !shownTool && !st.tutorial?.active) {
+      const w = Math.min(237, W * .68);
+      const h = isShort ? 28 : 32;
+      const y = dockY - h - 7;
+      this.kit.drawPill(ctx, 'pill_secondary_cream', (W - w) / 2, y, w, h, .32);
+      drawRoundedText(ctx, '点空格放下 · 再点托盘取消', W / 2, y + h * .46, {
+        weight: 900, size: 13, color: '#17695d',
+      });
     }
 
     const tools: Array<{
@@ -979,6 +1022,23 @@ export class SalonHud {
       },
     ];
 
+    if (st.level.strictScript) {
+      tools.length = 1;
+      const trays = st.snap.grid.reduce((n, row) => n + row.filter(c => c.kind === 'placed').length, 0);
+      const x = dockX + btnW + dockGap;
+      const w = dockW - btnW - dockGap;
+      const cy = dockY + btnH * .48;
+      ctx.save();
+      ctx.globalAlpha *= 1 - dockSoften * .5;
+      this.kit.drawPill(ctx, 'pill_secondary_cream', x, cy - btnH * .41, w, btnH * .82, .32);
+      drawRoundedText(ctx, `清空桌面 · 桌上 ${trays} 盘`, x + w * .5, cy - btnH * .15, {
+        weight: 900, size: 15, color: '#5a3d29',
+      });
+      drawRoundedText(ctx, '托盘固定，可自由撤回', x + w * .5, cy + btnH * .13, {
+        weight: 800, size: 12, color: '#17695d',
+      });
+      ctx.restore();
+    }
     for (let i = 0; i < tools.length; i++) {
       const t = tools[i];
       const refill = t.count === 0 && t.id !== 'undo' && st.rewards.canRefill(t.id.slice(5) as ToolId);
@@ -999,19 +1059,16 @@ export class SalonHud {
         ctx.shadowColor = 'rgba(66, 42, 20, 0.24)';
         ctx.shadowBlur = 9;
         ctx.shadowOffsetY = 3;
+        if (highlighted && this.toolHintAlpha > 0) {
+          // The old ring sprite also contained a second count badge.
+          const pad = (2 + Math.sin(st.clock * 6) * .8) * this.toolHintAlpha;
+          roundRectPath(ctx, bx - pad, by - pad, drawBtnW + pad * 2, btnH + pad * 2, btnH * .5 + pad);
+          ctx.fillStyle = `rgba(242, 105, 86, ${this.toolHintAlpha})`;
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+        }
         this.kit.draw(ctx, 'tool_pebble_wave_blank', bx, by, drawBtnW, btnH);
         ctx.shadowColor = 'transparent';
-        if (highlighted && this.toolHintAlpha > 0) {
-          const haloPulse = 1 + Math.sin(st.clock * 6.0) * 0.045;
-          this.kit.drawContain(
-            ctx,
-            'tool_active_coral_ring',
-            btnCx,
-            btnCy,
-            drawBtnW * 1.18 * haloPulse,
-            btnH * 1.18 * haloPulse, 0, this.toolHintAlpha,
-          );
-        }
 
         const icSize = Math.min(drawBtnW * 0.54, btnH * 0.54);
         ctx.save();
@@ -1186,9 +1243,33 @@ export class SalonHud {
     hits.push({ id: 'goal_tip', x: x - 4, y: y - 4, w: w + 8, h: h + 8, payload: 'moves' });
   }
 
-  private drawClosingGoals(ctx: CanvasRenderingContext2D, st: HudRenderState, x: number, y: number, barW: number): void {
-    const goals = this.motion.getClosingGoals(st.level, st.snap);
-    if (!goals) return;
+  private drawStarTarget(ctx: CanvasRenderingContext2D, st: HudRenderState, x: number, y: number, s: number, hits: HitRegion[]): void {
+    const { par3, par2 } = getStarTargets(st.level);
+    const moves = st.snap.moves;
+    // A hammer or wand can finish the last cooler without another placement.
+    const needTray = st.level.quotas.some(q => (st.snap.quotaDone[q.sku] ?? 0) < q.need);
+    const nextMove = moves + (needTray ? 1 : 0);
+    const stars = nextMove <= par3 ? 3 : nextMove <= par2 ? 2 : 1;
+    const label = stars === 1 ? `${moves} 步` : `${moves}/${stars === 3 ? par3 : par2} 步`;
+    const w = 104 * s;
+    const h = 30 * s;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    this.moveLimitCenter = [cx, cy];
+    this.motion.withButtonTransform(ctx, 'goal_tip:stars', cx, cy, () => {
+      this.kit.drawPill(ctx, 'pill_secondary_cream', x, y, w, h, .32);
+      for (let i = 0; i < 3; i++) {
+        this.kit.drawContain(ctx, i < stars ? 'icon_star_filled' : 'icon_star_empty',
+          x + (13 + i * 12) * s, cy - (i === 1 ? 2.8 : .3) * s, 14.5 * s, 14.5 * s);
+      }
+      drawRoundedText(ctx, label, x + 71 * s, cy - .6 * s, {
+        weight: 900, size: 12.4 * s, color: '#684629', maxWidth: 50 * s,
+      });
+    });
+    hits.push({ id: 'goal_tip', payload: 'stars', x: x - 3, y: y - 3, w: w + 6, h: h + 6 });
+  }
+
+  private drawClosingGoals(ctx: CanvasRenderingContext2D, goals: (SkuId | 'cooler')[], x: number, cy: number, barW: number): void {
     const [first, second] = goals;
     let text = '还差 2 盒';
     if (goals.length === 1) {
@@ -1199,18 +1280,22 @@ export class SalonHud {
       text = '还差 1 盒和 1 个冰桶';
     }
     const iconsW = goals.length * 22;
-    const w = Math.min(barW * 0.58, 26 + iconsW + text.replace(/ /g, '').length * 13 + 8);
+    const w = Math.min(barW, 26 + iconsW + text.replace(/ /g, '').length * 13 + 8);
     const t = Math.min(this.motion.goalCardBounceT, this.motion.coolerCardBounceT);
     const scale = 1 + 0.06 * jellyWave(t, 2, 4);
     ctx.save();
-    ctx.translate(x + w / 2, y + 12);
+    const cx = x + barW / 2;
+    ctx.translate(cx, cy);
     ctx.scale(scale, scale);
     ctx.translate(-w / 2, 0);
     this.kit.drawPill(ctx, 'pill_secondary_cream', 0, -14, w, 28, 0.32);
     goals.forEach((goal, i) => {
-      const cx = 21 + i * 22;
-      if (goal === 'cooler') this.kit.drawContain(ctx, 'icon_goal_cooler', cx, -1, 23, 22);
-      else this.drawSkuPortrait(ctx, goal, cx, -1, 23);
+      const px = 21 + i * 22;
+      if (goal === 'cooler') this.kit.drawContain(ctx, 'icon_goal_cooler', px, -1, 23, 22);
+      else {
+        this.drawSkuPortrait(ctx, goal, px, -1, 23);
+        if (!this.goalChipCenters[goal]) this.goalChipCenters[goal] = [cx - w / 2 + px, cy];
+      }
     });
     drawRoundedText(ctx, text, (w + iconsW) * 0.5, -1, {
       size: 13, weight: 900, color: goals.length === 1 ? '#b75025' : '#17695d', maxWidth: w - iconsW - 24,
@@ -1220,12 +1305,7 @@ export class SalonHud {
 
   /** Renders a crisp miniature SKU portrait (NB3 painted or live 3D icon). */
   private drawSkuPortrait(ctx: CanvasRenderingContext2D, sku: SkuId, cx: number, cy: number, sz: number): void {
-    const nb3Id = SKU_NB3_SPRITE[sku];
-    if (nb3Id && this.kit.get(nb3Id)) {
-      this.kit.drawContain(ctx, nb3Id, cx, cy, sz, sz);
-    } else if (this.skuIcons?.[sku]) {
-      ctx.drawImage(this.skuIcons[sku], cx - sz * 0.5, cy - sz * 0.5, sz, sz);
-    }
+    drawDish(ctx, this.kit, this.skuIcons, sku, cx, cy, sz);
   }
 
   /** Hand-painted NB3 recessed toasted-sand clay groove + mathematically concentric spring-animated tiled striped fill! */
@@ -1397,22 +1477,8 @@ export class SalonHud {
 
     if (useModeB) {
       // Mode B+ Lively Bespoke NB3 Peach-Coral & Seafoam-Mint Order Cards (locked native ratios!)
-      // Keep each order in its own slot until delivery and its bounce have finished.
-      // On undo, a previously completed order may need to rejoin the visible pair.
-      const quotas = st.level.quotas;
-      if (!st.snap.moves || this.orderSlots.length === 0 || this.orderSlots.some(id => !quotas.some(q => q.sku === id))) {
-        this.orderSlots = quotas.slice(0, 2).map(q => q.sku);
-      }
-      if (quotas.length > 2 && !this.vfx.hasActiveArcs()) {
-        for (let i = 0; i < this.orderSlots.length; i++) {
-          const id = this.orderSlots[i];
-          const current = quotas.find(q => q.sku === id)!;
-          if ((st.snap.quotaDone[id] ?? 0) < current.need || this.motion.getSkuCardBounce(id) < 1) continue;
-          const next = quotas.find(q => !this.orderSlots.includes(q.sku) && (st.snap.quotaDone[q.sku] ?? 0) < q.need);
-          if (next) this.orderSlots[i] = next.sku;
-        }
-      }
-      const pair = this.orderSlots.map(id => quotas.find(q => q.sku === id)!);
+      // Other dishes have their own compact slots, so a delivery or undo never relocates a target.
+      const pair = st.level.quotas.slice(0, 2);
       const sprites: [BrimSpriteId, BrimSpriteId] = ['hud_bplus_order_coral', 'hud_bplus_goal_mint'];
       const asp0 = this.kit.aspect(sprites[0]);
       const asp1 = this.kit.aspect(sprites[1]);
@@ -1554,33 +1620,16 @@ export class SalonHud {
         });
 
         this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, smoothFrac, trailFrac);
-        const starMarks = [0.36, 0.67, 0.96];
-        for (let si = 0; si < 3; si++) {
-          const sFrac = starMarks[si];
-          const lit = smoothFrac >= sFrac - 0.012;
-          const stPop = this.motion.starPopT[si];
-          const starSc = stPop < 1 ? 1 + jellyWave(stPop, 2.2, 3.8) * 0.56 : 1;
-          const starRot = stPop < 1 ? jellyWave(stPop, 2.4, 4.2) * 0.35 : 0;
-          this.kit.drawContain(
-            ctx,
-            lit ? 'icon_star_filled' : 'icon_star_empty',
-            pX + pW * sFrac,
-            progY + progH * 0.5,
-            14.5 * s * starSc,
-            14.5 * s * starSc,
-            starRot,
-          );
-        }
 
         // Generous 50x42px 6-Pack Tray Goal Icon POPPING OUT over the upper-left curve!
         ctx.save();
-        ctx.translate(-leftW * 0.5 + 12 * s, -2 * s);
+        ctx.translate(-leftW * 0.5 + 14.5 * s, -2 * s);
         ctx.rotate(-0.07 + iconSway + gWave * 0.22);
         ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
         ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
         ctx.shadowBlur = 6;
         ctx.shadowOffsetY = 2;
-        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 52 * s, 42 * s);
+        this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, 46 * s, 38 * s);
         ctx.restore();
 
         ctx.save();
@@ -1796,8 +1845,8 @@ export class SalonHud {
     const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
 
     let title = '打包目标';
-    let badgeText = `${totalDone}/${totalNeed} 盘`;
-    let richCopy = '相邻托盘同款自动聚拢，\n凑满{amber:6个相同}即自动打包{teal:1盘}！';
+    let badgeText = `${this.motion.getDisplayedGoalDone(totalDone)}/${totalNeed} 盒`;
+    let richCopy = '上下左右同款凑满{amber:6 份}打包一盒。\n只算{teal:订单还需要的}餐品哦！';
     let waveCol = '#c8f0e6';
     let borderCol = '#7fd2c0';
     let badgeBg = '#24b49f';
@@ -1809,19 +1858,26 @@ export class SalonHud {
 
     if (tip.kind === 'cooler') {
       title = '绑带海滩冰桶';
-      badgeText = `${openedCoolers}/${totalCoolers} 个`;
-      richCopy = '在冰桶{teal:四周相邻格}满6打包，\n即可{coral:震开1层绑带}腾出空位！';
+      badgeText = `${this.motion.getDisplayedCoolersOpened(openedCoolers)}/${totalCoolers} 个`;
+      richCopy = '在冰桶{teal:上下左右}打包，\n每次{coral:解开一层绑带}，斜角不算。';
       waveCol = '#fae8b6';
       borderCol = '#e7b848';
       badgeBg = '#e49a22';
       wellBg = '#fcf2d8';
       iconMode = { type: 'sprite', id: 'icon_goal_cooler' };
+    } else if (tip.kind === 'stars') {
+      const { par2, par3 } = getStarTargets(st.level);
+      title = '通关星级';
+      badgeText = `已用 ${st.snap.moves} 步`;
+      richCopy = `{amber:${par3} 步}内三星，{teal:${par2} 步}内两星。\n只算放盘，超过也能通关！`;
+      iconMode = { type: 'sprite', id: 'icon_star_filled' };
+      wellBg = '#fcf2d8';
     } else if (tip.kind === 'moves') {
       const ml = this.computeMoveLimit(st.level, st.snap);
       const rem = ml?.remaining ?? 0;
       title = '限定步数';
       badgeText = `剩 ${rem} 步`;
-      richCopy = `本关发牌固定，仅剩{coral:${rem}个托盘}，\n用完前完成目标，可随时{teal:撤回}！`;
+      richCopy = `还剩{coral:${rem}个托盘}，本关可自由撤回。\n完成订单后还要{teal:清空桌面}哦！`;
       waveCol = '#fccdc2';
       borderCol = '#ee7b6a';
       badgeBg = '#e45848';
@@ -1835,8 +1891,11 @@ export class SalonHud {
       const done = Math.min(need, st.snap.quotaDone[sku] ?? 0);
       const name = meta?.name ?? '特色点单';
       title = `${name}点单`;
-      badgeText = `${done}/${need} 盘`;
-      richCopy = `将{berry:${name}}聚拢凑满{amber:6份}，\n自动打包完成{teal:1份指定点单}！`;
+      const shown = this.motion.getDisplayedSkuDone(sku, done);
+      badgeText = `${shown}/${need} 盒`;
+      richCopy = shown === need
+        ? '这份订单{teal:已完成}！再打包同款\n能得分，但不会增加订单进度。'
+        : `同款上下左右相邻，{amber:6 份}装一盒。\n这份订单还需要{teal:${need - shown} 盒}。`;
       waveCol = '#fddad0';
       borderCol = '#f09b84';
       badgeBg = '#e36e54';

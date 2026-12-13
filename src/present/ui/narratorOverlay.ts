@@ -5,6 +5,7 @@
 // - Renders using our 4 bespoke NB3 RGBA portraits of 店长阿柴 + live BrimBreezeRounded typography.
 
 import type { HitRegion } from './metaScreens';
+import type { GameSnapshot, LevelDef } from '../../core/types';
 import {
   drawRoundedText,
   roundRectPath,
@@ -26,6 +27,44 @@ export interface NarratorMessage {
   canSkip?: boolean;
   /** Seconds before gently tucking away automatically (0 or omitted = persistent until replaced/dismissed). */
   autoHideSec?: number;
+}
+
+/** The player can pick any tray, use a tool, or undo. Only advertise the two
+ * guaranteed packs while both the link and the exact matching portions exist. */
+export function getTutorialStep(snap: Readonly<GameSnapshot>): 0 | 1 | null {
+  if (snap.status !== 'playing' || snap.grid[1]?.[1]?.kind !== 'empty') return null;
+  const step = snap.moves;
+  if (step !== 0 && step !== 1) return null;
+  if (step === 1 && !snap.quotaDone.rose_martini) return null;
+  const tray = snap.hand[step];
+  const dish = step === 0 ? 'rose_martini' : 'berry_cake';
+  const target = snap.grid[1][step === 0 ? 0 : 2];
+  if (target?.kind !== 'placed' || !tray || tray.used || tray.items.some(it => it.sku !== dish)) return null;
+  const matching = target.slots.filter(it => it?.sku === dish).length;
+  return matching + tray.items.length === 6 ? step : null;
+}
+
+function openingTip(level: LevelDef, snap: Readonly<GameSnapshot>): string | null {
+  if (level.strictScript) return null; // Fixed deals have persistent instructions beside undo.
+  if (level.id === 2) return '把左下{amber:双色盘}放到{teal:正中间}。一手打包两盒，直接拿到{coral:3 连击}！';
+  const cells = snap.grid.flat();
+  const layers = Math.max(...cells.map(c => c.boxLayers));
+  const cloches = cells.some(c => c.kind === 'chargelock');
+  if (level.id === 3 && layers) return '在冰桶的{teal:上、下、左、右}打包，就能解开{amber:一层绑带}。斜角不算哦！';
+  if (level.id === 4 && layers === 2) return '中间有{amber:双层冰桶}，要在旁边打包{coral:两次}。也可以用{teal:碎盘锤}直接打开！';
+  if (level.id === 8 && cells.some(c => c.kind === 'adlock')) {
+    return '点{teal:播放图标}看完广告，能多用{amber:一个空位}。不看也能完成订单！';
+  }
+  if ((level.id === 6 || level.visit?.number === 3) && cloches) {
+    return '在{teal:任意位置}打包，所有{blue:玻璃罩}都减 1。数字归零就能放托盘啦！';
+  }
+  if (level.id === 10 && layers === 3) return '这次有{amber:三层冰桶}！在旁边打包{coral:三次}，就能腾出中间的空格。';
+  if (level.difficulty !== 'hard' && level.difficulty !== 'super_hard') return null;
+  if (cloches && layers) return '在{amber:冰桶}旁打包，既能解开绑带，又能让{blue:玻璃罩}的数字减 1！';
+  if (cloches) return '在{teal:任意位置}打包都能揭开{blue:玻璃罩}。先凑齐最接近 6 份的那盘吧！';
+  if (layers > 1) return `最厚的{amber:冰桶}有 ${layers} 层绑带。每次在旁边打包，就能解开{coral:一层}！`;
+  if (layers) return '先在{amber:冰桶}旁打包，腾出空格。多余的餐品也能{teal:解开绑带}哦！';
+  return null;
 }
 
 const MOOD_SPRITE: Record<NarratorMood, BrimSpriteId> = {
@@ -95,6 +134,44 @@ export class NarratorOverlayController {
 
   getCurrentId(): string | null {
     return this.state === 'hidden' || this.state === 'exiting' ? null : (this.activeMsg?.id ?? null);
+  }
+
+  showOpeningAdvice(level: LevelDef, snap: Readonly<GameSnapshot>, tutorialDone: boolean): void {
+    if (level.id === 1 && !tutorialDone) return this.syncTutorial(snap);
+    // Input unlocks while goals are in flight. Don't describe a board the player has already changed.
+    if (snap.moves || snap.status !== 'playing') return;
+    const text = openingTip(level, snap);
+    if (!text) return;
+    const challenge = level.id > 10 && !level.visit;
+    this.show({
+      id: `opening_${level.id}`, text, autoHideSec: 4.8,
+      mood: challenge ? 'alert' : 'guide', theme: challenge ? 'coral' : 'mint',
+    });
+  }
+
+  syncTutorial(snap: Readonly<GameSnapshot>): void {
+    const step = getTutorialStep(snap);
+    if (step === 0) {
+      this.show({
+        id: 'ftue_step1', mood: 'guide', theme: 'mint', canSkip: true,
+        text: '把{berry:左下的饮品}拖到{teal:发光格}。相邻同款自动合盘，满{amber:6 份}打包一盒！',
+      });
+    } else if (step === 1) {
+      this.show({
+        id: 'ftue_step2', mood: 'cheer', theme: 'gold', canSkip: true,
+        text: '再试试{berry:草莓蛋糕}！也可以先点{teal:下方托盘}，再点{amber:发光格}放下。',
+      });
+    } else if (snap.status === 'playing' && snap.moves <= 2) {
+      const packed = snap.totalPacks >= 2;
+      this.show({
+        id: packed ? 'ftue_step3' : 'ftue_free', mood: 'wink', theme: 'mint', autoHideSec: 4.2,
+        text: packed
+          ? '两盒都好啦！看上方的{teal:订单}，把剩下的饮品和蛋糕也{amber:打包}吧！'
+          : '把同款放在{teal:上下左右}，凑满{amber:6 份}打包。放错了可以点{coral:撤回}哦！',
+      });
+    } else if (this.getCurrentId()?.startsWith('ftue_')) {
+      this.dismiss();
+    }
   }
 
   /** Smoothly shows or updates a non-interrupting narrator message (ZERO hard cuts!). */

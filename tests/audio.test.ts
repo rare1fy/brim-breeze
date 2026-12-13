@@ -1,6 +1,108 @@
 import { SalonAudio } from '../src/audio/sfx';
+import { VINYL_HZ, renderVinyl, vinylLength } from '../src/audio/vinyl';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function audioHost() {
+  const gains: Array<{ value: number }> = [];
+  const clips: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; loop: boolean }> = [];
+  const context = {
+    currentTime: 1, state: 'suspended', sampleRate: VINYL_HZ, destination: {},
+    resume: vi.fn(() => { context.state = 'running'; }),
+    suspend: vi.fn(() => { context.state = 'suspended'; }),
+    createGain() {
+      const gain = {
+        value: 0, cancelScheduledValues() {},
+        setValueAtTime(n: number) { this.value = n; },
+        setTargetAtTime(n: number) { this.value = n; },
+        linearRampToValueAtTime(n: number) { this.value = n; },
+      };
+      gains.push(gain);
+      return { gain, connect: vi.fn() };
+    },
+    createBufferSource() {
+      const node = { loop: false, playbackRate: {}, start: vi.fn(), stop: vi.fn(), connect: vi.fn() };
+      clips.push(node);
+      return node;
+    },
+    createBuffer(_channels: number, length: number) {
+      const samples = new Float32Array(length);
+      return { getChannelData: () => samples };
+    },
+    decodeAudioData: vi.fn((bytes: ArrayBuffer, callback: (value: object) => void) => {
+      callback({ length: bytes.byteLength });
+    }),
+  };
+  vi.stubGlobal('wx', { createWebAudioContext: () => context });
+  vi.stubGlobal('atob', undefined);
+  return { context, clips, gains };
+}
 
 describe('SalonAudio studio foley & ambient suite', () => {
+  it('supports callback decoding, synchronous resume and interruption without changing user settings', async () => {
+    const { context, clips, gains } = audioHost();
+    const audio = new SalonAudio();
+    audio.unlock();
+    await Promise.resolve();
+    expect(context.decodeAudioData.mock.calls[0][0].byteLength).toBeGreaterThan(0);
+    expect(clips.filter(c => c.loop)).toHaveLength(1);
+    expect(() => audio.playUiTap()).not.toThrow();
+    audio.playPick();
+    const count = clips.length;
+    audio.setForeground(false);
+    audio.playPick();
+    expect(clips).toHaveLength(count);
+    expect(gains[0].value).toBe(0);
+    expect(context.state).toBe('suspended');
+    expect(audio.muted).toBe(false);
+    audio.muted = true;
+    audio.setForeground(true);
+    expect(context.state).toBe('running');
+    expect(audio.muted).toBe(true);
+    audio.setBgmVolume(.6);
+    expect(gains[1].value).toBeGreaterThan(0); // effects bus is audible again
+    audio.muted = true;
+    audio.setSfxVolume(.6);
+    expect(audio.muted).toBe(false);
+    expect(gains[3].value).toBeGreaterThan(0); // music bus is audible again
+  });
+
+  it('crossfades only to the last selected record, even after rapid changes', async () => {
+    vi.useFakeTimers();
+    const { clips } = audioHost();
+    const audio = new SalonAudio();
+    audio.unlock();
+    await Promise.resolve();
+    audio.setTrack(1);
+    audio.setTrack(2);
+    await vi.runAllTimersAsync();
+    const loops = clips.filter(c => c.loop);
+    expect(loops).toHaveLength(2);
+    expect(loops[0].stop).toHaveBeenCalledOnce();
+    expect(loops[1].stop).not.toHaveBeenCalled();
+    audio.setTrack(1);
+    expect(loops[1].stop).toHaveBeenCalledOnce();
+    expect(clips.filter(c => c.loop)).toHaveLength(3);
+  });
+
+  it.each([1, 2])('renders record %d at a stable level with a smooth loop point', async side => {
+    const pcm = new Float32Array(vinylLength(side));
+    await renderVinyl(side, pcm);
+    expect(pcm.length / VINYL_HZ).toBeGreaterThan(20);
+    let peak = 0;
+    let energy = 0;
+    for (const value of pcm) {
+      peak = Math.max(peak, Math.abs(value));
+      energy += value * value;
+    }
+    expect(peak).toBeLessThan(.95);
+    expect(Math.sqrt(energy / pcm.length)).toBeGreaterThan(.05);
+    expect(Math.abs(pcm[pcm.length - 1] - pcm[0])).toBeLessThan(.01);
+  });
+
   it('safely handles headless/Node runtime without AudioContext across all SFX cues', () => {
     const audio = new SalonAudio();
     expect(audio.muted).toBe(false);
