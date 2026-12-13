@@ -394,6 +394,7 @@ export class HoverPreviewLayer {
     color: new THREE.Color(0xffcd4d),
     transparent: true,
     opacity: 0.92,
+    depthTest: false, // Keep the dashes legible over tall drinks on the lifted tray.
     depthWrite: false,
   });
   private readonly haloMat = new THREE.MeshBasicMaterial({
@@ -520,13 +521,23 @@ export class HoverPreviewLayer {
       if (seen.has(k)) continue;
       seen.add(k);
 
-      const mid = lnk.from.clone().lerp(lnk.to, 0.5);
-      mid.y = Math.max(lnk.from.y, lnk.to.y) + 0.64;
-      const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(lnk.from.x, 0.44, lnk.from.z),
-        mid,
-        new THREE.Vector3(lnk.to.x, 0.44, lnk.to.z),
-      );
+      const dx = lnk.to.x - lnk.from.x;
+      const dz = lnk.to.z - lnk.from.z;
+      const span = Math.hypot(dx, dz);
+      if (!span) continue; // Slot compaction within one tray has no route.
+
+      // Height alone projects along a column. Bow the handle across the board
+      // chord, keeping the same arch when the flow reverses. A quadratic's
+      // midpoint gets half the offset, capped here for multi-cell cascades.
+      const direction = Math.sign(dx || dz);
+      const bend = direction * Math.min(dx ? 0.30 : 0.28, 0.44 / span);
+      const start = lnk.from.clone().setY(0.44);
+      const end = lnk.to.clone().setY(0.44);
+      const control = start.clone().lerp(end, 0.5);
+      control.x += dz * bend;
+      control.z -= dx * bend;
+      if (dx) control.y += 0.20;
+      const curve = new THREE.QuadraticBezierCurve3(start, control, end);
       const geo = new THREE.TubeGeometry(curve, 14, 0.032, 6, false);
       const mesh = new THREE.Mesh(geo, this.arcMat);
       mesh.renderOrder = 8;

@@ -272,6 +272,13 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
               r = l2 + (r - l2) * satMul;
               g = l2 + (g - l2) * satMul;
               b = l2 + (b - l2) * satMul;
+              if (id === 'crab') {
+                // Recover coral shell colour from the baked brown shading, leaving the bib and eyes alone.
+                const shell = THREE.MathUtils.smoothstep(r - g, 0.14, 0.34) * mask;
+                r += (1 - r) * 0.62 * shell;
+                g *= 1 - 0.18 * shell;
+                b *= 1 - 0.07 * shell;
+              }
             }
             d[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
             d[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
@@ -299,13 +306,34 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
       emissiveMap: tex,
       emissive: new THREE.Color(0xfffaf4),
       emissiveIntensity: id === 'crab' ? 0.10 : 0.085,
-      roughness: id === 'crab' ? 0.56 : 0.70,
+      roughness: id === 'crab' ? 0.29 : 0.70,
       metalness: 0.0,
-      envMapIntensity: id === 'crab' ? 0.42 : 0.36,
+      envMapIntensity: id === 'crab' ? 0.28 : 0.36,
     },
     0.08,
-    0.06,
+    id === 'crab' ? 0.01 : 0.06,
   );
+  if (id === 'crab') {
+    // The beach sun backlights the crab. Bounce a fraction of its weather-blended
+    // light onto the face and claws without relighting the entire beach.
+    const compile = mat.onBeforeCompile;
+    const key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + '_shell';
+    mat.onBeforeCompile = (shader, renderer) => {
+      compile.call(mat, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_begin>',
+        /* glsl */ `#include <lights_fragment_begin>
+        #if NUM_DIR_LIGHTS > 0
+          IncidentLight bounce;
+          bounce.visible = true;
+          bounce.direction = normalize(vec3(-0.68, 0.42, 0.9));
+          bounce.color = directionalLights[0].color * vec3(0.73, 0.68, 0.60);
+          RE_Direct(bounce, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        #endif`,
+      );
+    };
+  }
   matCache.set(id, mat);
   return mat;
 }

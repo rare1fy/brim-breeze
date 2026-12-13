@@ -143,8 +143,8 @@ function nigiri(): Dish {
     gloss.push({ geo: fan, color: s > 0 ? 0xf24932 : 0xff6540, ao: [.15, .216, .68, 1] });
   }
   const dish = finish(matte, gloss);
-  dish.matte.scale(.98, 1, 1).rotateY(.34);
-  dish.gloss!.scale(.98, 1, 1).rotateY(.34);
+  // Broaden the rice and prawn together, with the tail pointing into the deeper slot diagonal.
+  for (const geo of [dish.matte, dish.gloss!]) geo.scale(1, 1.12, 1.29).rotateY(.45);
   return dish;
 }
 
@@ -191,10 +191,11 @@ function pizza(): Dish {
     const edge = new THREE.Shape();
     edge.moveTo(-.021, -.149);
     edge.quadraticCurveTo(0, -.169, .021, -.149);
-    edge.lineTo(.131, .066);
+    edge.quadraticCurveTo(.091, -.034, .131, .066);
     edge.quadraticCurveTo(.146, .091, .115, .109);
     edge.quadraticCurveTo(0, .166, -.115, .109);
     edge.quadraticCurveTo(-.146, .091, -.131, .066);
+    edge.quadraticCurveTo(-.091, -.034, -.021, -.149);
     edge.closePath();
     const geo = new THREE.ExtrudeGeometry(edge, { depth: height - .017, bevelThickness: .0085,
       bevelSize: .008, bevelSegments: 2, curveSegments: 4 });
@@ -226,7 +227,10 @@ function pizza(): Dish {
   for (const [x, z, yaw] of [[-.007,.009,.77],[-.007,.009,2.05], [.018,.018,-.84]]) {
     matte.push({ geo: basil, color: 0x4da154, pos: [x,.073,z], rot: [0,yaw,.16] });
   }
-  return finish(matte, gloss);
+  // Deepen the slice and bring the wide crust forward to leave corner clearance when rotated.
+  const dish = finish(matte, gloss);
+  for (const geo of [dish.matte, dish.gloss!]) geo.scale(1.02, 1.42, 1.08).translate(0, 0, .017);
+  return dish;
 }
 
 export function buildSavoryMenu(): Record<SavoryId, Dish> {

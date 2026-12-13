@@ -72,6 +72,7 @@ describe('Island menu', () => {
       let triangles = 0;
       let floor = Infinity;
       let halfWidth = 0;
+      let halfDepth = 0;
       for (const geo of [matte, gloss]) {
         if (!geo) continue;
         const { position, normal, color } = geo.attributes;
@@ -82,15 +83,18 @@ describe('Island menu', () => {
         triangles += (geo.index?.count ?? position.count) / 3;
         for (let i = 0; i < position.count; i++) {
           floor = Math.min(floor, position.getY(i));
+          const x = position.getX(i), z = position.getZ(i);
           for (const yaw of [-0.37, -0.18, 0, 0.18, 0.37]) {
-            const x = position.getX(i) * Math.cos(yaw) + position.getZ(i) * Math.sin(yaw);
-            halfWidth = Math.max(halfWidth, Math.abs(x));
+            const c = Math.cos(yaw), s = Math.sin(yaw);
+            halfWidth = Math.max(halfWidth, Math.abs(x * c + z * s));
+            halfDepth = Math.max(halfDepth, Math.abs(z * c - x * s));
           }
         }
         geo.dispose();
       }
       expect(floor).toBeCloseTo(0, 3);
       expect(halfWidth).toBeLessThan(0.176);
+      expect(halfDepth).toBeLessThan(0.216);
       expect(triangles).toBeGreaterThan(0);
       expect(triangles).toBeLessThan(2000);
     }

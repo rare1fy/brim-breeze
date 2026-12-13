@@ -160,7 +160,11 @@ function watermelon(): Recipe {
   for (const [x,z] of [[0,-.10],[-.034,-.065],[.034,-.065],[-.07,-.032],[0,-.024],[.07,-.032]]) {
     pips.push({ geo: seed, color: 0x49202b, pos: [x,.086,z], scale: [.009,.005,.015], rot: [0,x*6,0] });
   }
-  return { matte: mergeSculptedGeos([slice,handle]), gloss: bakeAndMerge(pips) };
+  // Keep the seeds flush with the thicker ice and the stick seated inside the rind.
+  const matte = mergeSculptedGeos([slice,handle]);
+  const gloss = bakeAndMerge(pips);
+  for (const geo of [matte, gloss]) geo.scale(1.09, 1.42, 1.18);
+  return { matte, gloss };
 }
 
 /** Built once in the same scene units as the tray wells. +Z faces the player. */
