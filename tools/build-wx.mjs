@@ -9,6 +9,7 @@ const rootDir = path.resolve(__dirname, '..');
 const development = process.argv.includes('--dev');
 const output = development ? 'dist-wx-dev' : 'dist-wx';
 const outDir = path.join(rootDir, output);
+const musicPackages = ['music', 'music2'].map(name => ({ name, root: name + '/' }));
 
 // Replace only generated files. Developer Tools stores the AppID and private
 // project preferences alongside them and a rebuild must leave those intact.
@@ -27,7 +28,9 @@ const wxPlugin = {
 await esbuild.build({
   entryPoints: [path.join(rootDir, 'src/main.ts')],
   bundle: true,
-  loader: { '.webp': 'dataurl' },
+  loader: { '.webp': 'dataurl', '.mp3': 'file' },
+  outbase: path.join(rootDir, 'src/assets'),
+  assetNames: '[dir]/[name]',
   minify: true,
   format: 'iife',
   target: ['es2015'],
@@ -80,6 +83,7 @@ fs.writeFileSync(
     {
       deviceOrientation: 'portrait',
       showStatusBar: false,
+      subpackages: musicPackages,
       networkTimeout: { request: 10000, downloadFile: 10000 },
     },
     null,
@@ -111,17 +115,31 @@ if (!fs.existsSync(projectPath)) fs.writeFileSync(
 );
 
 const stat = fs.statSync(path.join(outDir, 'game.bundle.js'));
+for (const { name } of musicPackages) {
+  const dir = path.join(outDir, name);
+  if (!fs.existsSync(dir) || !fs.readdirSync(dir).some(f => f.endsWith('.mp3'))) {
+    throw new Error('Missing WeChat audio in ' + name);
+  }
+  // A Mini Game subpackage has its own entry even when its only payload is audio.
+  fs.writeFileSync(path.join(dir, 'game.js'), '// Audio assets only.\n');
+}
 function packageSize(dir) {
   let size = 0;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (dir === outDir && /^project\.(private\.)?config\.json$/.test(entry.name)) continue;
     const file = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) throw new Error('Unexpected symlink in WeChat output: ' + file);
+    if (dir === outDir && entry.isDirectory() && musicPackages.some(p => p.name === entry.name)) continue;
     size += entry.isDirectory() ? packageSize(file) : fs.statSync(file).size;
   }
   return size;
 }
 const totalBytes = packageSize(outDir);
+for (const { name } of musicPackages) {
+  const bytes = packageSize(path.join(outDir, name));
+  console.log(`[wx] ${name} subpackage ${(bytes / 1024).toFixed(1)} KB`);
+  if (bytes >= 4 * 1024 * 1024) throw new Error('Oversized music subpackage: ' + name);
+}
 const kb = (stat.size / 1024).toFixed(1);
 const totalKb = (totalBytes / 1024).toFixed(1);
 const otherKb = ((totalBytes - stat.size - fontBytes) / 1024).toFixed(1);

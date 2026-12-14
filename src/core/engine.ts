@@ -250,12 +250,64 @@ export class PuzzleEngine {
     return Math.max(0, target.need - (s.quotaDone[sku] ?? 0));
   }
 
-  /** Restores active playing status when the player chooses a rescue tool (e.g. Rescue Smash) after board-full! */
-  reviveForTool(): void {
-    if (this.state.status === 'lost') {
-      this.state.status = 'playing';
-      this.state.lossReason = null;
+  /** Replace a failed drop with a playable checkpoint. No packs, points,
+   * obstacle progress or video seats are granted by the cleanup itself. */
+  rescueFullBoard(minSpaces: number): boolean {
+    const previous = this.undoStack[this.undoStack.length - 1];
+    if (this.state.status !== 'lost' || this.state.lossReason !== 'full' ||
+        this.level.strictScript || !previous) return false;
+
+    const s = cloneSnapshot(previous);
+    const cells = s.grid.flat();
+    const open = cells.filter(cell => cell.kind === 'empty');
+    const plates = cells.filter(cell => cell.kind === 'placed');
+    if (open.length + plates.length < minSpaces) return false;
+    const desired = Math.min(open.length + plates.length, Math.max(minSpaces, s.cols + 1));
+    const neighbors = (cell: BoardCell) => DIRS.map(([dr, dc]) => s.grid[cell.row + dr]?.[cell.col + dc]);
+    const besideBox = (cell: BoardCell) => neighbors(cell).some(n => n?.kind === 'giftbox');
+
+    // Open a useful edge of a cooler first. Then connect the free seats,
+    // taking small off-order piles before nearly complete orders.
+    while (open.length < desired) {
+      const needBox = s.boxesLeft > 0 && !open.some(besideBox);
+      let best = 0;
+      let bestScore = -Infinity;
+      for (let i = 0; i < plates.length; i++) {
+        const plate = plates[i];
+        const links = neighbors(plate).filter(n => n?.kind === 'empty').length;
+        const value = plate.slots.reduce((sum, u) =>
+          u ? sum + (this.getRemainingQuota(s, u.sku) ? 3 : 1) : sum, 0);
+        const score = (needBox && besideBox(plate) ? 40 : 0) + links * 5 - value;
+        if (score > bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      }
+      const [plate] = plates.splice(best, 1);
+      plate.kind = 'empty';
+      plate.slots.fill(null);
+      open.push(plate);
     }
+
+    // A full tray packs on ANY empty seat, including a seat next to a
+    // cooler. The other two trays pair up even if the player had no useful
+    // stacks left. A whole hand can therefore never consume all free seats.
+    const orders = this.level.quotas.filter(q => this.getRemainingQuota(s, q.sku));
+    orders.sort((a, b) => this.getRemainingQuota(s, b.sku) - this.getRemainingQuota(s, a.sku));
+    const first = orders[0]?.sku ?? this.getActiveWave(s)?.skus[0];
+    if (!first) return false;
+    const pair = orders[1]?.sku ?? first;
+    s.hand = [first, pair, pair].map((sku, index) => ({
+      index, used: false,
+      items: Array.from({ length: index === 0 ? TRAY_CAPACITY : TRAY_CAPACITY / 2 },
+        () => ({ uid: s.nextUid++, sku })),
+    }));
+
+    // The new board is the baseline for future undo. Rewinding across the
+    // grant would erase the cleared seats and put the player back in a jam.
+    this.state = s;
+    this.undoStack = [];
+    return true;
   }
 
   /** Grants extra tool charge(s) cleanly (used for Rescue Smash or Beach Emergency Supply refill). */

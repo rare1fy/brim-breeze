@@ -1,13 +1,15 @@
 // 《满盘啦！》 ASMR Foley & Spinning Beach Vinyl Turntable Audio Engine.
-// Decodes inline Base64 MP3 samples cleanly with zero external network calls (strict CSP & WeChat Mini-Game safe!),
-// layers natural pitch/gain micro-jitter across multi-take ASMR clips, and drives the seamless vinyl BGM loop!
+// Short effects and voice clips use Web Audio. Full music recordings play
+// through native media decoders, embedded on Web and packaged on WeChat.
 
 import { SFX_BASE64 } from '../assets/sfxData';
 import type { ToolId } from '../core/types';
 import { G } from '../platform/index';
 import type { WeatherId } from '../present/look/weather';
 import { decodeBase64 } from '../present/models/tinyInflate';
-import { renderVinyl, VINYL_HZ, vinylLength } from './vinyl';
+import { MUSIC_SOURCES } from '../assets/music';
+import { RecordPlayer, type MusicState } from './vinyl';
+export type { MusicState } from './vinyl';
 
 export class SalonAudio {
   private ctx: AudioContext | null = null;
@@ -19,12 +21,9 @@ export class SalonAudio {
   private lastVoiceTime = -10;
   private lastVoicePriority = 0;
   private singlePackVoiceCount = 0;
-  private musicBus: GainNode | null = null;
-  private musicFilter: BiquadFilterNode | null = null;
-  private bgmSrc: AudioBufferSourceNode | null = null;
-  private bgmFade: GainNode | null = null;
-  private playingTrack = -1;
-  private rendering = new Set<number>();
+  private readonly player = new RecordPlayer(MUSIC_SOURCES, () => this.onMusicStateChange?.());
+  private unlocked = false;
+  onMusicStateChange?: () => void;
   private foreground = true;
   private ambientBus: GainNode | null = null;
   private surfGain: GainNode | null = null;
@@ -74,6 +73,15 @@ export class SalonAudio {
     return this._trackIdx;
   }
 
+  get musicState(): MusicState {
+    return this.player.state;
+  }
+
+  private updateMusic(force = false): void {
+    const audible = this.unlocked && this.foreground && !this._muted && this._bgmVolume > .01;
+    this.player.update(this._trackIdx, audible ? this._bgmVolume * .42 : 0, this.masterGain, force);
+  }
+
   get weatherAmbience(): WeatherId {
     return this._weather;
   }
@@ -110,11 +118,7 @@ export class SalonAudio {
   setBgmVolume(vol: number): void {
     this._bgmVolume = Math.max(0, Math.min(1, vol));
     if (this._bgmVolume > 0.01 && this._muted) this.muted = false;
-    if (this.ctx && this.musicBus) {
-      const t = this.ctx.currentTime;
-      this.musicBus.gain.cancelScheduledValues(t);
-      this.musicBus.gain.setTargetAtTime(this._muted ? 0.0 : 0.42 * this._bgmVolume, t, 0.08);
-    }
+    this.updateMusic();
     if (this.ctx && this.ambientBus) {
       const t = this.ctx.currentTime;
       this.ambientBus.gain.cancelScheduledValues(t);
@@ -138,22 +142,14 @@ export class SalonAudio {
   }
 
   setTrack(idx: number): void {
-    this._trackIdx = ((Math.trunc(idx) % 3) + 3) % 3 || 0;
-    const freqs = [9600, 6200, 11400];
-    if (this.musicFilter && this.ctx) {
-      this.musicFilter.frequency.setTargetAtTime(freqs[this._trackIdx], this.ctx.currentTime, 0.12);
-    }
-    this.startBgmLoop();
+    const count = MUSIC_SOURCES.length;
+    this._trackIdx = ((Math.trunc(idx) % count) + count) % count || 0;
+    this.updateMusic(true);
   }
 
   set muted(val: boolean) {
     this._muted = val;
-    if (this.ctx && this.musicBus) {
-      const t = this.ctx.currentTime;
-      this.musicBus.gain.cancelScheduledValues(t);
-      this.musicBus.gain.setTargetAtTime(val ? 0.0 : 0.42 * this._bgmVolume, t, 0.14);
-      if (!val) this.startBgmLoop();
-    }
+    this.updateMusic();
     if (this.ctx && this.ambientBus) {
       const t = this.ctx.currentTime;
       this.ambientBus.gain.cancelScheduledValues(t);
@@ -174,6 +170,7 @@ export class SalonAudio {
   // App suspension and the player's persistent mute preference are independent.
   setForeground(active: boolean): void {
     this.foreground = active;
+    this.updateMusic();
     const ctx = this.ctx;
     if (!ctx) return;
     if (this.masterGain) this.masterGain.gain.value = active ? .92 : 0;
@@ -181,7 +178,6 @@ export class SalonAudio {
       const op = active ? ctx.resume?.() : ctx.suspend?.();
       op?.catch(() => {}); // some mini-game implementations return void
     } catch { /* retry audio focus on the next tap */ }
-    if (active) this.startBgmLoop();
   }
 
   private ensureContext(synthesis = true): AudioContext | null {
@@ -218,20 +214,6 @@ export class SalonAudio {
           this.voiceBus.gain.value = this._muted ? 0.0 : 0.92 * this._sfxVolume;
           this.voiceBus.connect(this.masterGain);
 
-          // Warm vinyl shelf filter on turntable BGM so ASMR foley transients cut cleanly on top
-          this.musicBus = this.ctx.createGain();
-          this.musicBus.gain.value = this._muted ? 0.0 : 0.42 * this._bgmVolume;
-          const lp = this.ctx.createBiquadFilter?.();
-          if (lp) {
-            lp.type = 'lowpass';
-            lp.frequency.value = [9600, 6200, 11400][this._trackIdx] ?? 9600;
-            this.musicFilter = lp;
-            this.musicBus.connect(lp);
-            lp.connect(this.masterGain);
-          } else {
-            this.musicBus.connect(this.masterGain);
-          }
-
           // Dedicated coastal ambient soundscape bus (gentle ocean surf / rainy-mint patter, 0 KB bundle cost!)
           this.ambientBus = this.ctx.createGain();
           this.ambientBus.gain.value = this._muted ? 0.0 : 0.16 * this._bgmVolume;
@@ -250,7 +232,6 @@ export class SalonAudio {
     if (this.ctx && !this.decodingStarted) {
       this.decodingStarted = true;
       void this.decodeAllSamples(this.ctx);
-      this.startBgmLoop();
     }
 
     // Keep sample playback working on reduced mini-game audio implementations.
@@ -267,7 +248,6 @@ export class SalonAudio {
           ctx.decodeAudioData(ab, resolve, reject)?.then(resolve, reject);
         });
         this.buffers.set(name, audioBuf);
-        if (name === 'turntable_lofi') this.startBgmLoop();
       } catch {
         /* ignore decode failure on unsupported runtime */
       }
@@ -275,50 +255,6 @@ export class SalonAudio {
     await Promise.all(jobs);
   }
 
-  private startBgmLoop(): void {
-    const ctx = this.ctx;
-    const bus = this.musicBus;
-    const track = this._trackIdx;
-    if (!ctx || !bus || !this.foreground || this._muted || track === this.playingTrack) return;
-    const key = track === 0 ? 'turntable_lofi' : 'vinyl_' + track;
-    const buf = this.buffers.get(key);
-    try {
-      if (!buf) {
-        if (track && !this.rendering.has(track)) {
-          const record = ctx.createBuffer(1, vinylLength(track), VINYL_HZ);
-          this.rendering.add(track);
-          void renderVinyl(track, record.getChannelData(0)).then(() => {
-            this.buffers.set(key, record);
-            if (track === this._trackIdx) this.startBgmLoop();
-          }).catch(() => {}).finally(() => this.rendering.delete(track));
-        }
-        return;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      const fadeGain = ctx.createGain();
-      const t = ctx.currentTime;
-      fadeGain.gain.setValueAtTime(0.0001, t);
-      fadeGain.gain.linearRampToValueAtTime(1, t + (this.bgmSrc ? .38 : .9));
-      src.connect(fadeGain);
-      fadeGain.connect(bus);
-      if (this.bgmSrc && this.bgmFade) {
-        const fade = this.bgmFade.gain;
-        const level = fade.value;
-        fade.cancelScheduledValues(t);
-        fade.setValueAtTime(level, t);
-        fade.linearRampToValueAtTime(0, t + .32);
-        this.bgmSrc.stop(t + .33);
-      }
-      src.start(t);
-      this.bgmSrc = src;
-      this.bgmFade = fadeGain;
-      this.playingTrack = track;
-    } catch {
-      /* ignore */
-    }
-  }
 
   private getAmbientNoiseBuffer(ctx: AudioContext): AudioBuffer {
     if (this.ambientNoiseBuf && this.ambientNoiseBuf.sampleRate === ctx.sampleRate) return this.ambientNoiseBuf;
@@ -423,16 +359,14 @@ export class SalonAudio {
   }
 
   unlock(): void {
+    this.unlocked = true;
     this.ensureContext(false);
+    this.updateMusic();
   }
 
   playTitleBeat(beat: number): void {
-    if (this._muted || this._sfxVolume === 0) return;
-    // Never queue intro notes for later playback on browsers awaiting a gesture.
-    if (!this.ctx && typeof wx === 'undefined' && !G.navigator?.userActivation?.hasBeenActive) return;
-    if (this.ensureContext()?.state !== 'running') return;
-    if (beat === 3) this.playSoftBell(1046.5, .33, .10, 0);
-    else this.playMarimbaNote([523.25, 659.25, 783.99][beat], .16, .10, 0);
+    // Native Mini Games can start the recording at the title. Web waits for a gesture.
+    if (beat === 0 && typeof wx !== 'undefined' && wx?.createInnerAudioContext) this.unlock();
   }
 
   private playSample(prefix: string, gain = 0.85, rate = 1.0, delay = 0, jitter = 0.055): boolean {

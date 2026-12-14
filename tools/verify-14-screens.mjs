@@ -217,6 +217,39 @@ try {
     { waitFor: "__dh.state().grid[1][0].kind === 'empty' && __dh.state().moves === 0", ms: 18000 },
     { waitFor: "!__dh.motionInfo().boardAnimating", ms: 4000 },
     { shot: 'unlocked_pocket' },
+    // This profile has cleared levels 1–4. Locked items may explain their
+    // requirements but must never change the scene, auto mode or audio.
+    { eval: "__dh.screen('U02')" },
+    ...hitButton('open_jukebox'), ...hitButton('jukebox_tab', 'music'),
+    ...hitButton('set_track', 2),
+    { waitFor: "__dh.stats().track === 0 && __dh.stats().musicState === 'playing'", ms: 7000 },
+    ...hitButton('track_prev'),
+    { waitFor: "__dh.stats().track === 1 && __dh.stats().musicState === 'playing'", ms: 7000 },
+    { shot: 'earned_music' },
+    ...hitButton('jukebox_tab', 'vista'), ...hitButton('set_vista', 'bamboo_cove'),
+    { waitFor: "__dh.stats().vista === 'palm_cove' && __dh.stats().auto", ms: 1500 },
+    ...hitButton('jukebox_tab', 'table'), ...hitButton('set_table', 'mosaic_tile'),
+    { waitFor: "__dh.stats().table === 'mosaic_tile' && !__dh.stats().auto", ms: 1500 },
+    ...hitButton('set_table', 'white_driftwood'),
+    { waitFor: "__dh.stats().table === 'mosaic_tile'", ms: 1500 },
+    { shot: 'earned_board' },
+    // Cancel must preserve the loss. A completed rescue must leave a playable
+    // hand, and a real drop on an empty seat must produce a pack immediately.
+    { eval: "__dh.screen('U15')" }, { wait: 600 },
+    ...hitButton('ad_rescue'), ...hitButton('ad_close'),
+    { waitFor: "__dh.state().status === 'lost' && __dh.stats().screen === 'rescue'", ms: 2000 },
+    ...hitButton('ad_rescue'), ...hitButton('ad_watch'),
+    { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().status === 'playing' && __dh.state().grid.flat().filter(c => c.kind === 'empty').length >= 4 && __dh.state().hand.map(t => t.items.length).join(',') === '6,3,3'", ms: 18000 },
+    { waitFor: "!__dh.motionInfo().boardAnimating", ms: 5000 },
+    { eval: "sessionStorage.setItem('rescued', JSON.stringify(__dh.state()))" },
+    { shot: 'relieved_board' },
+    { touchPathEval: `(() => {
+        const c = __dh.state().grid.flat().find(c => c.kind === 'empty');
+        return [__dh.handPos(0), __dh.touchFingerTarget(0, c.row, c.col)];
+    })()`, stepMs: 22, holdMs: 110 },
+    { waitFor: "__dh.state().totalPacks === JSON.parse(sessionStorage.rescued).totalPacks + 1 && !__dh.motionInfo().boardAnimating", ms: 6500 },
+    ...hitButton('undo'),
+    { waitFor: "JSON.stringify(__dh.state()) === sessionStorage.rescued", ms: 4000 },
   );
   await runCap('iphone15_390x844', '390x844', 2, mobileActions);
 

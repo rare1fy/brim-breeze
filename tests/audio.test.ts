@@ -1,5 +1,9 @@
 import { SalonAudio } from '../src/audio/sfx';
-import { VINYL_HZ, renderVinyl, vinylLength } from '../src/audio/vinyl';
+import { RecordPlayer } from '../src/audio/vinyl';
+
+vi.mock('../src/assets/music', () => ({
+  MUSIC_SOURCES: ['./audio/courtyard.mp3', './music/two.mp3', 'music/three.mp3', 'music2/four.mp3', 'music2/five.mp3'],
+}));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -7,10 +11,18 @@ afterEach(() => {
 });
 
 function audioHost() {
+  vi.useFakeTimers();
+  const makePlayer = () => ({
+    onPlay: vi.fn(), onError: vi.fn(),
+    play: vi.fn(), pause: vi.fn(), destroy: vi.fn(),
+    src: '', loop: false, volume: 0,
+  });
+  const records: ReturnType<typeof makePlayer>[] = [];
+  const loadSubpackage = vi.fn();
   const gains: Array<{ value: number }> = [];
   const clips: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; loop: boolean }> = [];
   const context = {
-    currentTime: 1, state: 'suspended', sampleRate: VINYL_HZ, destination: {},
+    currentTime: 1, state: 'suspended', sampleRate: 44100, destination: {},
     resume: vi.fn(() => { context.state = 'running'; }),
     suspend: vi.fn(() => { context.state = 'suspended'; }),
     createGain() {
@@ -36,23 +48,40 @@ function audioHost() {
       callback({ length: bytes.byteLength });
     }),
   };
-  vi.stubGlobal('wx', { createWebAudioContext: () => context });
+  vi.stubGlobal('wx', {
+    createWebAudioContext: () => context,
+    loadSubpackage,
+    createInnerAudioContext() {
+      const record = makePlayer();
+      records.push(record);
+      return record;
+    },
+  });
   vi.stubGlobal('atob', undefined);
-  return { context, clips, gains };
+  return { context, clips, gains, records, loadSubpackage };
 }
 
 describe('SalonAudio studio foley & ambient suite', () => {
   it('supports callback decoding, synchronous resume and interruption without changing user settings', async () => {
-    const { context, clips, gains } = audioHost();
+    const { context, clips, gains, records, loadSubpackage } = audioHost();
     const audio = new SalonAudio();
+    audio.playTitleBeat(0);
     audio.unlock();
     await Promise.resolve();
     expect(context.decodeAudioData.mock.calls[0][0].byteLength).toBeGreaterThan(0);
-    expect(clips.filter(c => c.loop)).toHaveLength(1);
+    expect(clips.filter(c => c.loop)).toHaveLength(0);
+    expect(loadSubpackage).not.toHaveBeenCalled();
+    expect(records).toHaveLength(1);
+    expect(records[0].src).toBe('audio/courtyard.mp3');
+    expect(records[0].loop).toBe(true);
+    records[0].onPlay.mock.calls[0][0]();
+    expect(audio.musicState).toBe('playing');
     expect(() => audio.playUiTap()).not.toThrow();
     audio.playPick();
     const count = clips.length;
     audio.setForeground(false);
+    expect(records[0].pause).toHaveBeenCalledOnce();
+    expect(audio.musicState).toBe('idle');
     audio.playPick();
     expect(clips).toHaveLength(count);
     expect(gains[0].value).toBe(0);
@@ -60,47 +89,155 @@ describe('SalonAudio studio foley & ambient suite', () => {
     expect(audio.muted).toBe(false);
     audio.muted = true;
     audio.setForeground(true);
+    expect(records[0].play).toHaveBeenCalledOnce();
     expect(context.state).toBe('running');
     expect(audio.muted).toBe(true);
     audio.setBgmVolume(.6);
+    expect(records[0].play).toHaveBeenCalledTimes(2);
+    records[0].onPlay.mock.calls[0][0]();
+    vi.advanceTimersByTime(400);
+    expect(records[0].volume).toBeGreaterThan(0);
     expect(gains[1].value).toBeGreaterThan(0); // effects bus is audible again
     audio.muted = true;
     audio.setSfxVolume(.6);
     expect(audio.muted).toBe(false);
-    expect(gains[3].value).toBeGreaterThan(0); // music bus is audible again
+    expect(gains[3].value).toBeGreaterThan(0); // ambience is audible again
   });
 
-  it('crossfades only to the last selected record, even after rapid changes', async () => {
-    vi.useFakeTimers();
-    const { clips } = audioHost();
+  it('loads each WeChat music package once and only starts the latest selected recording', async () => {
+    const { records, loadSubpackage } = audioHost();
     const audio = new SalonAudio();
+    const states: string[] = [];
+    audio.onMusicStateChange = () => states.push(audio.musicState);
     audio.unlock();
-    await Promise.resolve();
+    records[0].onPlay.mock.calls[0][0]();
     audio.setTrack(1);
     audio.setTrack(2);
-    await vi.runAllTimersAsync();
-    const loops = clips.filter(c => c.loop);
-    expect(loops).toHaveLength(2);
-    expect(loops[0].stop).toHaveBeenCalledOnce();
-    expect(loops[1].stop).not.toHaveBeenCalled();
-    audio.setTrack(1);
-    expect(loops[1].stop).toHaveBeenCalledOnce();
-    expect(clips.filter(c => c.loop)).toHaveLength(3);
+    expect(loadSubpackage).toHaveBeenCalledOnce();
+    const pkg = loadSubpackage.mock.calls[0][0];
+    expect(pkg.name).toBe('music');
+    pkg.success();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records).toHaveLength(2);
+    expect(records[1].src).toBe('music/three.mp3');
+    expect(records[0].destroy).not.toHaveBeenCalled();
+    records[1].onPlay.mock.calls[0][0]();
+    vi.advanceTimersByTime(180);
+    expect(records[0].volume).toBeGreaterThan(0);
+    expect(records[1].volume).toBeGreaterThan(0);
+    vi.advanceTimersByTime(220);
+    expect(records[0].destroy).toHaveBeenCalledOnce();
+    expect(states).toEqual(['loading', 'playing', 'loading', 'playing']);
+    audio.setTrack(3);
+    expect(loadSubpackage.mock.calls[1][0].name).toBe('music2');
+    loadSubpackage.mock.calls[1][0].success();
+    await vi.advanceTimersByTimeAsync(0);
+    audio.setTrack(4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadSubpackage).toHaveBeenCalledTimes(2);
+    expect(records[3].src).toBe('music2/five.mp3');
+    expect(records[2].destroy).toHaveBeenCalledOnce();
+    records[2].onPlay.mock.calls[0][0]();
+    expect(audio.musicState).toBe('loading');
+    records[3].onPlay.mock.calls[0][0]();
+    expect(audio.musicState).toBe('playing');
   });
 
-  it.each([1, 2])('renders record %d at a stable level with a smooth loop point', async side => {
-    const pcm = new Float32Array(vinylLength(side));
-    await renderVinyl(side, pcm);
-    expect(pcm.length / VINYL_HZ).toBeGreaterThan(20);
-    let peak = 0;
-    let energy = 0;
-    for (const value of pcm) {
-      peak = Math.max(peak, Math.abs(value));
-      energy += value * value;
+  it('keeps the previous record audible if a package or player fails and permits retry', async () => {
+    const { records, loadSubpackage } = audioHost();
+    const audio = new SalonAudio();
+    audio.unlock();
+    records[0].onPlay.mock.calls[0][0]();
+    audio.setTrack(2);
+    loadSubpackage.mock.calls[0][0].fail(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(audio.musicState).toBe('failed');
+    expect(records[0].volume).toBeGreaterThan(0);
+    audio.unlock();
+    expect(loadSubpackage).toHaveBeenCalledOnce();
+    audio.setTrack(2);
+    loadSubpackage.mock.calls[1][0].success();
+    await vi.advanceTimersByTimeAsync(0);
+    records[1].onError.mock.calls[0][0]();
+    expect(audio.musicState).toBe('failed');
+    expect(records[0].destroy).not.toHaveBeenCalled();
+    expect(records[1].destroy).toHaveBeenCalledOnce();
+    audio.setTrack(0);
+    expect(audio.musicState).toBe('playing');
+  });
+
+  it('does not autoplay after the app hides during a package load or hang on a stalled player', async () => {
+    const { records, loadSubpackage } = audioHost();
+    const audio = new SalonAudio();
+    audio.setTrack(4);
+    audio.unlock();
+    audio.setForeground(false);
+    loadSubpackage.mock.calls[0][0].success();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records).toHaveLength(0);
+    audio.setForeground(true);
+    await vi.advanceTimersByTimeAsync(16000);
+    expect(records[0].destroy).toHaveBeenCalledOnce();
+    expect(audio.musicState).toBe('failed');
+    audio.unlock();
+    expect(records).toHaveLength(1);
+    vi.advanceTimersByTime(3000);
+    audio.unlock();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records).toHaveLength(2);
+  });
+
+  it('does not treat a paused track as a playing fallback after changing records on mute', async () => {
+    const { records, loadSubpackage } = audioHost();
+    const audio = new SalonAudio();
+    audio.unlock();
+    records[0].onPlay.mock.calls[0][0]();
+    audio.muted = true;
+    audio.setTrack(1);
+    expect(records[0].destroy).toHaveBeenCalledOnce();
+    expect(loadSubpackage).not.toHaveBeenCalled();
+    audio.muted = false;
+    loadSubpackage.mock.calls[0][0].fail(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(audio.musicState).toBe('failed');
+    audio.setTrack(0);
+    expect(records[1].play).toHaveBeenCalledOnce();
+    records[1].onPlay.mock.calls[0][0]();
+    expect(audio.musicState).toBe('playing');
+  });
+
+  it('plays the inline Web recording in the gesture, handles blocked playback and disposes replaced media', async () => {
+    vi.useFakeTimers();
+    const recordings = ['data:audio/mpeg;base64,QQ==', 'data:audio/mpeg;base64,Qg=='];
+    const player = new RecordPlayer(recordings, () => {});
+    const media: WebRecording[] = [];
+    class WebRecording {
+      constructor() { media.push(this); }
+      src = '';
+      loop = false;
+      volume = 0;
+      onplaying?: () => void;
+      play = vi.fn(() => media.length === 1 ? Promise.reject(new Error('blocked')) : Promise.resolve());
+      pause = vi.fn();
+      removeAttribute = vi.fn();
+      load = vi.fn();
     }
-    expect(peak).toBeLessThan(.95);
-    expect(Math.sqrt(energy / pcm.length)).toBeGreaterThan(.05);
-    expect(Math.abs(pcm[pcm.length - 1] - pcm[0])).toBeLessThan(.01);
+    vi.stubGlobal('Audio', WebRecording);
+    player.update(0, .33, null);
+    expect(media[0].play).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(player.state).toBe('failed');
+    player.update(1, .33, null, true);
+    expect(media[1].src).toBe(recordings[1]);
+    expect(media[1].loop).toBe(true);
+    media[1].onplaying!();
+    vi.advanceTimersByTime(400);
+    expect(media[1].volume).toBeCloseTo(.33);
+    player.update(0, .33, null, true);
+    media[2].onplaying!();
+    vi.advanceTimersByTime(400);
+    expect(media[1].removeAttribute).toHaveBeenCalledWith('src');
+    expect(media[1].load).toHaveBeenCalledOnce();
   });
 
   it('safely handles headless/Node runtime without AudioContext across all SFX cues', () => {
@@ -209,8 +346,8 @@ describe('SalonAudio studio foley & ambient suite', () => {
     expect(audio.sfxVolume).toBe(0);
 
     audio.setTrack(-1);
-    expect(audio.trackIdx).toBe(2);
+    expect(audio.trackIdx).toBe(4);
     audio.setTrack(5);
-    expect(audio.trackIdx).toBe(2);
+    expect(audio.trackIdx).toBe(0);
   });
 });

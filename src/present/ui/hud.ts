@@ -8,6 +8,7 @@
 //   U13 NookPhone Pause/Settings, U14 Victory Stamp Card, U15 Rescue Modal!
 
 import type { RoundRewards } from '../../core/roundRewards';
+import type { JukeboxTab, MusicState } from '../../core/collection';
 import { drawAdModal, drawVideoBadge, type AdSession } from './adModal';
 import * as THREE from 'three';
 import { starChest } from '../../core/lobbyRewards';
@@ -35,7 +36,7 @@ import {
 } from './spriteKit';
 import { drawRichText } from './richText';
 import { BrimVfxOverlay, type SpawnVfxOptions, type VfxEventKind } from './vfxOverlay';
-import { easeOutBack, easeOutCubic, jellyWave, UiMotionController } from './uiMotion';
+import { easeOutBack, easeOutCubic, jellyWave, SpringScalar, UiMotionController } from './uiMotion';
 import { LevelIntroController, type IntroGoalItem } from './levelIntro';
 import { TideTransition } from './tideTransition';
 import { NarratorOverlayController } from './narratorOverlay';
@@ -82,7 +83,9 @@ export interface HudRenderState {
   weather: WeatherId;
   vistaTheme: VistaThemeId;
   tableTheme: TableThemeId;
-  jukeboxTab: 'weather' | 'vista' | 'table';
+  jukeboxTab: JukeboxTab;
+  musicState: MusicState;
+  unlockedItem: string | null;
   autoWeather: boolean;
   trackIdx: number;
   allLevels: readonly LevelDef[];
@@ -175,6 +178,8 @@ export class SalonHud {
   private hits: HitRegion[] = [];
   private dirty = true;
   private lastBreezeTick = 0;
+  private readonly autoAmbience = new SpringScalar(1);
+  private lastWeather?: WeatherId;
 
   constructor() {
     this.canvas = makeCanvas(512, 512);
@@ -433,6 +438,15 @@ export class SalonHud {
     } else if (this.goalTip) {
       this.goalTip = null;
       this.dirty = true;
+    }
+
+    // The automatic weather cycle can change the selected card while this panel is open.
+    if (st.screen === 'jukebox') {
+      this.autoAmbience.setTarget(st.autoWeather ? 1 : 0);
+      if (this.autoAmbience.step(cdt) || this.lastWeather !== st.weather) this.dirty = true;
+      this.lastWeather = st.weather;
+    } else {
+      this.autoAmbience.snap(st.autoWeather ? 1 : 0);
     }
 
     // Smooth continuous tool hint / target box fade (0 <-> 1 over ~0.18s)
@@ -797,12 +811,15 @@ export class SalonHud {
       dailyBonus: st.dailyBonus,
       pendingToolSets: st.pendingToolSets,
       victoryOffer: st.rewards.victoryOffer,
-      canRescue: st.rewards.canRescue && st.snap.status === 'lost',
+      canRescue: st.rewards.canRescue && st.snap.status === 'lost' && st.snap.lossReason === 'full',
       weather: st.weather,
       vistaTheme: st.vistaTheme,
       tableTheme: st.tableTheme,
       jukeboxTab: st.jukeboxTab,
+      musicState: st.musicState,
+      unlockedItem: st.unlockedItem,
       autoWeather: st.autoWeather,
+      autoAmbience: this.autoAmbience.value,
       bgmVolume: st.bgmVolume,
       sfxVolume: st.sfxVolume,
       muted: st.muted,

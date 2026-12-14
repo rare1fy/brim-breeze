@@ -1,113 +1,267 @@
-// Two original eight-bar arrangements. Render one side lazily into a mono
-// buffer and loop it on the audio clock, independent of WebGL frame rate.
-export const VINYL_HZ = 22050;
-const tempo = [0, 76, 94];
-export const vinylLength = (side: number) => Math.round(32 * 60 * VINYL_HZ / tempo[side]);
+// Long recordings use the platform media decoder. Expanding several full
+// stereo tracks into AudioBuffers would compete with the 3D scene for memory.
+export type MusicState = 'idle' | 'loading' | 'playing' | 'failed';
 
-// Bass note followed by the four keys or strings, in MIDI pitches.
-const sunset = [
-  [41, 57, 60, 64, 67], [40, 55, 59, 62, 67],
-  [38, 53, 57, 60, 64], [36, 52, 55, 59, 62],
-  [41, 57, 60, 64, 67], [45, 55, 60, 64, 67],
-  [38, 53, 57, 60, 64], [43, 53, 59, 62, 64],
-];
-const terrace = [
-  [43, 67, 62, 67, 71], [38, 69, 62, 66, 69],
-  [40, 67, 62, 64, 71], [36, 67, 60, 64, 72],
-  [45, 69, 60, 64, 69], [47, 67, 62, 67, 71],
-  [36, 67, 60, 64, 72], [38, 69, 60, 66, 69],
-];
+interface Player {
+  play(): void;
+  pause(): void;
+  volume(value: number): void;
+  dispose(): void;
+}
 
-export async function renderVinyl(side: number, pcm: Float32Array): Promise<void> {
-  const uke = side === 2;
-  const chart = uke ? terrace : sunset;
-  const beat = pcm.length / 32;
-  const clips = new Map<number, Float32Array>();
-  let seed = 17;
-  const noise = () => (seed = seed * 16807 % 2147483647) / 1073741824 - 1;
-  const sine = Float32Array.from({ length: 4096 }, (_, i) => Math.sin(i * Math.PI / 2048));
-  const wave = (p: number) => sine[p & 4095];
+interface RecordSlot {
+  index: number;
+  player?: Player;
+}
 
-  // Exponentially damped harmonics. Faster decay on the upper partials
-  // gives the plucked strings a bright attack and a soft, rounded tail.
-  const sample = (key: number) => {
-    const cached = clips.get(key);
-    if (cached) return cached;
-    const bass = key < 50;
-    const duration = key <= 0 ? .32 : bass ? 1.1 : uke ? 1.25 : 2.1;
-    const clip = new Float32Array(Math.ceil(duration * VINYL_HZ));
-    const hz = 440 * 2 ** ((key - 69) / 12);
-    const attack = VINYL_HZ * (bass || !uke ? .008 : .0013);
-    const decay = Math.exp(-5.5 / clip.length);
-    const transientDecay = Math.exp(-85 / VINYL_HZ);
-    let amp = 1;
-    let transient = 1;
-    let low = 0;
-    for (let i = 0; i < clip.length; i++) {
-      const t = i / VINYL_HZ;
-      if (key === 0) {
-        clip[i] = Math.sin(327 * t + 5 * (1 - Math.exp(-65 * t))) * Math.exp(-22 * t);
-      } else if (key < 0) {
-        const n = noise();
-        low += .45 * (n - low);
-        clip[i] = key === -1 ? (n - low) * Math.exp(-58 * t) : low * Math.exp(-23 * t);
-      } else {
-        const p = (t * hz + (uke ? .05 * (1 - transient) : .012 * wave(t * 19000))) * 4096;
-        const harmonics = bass ? .30 * wave(p * 2) : uke
-          ? .46 * wave(p * 2.002) + .36 * wave(p * 3.005) + .26 * wave(p * 4.008) + .11 * wave(p * 5.012)
-          : .16 * wave(p * 2) + .25 * wave(p * 3.01);
-        clip[i] = Math.min(1, i / attack) * amp *
-          (wave(p) + amp * harmonics + (uke && !bass ? .27 * noise() * transient : 0));
-        amp *= decay;
-        transient *= transientDecay;
+function webPlayer(
+  url: string, output: GainNode | null, started: () => void, failed: () => void,
+): Player {
+  const audio = new Audio();
+  audio.loop = true;
+  audio.preload = 'auto';
+  let node: MediaElementAudioSourceNode | undefined;
+  let gain: GainNode | undefined;
+  if (output) {
+    // Some mobile browsers ignore HTMLMediaElement.volume. The gain node
+    // also routes the music through the game's master limiter.
+    const ctx = output.context as AudioContext;
+    if (ctx?.createMediaElementSource) {
+      try {
+        const channel = ctx.createGain();
+        channel.gain.value = 0;
+        channel.connect(output);
+        node = ctx.createMediaElementSource(audio);
+        node.connect(channel);
+        gain = channel;
+      } catch {
+        node?.disconnect();
       }
-    }
-    clips.set(key, clip);
-    return clip;
-  };
-
-  for (let bar = 0; bar < chart.length; bar++) {
-    // Leave the event loop available for touch, audio and drawing between bars.
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
-    const [root, ...chord] = chart[bar];
-    const play = (at: number, key: number, volume: number) => {
-      const clip = sample(key);
-      let offset = Math.round((bar * 4 + at) * beat);
-      for (let j = 0; j < clip.length; j++) {
-        if (offset >= pcm.length) offset = 0; // carry the final chord into the downbeat
-        pcm[offset++] += clip[j] * volume;
-      }
-    };
-    play(0, root, .17);
-    play(2.03, root + (bar % 2 ? 0 : 7), .12);
-    if (uke) {
-      for (const strum of [0, 1.51, 2.51]) {
-        chord.forEach((key, i) => play(strum + (strum === 0 ? i : 3 - i) * .019, key, strum === 0 ? .080 : .046));
-      }
-      play(.51, chord[1], .085);
-      play(1, chord[2], .095);
-      play(2, chord[3], .100);
-      play(3, [74, 69, 76, 72, 76, 74, 72, 69][bar], .12);
-      if (bar % 2 === 0) play(3.51, chord[3], .10);
-      for (let i = 0; i < 4; i++) play(i + .50, -1, .032);
-    } else {
-      chord.forEach((key, i) => {
-        play(.04 + i * .012, key, .094);
-        play(2.58 + i * .009, key, .058);
-      });
-      if (bar % 4 !== 3) play(.58, chord[1] + 12, .10);
-      play(bar % 2 ? 1.55 : 1.05, chord[2] + 12, .095);
-      if (bar % 2 === 0) play(1.58, chord[3] + 12, .075);
-      play(3.05, [76, 74, 72, 67, 69, 72, 69, 71][bar], .084);
-      for (const t of [0, 2.56]) play(t, 0, .16);
-      for (const t of [1.03, 3.03]) play(t, -2, .09);
-      for (let i = 0; i < 4; i++) play(i + .57, -1, .050);
     }
   }
-  // Short room reflections wrap over the loop as well.
-  const dry = pcm.slice();
-  for (let i = 0; i < pcm.length; i++) {
-    pcm[i] = 1.42 * dry[i] + .22 * dry[(i + pcm.length - 1831) % pcm.length]
-      + .14 * dry[(i + pcm.length - 3191) % pcm.length];
+  audio.src = url;
+  audio.onerror = failed;
+  audio.onplaying = started;
+  let request = 0;
+  return {
+    play() {
+      const id = ++request;
+      audio.play()?.catch(() => { if (request === id) failed(); });
+    },
+    pause() { request++; audio.pause(); },
+    volume(v) {
+      if (!gain) audio.volume = v;
+      else if (v === 0) gain.gain.setValueAtTime(0, gain.context.currentTime);
+      else gain.gain.setTargetAtTime(v, gain.context.currentTime, .009);
+    },
+    dispose() {
+      request++;
+      audio.onerror = audio.onplaying = null;
+      audio.pause();
+      node?.disconnect();
+      gain?.disconnect();
+      audio.removeAttribute('src');
+      audio.load();
+    },
+  };
+}
+
+function miniPlayer(path: string, started: () => void, failed: () => void): Player {
+  const audio = wx.createInnerAudioContext();
+  try {
+    audio.loop = true;
+    audio.autoplay = false;
+    audio.volume = 0;
+    audio.onPlay(started);
+    audio.onError(failed);
+    audio.src = path;
+  } catch (err) {
+    audio.destroy();
+    throw err;
+  }
+  return {
+    play() { audio.play(); },
+    pause() { audio.pause(); },
+    volume(v) {
+      // A host invalidation during a fade must not re-enter the transition.
+      try { audio.volume = v; } catch { void Promise.resolve().then(failed); }
+    },
+    dispose() {
+      try {
+        audio.offPlay?.(started);
+        audio.offError?.(failed);
+      } finally {
+        audio.destroy();
+      }
+    },
+  };
+}
+
+/** One playing record and at most one candidate. Never silence a good record
+ * before the replacement has actually begun playing. */
+export class RecordPlayer {
+  state: MusicState = 'idle';
+  private current?: RecordSlot;
+  private pending?: RecordSlot;
+  private outgoing?: RecordSlot;
+  private readonly packages = new Map<string, Promise<void>>();
+  private timeout?: ReturnType<typeof setTimeout>;
+  private fade?: ReturnType<typeof setTimeout>;
+  private mix = 1;
+  private level = 0;
+  private retryAt = 0;
+
+  constructor(private readonly sources: readonly string[], private readonly changed: () => void) {}
+
+  private status(value: MusicState) {
+    if (this.state === value) return;
+    this.state = value;
+    this.changed();
+  }
+
+  private release(slot?: RecordSlot) {
+    try { slot?.player?.dispose(); } catch { /* host already destroyed the player */ }
+  }
+
+  private applyVolume() {
+    this.current?.player?.volume(this.level * this.mix);
+    this.outgoing?.player?.volume(this.level * (1 - this.mix));
+  }
+
+  private finishFade() {
+    clearTimeout(this.fade);
+    const old = this.outgoing;
+    this.outgoing = undefined;
+    this.mix = 1;
+    this.release(old);
+    this.applyVolume();
+  }
+
+  private started(slot: RecordSlot) {
+    if (slot !== this.pending) return;
+    clearTimeout(this.timeout);
+    this.pending = undefined;
+    this.outgoing = this.current;
+    this.current = slot;
+    this.retryAt = 0;
+    const begin = Date.now();
+    const step = () => {
+      this.mix = Math.min(1, Math.max(0, (Date.now() - begin) / 360));
+      if (this.mix === 1) return this.finishFade();
+      this.applyVolume();
+      this.fade = setTimeout(step, 24);
+    };
+    step();
+    this.status('playing');
+  }
+
+  private failed(slot: RecordSlot) {
+    if (slot === this.pending) {
+      clearTimeout(this.timeout);
+      this.pending = undefined;
+    } else if (slot === this.current) {
+      this.current = this.outgoing;
+      this.outgoing = undefined;
+      this.finishFade();
+    } else return;
+    this.release(slot);
+    this.retryAt = Date.now() + 3000;
+    if (!this.pending && this.level > 0) this.status('failed');
+  }
+
+  private loadPackage(name: string): Promise<void> {
+    let loading = this.packages.get(name);
+    if (!loading) {
+      loading = new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Music package timeout')), 25000);
+        try {
+          wx.loadSubpackage({
+            name,
+            success: () => { clearTimeout(timeout); resolve(); },
+            fail: (error: unknown) => { clearTimeout(timeout); reject(error); },
+          });
+        } catch (err) { clearTimeout(timeout); reject(err); }
+      }).catch(err => {
+        this.packages.delete(name);
+        throw err;
+      });
+      this.packages.set(name, loading);
+    }
+    return loading;
+  }
+
+  private async start(slot: RecordSlot, output: GainNode | null) {
+    const started = () => this.started(slot);
+    const failed = () => this.failed(slot);
+    try {
+      if (!slot.player) {
+        const src = this.sources[slot.index];
+        if (!src) throw new Error('Missing recording');
+        if (!src.startsWith('data:') && typeof wx !== 'undefined' && typeof wx.createInnerAudioContext === 'function') {
+          const path = src.replace(/^\.?\//, '');
+          const pkg = path.split('/')[0];
+          if (pkg === 'music' || pkg === 'music2') await this.loadPackage(pkg);
+          if (slot !== this.pending) return;
+          slot.player = miniPlayer(path, started, failed);
+        } else {
+          // Keep play() in the initiating gesture, including on Safari.
+          slot.player = webPlayer(src, output, started, failed);
+        }
+      }
+      if (slot !== this.pending) return this.release(slot);
+      slot.player.volume(0);
+      this.timeout = setTimeout(failed, 15000);
+      slot.player.play();
+    } catch { failed(); }
+  }
+
+  update(index: number, volume: number, output: GainNode | null, force = false) {
+    this.level = volume;
+    if (volume > 0 && this.pending?.index === index) {
+      this.applyVolume();
+      return;
+    }
+    if (this.pending) {
+      clearTimeout(this.timeout);
+      const cancelled = this.pending;
+      this.pending = undefined;
+      this.release(cancelled);
+    }
+    if (!volume) {
+      this.finishFade();
+      // A different selection made while muted must not leave a paused
+      // player that would be mistaken for a live fallback after a load error.
+      if (this.current && this.current.index !== index) {
+        const old = this.current;
+        this.current = undefined;
+        this.release(old);
+      } else if (this.state !== 'idle') {
+        try { this.current?.player?.pause(); } catch {
+          const old = this.current;
+          this.current = undefined;
+          this.release(old);
+        }
+      }
+      this.status('idle');
+      return;
+    }
+    if (this.current?.index === index && this.state !== 'idle') {
+      this.applyVolume();
+      this.status('playing');
+      return;
+    }
+    if (!force && this.state === 'failed' && Date.now() < this.retryAt) {
+      this.applyVolume();
+      return;
+    }
+    this.finishFade();
+    if (this.current?.index === index) {
+      this.pending = this.current;
+      this.current = undefined;
+    } else {
+      this.pending = { index };
+    }
+    this.status('loading');
+    void this.start(this.pending, output);
   }
 }

@@ -17,7 +17,7 @@ function offerText(reward: AdReward): [string, string] {
   switch (reward.kind) {
     case 'cell': return ['多一个空位', '看完广告，本局解锁所选格子'];
     case 'refill': return ['道具补给', '看完广告，本局「' + toolNames[reward.tool] + '」+1'];
-    case 'rescue': return ['再来一手', '看完广告，撤回上一步并获得 1 把碎盘锤'];
+    case 'rescue': return ['腾出空位，继续接单', `至少留 ${IAA_RULES.rescueMinSpaces} 格，首盘能打包，碎盘锤 +1`];
     case 'victory': return ['首通加餐', '看完广告，下个普通关三种道具各 +1'];
   }
 }

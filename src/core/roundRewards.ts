@@ -5,6 +5,7 @@ export const IAA_RULES = {
   startLevel: 4,
   freeUndos: 2,
   refillsPerRound: 2, // at most one per tool
+  rescueMinSpaces: 4,
   promoSeconds: 6,
 } as const;
 

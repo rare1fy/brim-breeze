@@ -13,6 +13,10 @@ import { campaignTarget, claimMilestone, milestones, readCareer, type Career } f
 import { getTutorialStep } from './present/ui/narratorOverlay';
 import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, computeLevelStars, LEVELS, TOTAL_LEVELS } from './core/levels';
 import { starChest } from './core/lobbyRewards';
+import {
+  collectionReward, isUnlocked, selectedTrack, stepTrack, usableTheme,
+  TABLE_LEVELS, TRACKS, VISTA_LEVELS, type JukeboxTab,
+} from './core/collection';
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
@@ -24,12 +28,14 @@ import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
 import { SalonBoardView } from './present/boardView';
 import {
   defaultTableForLevel,
+  TABLE_THEME_LABELS,
   TABLE_THEME_ORDER,
   type TableThemeId,
 } from './present/look/materials';
 import { MiamiPostPipeline } from './present/look/postfx';
 import {
   defaultVistaForLevel,
+  VISTA_THEME_LABELS,
   VISTA_THEME_ORDER,
   type VistaThemeId,
 } from './present/look/seasideVista';
@@ -78,6 +84,7 @@ interface SaveData {
   vistaTheme: VistaThemeId;
   tableTheme: TableThemeId;
   trackIdx: number;
+  unreadUnlock: number;
   tutorialDone: boolean;
   tuning: DifficultyTuning;
 }
@@ -117,6 +124,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
     vistaTheme: 'palm_cove',
     tableTheme: 'honey_wood',
     trackIdx: 0,
+    unreadUnlock: 0,
     tutorialDone: false,
     tuning: { ...DEFAULT_TUNING },
   };
@@ -164,7 +172,8 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       weather: (DAY_CYCLE_ORDER.includes(p.weather) ? p.weather : 'sunny') as WeatherId,
       vistaTheme: (VISTA_THEME_ORDER.includes(p.vistaTheme) ? p.vistaTheme : 'palm_cove') as VistaThemeId,
       tableTheme: (TABLE_THEME_ORDER.includes(p.tableTheme) ? p.tableTheme : 'honey_wood') as TableThemeId,
-      trackIdx: Number.isInteger(p.trackIdx) ? ((p.trackIdx % 3) + 3) % 3 : 0,
+      trackIdx: Number.isInteger(p.trackIdx) ? p.trackIdx : 0,
+      unreadUnlock: completed.includes(p.unreadUnlock) && collectionReward(p.unreadUnlock) ? p.unreadUnlock : 0,
       tutorialDone: Boolean(p.tutorialDone),
       tuning: IS_DEV_BUILD && p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
     };
@@ -187,6 +196,18 @@ function bootstrap(): void {
   VIBE.on = save.hapticsOn;
 
   const completedIds = new Set<number>(save.completed);
+  save.trackIdx = selectedTrack(completedIds, save.trackIdx);
+  save.tableTheme = usableTheme(completedIds, TABLE_LEVELS, save.tableTheme);
+  save.vistaTheme = usableTheme(completedIds, VISTA_LEVELS, save.vistaTheme);
+  const unlockedLabel = (level: number) => {
+    const item = collectionReward(level);
+    if (!item) return null;
+    if (item.tab === 'table') return '棋盘 · ' + TABLE_THEME_LABELS[item.id];
+    if (item.tab === 'vista') return '风景 · ' + VISTA_THEME_LABELS[item.id];
+    return '唱片 · ' + TRACKS[item.id].title;
+  };
+  let justUnlocked: string | null = null;
+  let unreadLabel = unlockedLabel(save.unreadUnlock);
   const levelStars: Record<number, number> = { ...save.levelStars };
   let curTuning: DifficultyTuning = { ...save.tuning };
 
@@ -278,6 +299,7 @@ function bootstrap(): void {
   boardView.setMusicPlaying(!audio.muted && save.bgmVolume > 0.01);
 
   const hud = new SalonHud();
+  audio.onMusicStateChange = () => hud.markDirty();
   const loader = HAS_DOM ? document.getElementById('sea-loader') : null;
   hud.tide.externalMark = !!loader;
   hud.setSkuIcons(boardView.renderSkuIcons(renderer));
@@ -403,7 +425,7 @@ function bootstrap(): void {
 
   let levelPage = Math.floor(curLevelIdx / 20);
   let bookSelectedSku: SkuId = NEW_MENU[0].id;
-  let jukeboxTab: 'weather' | 'vista' | 'table' = 'weather';
+  let jukeboxTab: JukeboxTab = 'weather';
 
   let clock = 0;
   let idleClock = 0;
@@ -533,6 +555,16 @@ function bootstrap(): void {
     hud.markDirty();
   };
 
+  const followLevel = (instant = false) => {
+    save.autoWeather = true;
+    boardView.setTimeCycleSpeed(1);
+    const id = engine.getLevel().id;
+    applyWeatherMood(isDailyRun ? 'sakura_sunset' : defaultWeatherForLevel(id), instant);
+    const vista = isDailyRun ? 'sakura_lighthouse' : defaultVistaForLevel(id);
+    boardView.setVistaTheme(usableTheme(completedIds, VISTA_LEVELS, vista, id));
+    boardView.setTableTheme(usableTheme(completedIds, TABLE_LEVELS, defaultTableForLevel(id), id));
+  };
+
   const tuningPanel = __DEV__ && IS_DEV_BUILD
     ? new DifficultyTuningPanel({
         getTuning: () => curTuning,
@@ -567,6 +599,7 @@ function bootstrap(): void {
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
     stampedVisit = false;
+    justUnlocked = null;
     const base = applyDifficultyTuning(curBaseLevel, curTuning);
     const date = dailyMode ? todayKey() : '';
     const journal = resume ? save.rounds[base.id] : undefined;
@@ -639,10 +672,13 @@ function bootstrap(): void {
   boardView.setKeepsake(save.guestBook.display);
   boardView.setLevelGuest(engine.getLevel().id, false, engine.getLevel().visit?.guest);
   boardView.syncSnapshot(engine.getState(), false);
-  boardView.setVistaTheme(save.autoWeather ? defaultVistaForLevel(engine.getLevel().id) : save.vistaTheme);
-  boardView.setTableTheme(save.autoWeather ? defaultTableForLevel(engine.getLevel().id) : save.tableTheme);
-  boardView.setTimeCycleSpeed(save.autoWeather ? 1 : 0);
-  applyWeatherMood(save.autoWeather ? defaultWeatherForLevel(engine.getLevel().id) : save.weather, true);
+  if (save.autoWeather) followLevel(true);
+  else {
+    boardView.setVistaTheme(save.vistaTheme);
+    boardView.setTableTheme(save.tableTheme);
+    boardView.setTimeCycleSpeed(0);
+    applyWeatherMood(save.weather, true);
+  }
   syncBackdropStage();
 
   let curW = initW;
@@ -837,7 +873,14 @@ function bootstrap(): void {
       } else {
         const firstClear = lv.id <= TOTAL_LEVELS && !completedIds.has(lv.id);
         scoreAdded = bankScore(save, lv.id, lastLevelScore, isDailyRun, round.date);
-        if (firstClear) save.streak++;
+        if (firstClear) {
+          save.streak++;
+          justUnlocked = unlockedLabel(lv.id);
+          if (justUnlocked) {
+            save.unreadUnlock = lv.id;
+            unreadLabel = justUnlocked;
+          }
+        }
         rewards.victoryOffer = firstClear && rewards.eligible;
         ledger.settleSales(save.skuServedCounts);
       }
@@ -973,7 +1016,7 @@ function bootstrap(): void {
         break;
       case 'rescue':
         if (!rewards.canRescue || !undoAction(true)) return;
-        showToast('已撤回一步，碎盘锤 +1');
+        showToast('左边满盘放空格就能打包，碎盘锤 +1');
         break;
       case 'victory':
         if (!rewards.victoryOffer) return;
@@ -1009,13 +1052,36 @@ function bootstrap(): void {
     boardView.setTimeCycleSpeed(0);
   };
 
-  const followLevel = () => {
-    save.autoWeather = true;
-    boardView.setTimeCycleSpeed(1);
-    const id = engine.getLevel().id;
-    applyWeatherMood(isDailyRun ? 'sakura_sunset' : defaultWeatherForLevel(id));
-    boardView.setVistaTheme(isDailyRun ? 'sakura_lighthouse' : defaultVistaForLevel(id));
-    boardView.setTableTheme(defaultTableForLevel(id));
+  const openJukebox = (from: 'lobby' | 'gameplay') => {
+    const item = collectionReward(save.unreadUnlock);
+    if (item) {
+      jukeboxTab = item.tab;
+      unreadLabel = null;
+      save.unreadUnlock = 0;
+      syncSave();
+    }
+    screen = 'jukebox';
+    returnScreen = from;
+    audio.playModalOpen();
+    if (from === 'lobby') syncBackdropStage();
+    else hud.markDirty();
+  };
+
+  const checkUnlock = (level: number) => {
+    if (isUnlocked(completedIds, level)) return true;
+    audio.playUiTap();
+    showToast(`通关主线第 ${level} 关后解锁`);
+    hud.markDirty();
+    return false;
+  };
+
+  const selectRecord = (idx: number, direction: -1 | 1) => {
+    if (!Number.isInteger(idx) || !TRACKS[idx] || !checkUnlock(TRACKS[idx].level)) return;
+    bannerToast = null;
+    audio.setTrack(idx);
+    audio.playVinylSwitch(direction);
+    syncSave();
+    hud.markDirty();
   };
 
   const startDaily = (resume: boolean) => {
@@ -1035,7 +1101,9 @@ function bootstrap(): void {
         if (screen === 'victory' && rewards.victoryOffer) offerAd({ kind: 'victory' });
         return true;
       case 'ad_rescue':
-        if (screen === 'rescue' && rewards.canRescue && engine.canUndo()) offerAd({ kind: 'rescue' });
+        if (screen === 'rescue' && rewards.canRescue && engine.canUndo() && engine.getState().lossReason === 'full') {
+          offerAd({ kind: 'rescue' });
+        }
         return true;
       case 'splash_continue':
         if (fontReady && hud.isReady()) {
@@ -1111,10 +1179,7 @@ function bootstrap(): void {
         return true;
 
       case 'open_jukebox':
-        audio.playModalOpen();
-        screen = 'jukebox';
-        returnScreen = 'lobby';
-        syncBackdropStage();
+        openJukebox('lobby');
         return true;
 
       case 'open_pause':
@@ -1261,7 +1326,8 @@ function bootstrap(): void {
 
       case 'jukebox_tab': {
         const nextTab = hit.payload;
-        if (nextTab === 'weather' || nextTab === 'vista' || nextTab === 'table') {
+        if (nextTab === 'weather' || nextTab === 'vista' || nextTab === 'table' || nextTab === 'music') {
+          bannerToast = null;
           jukeboxTab = nextTab;
           audio.playUiTab();
           hud.markDirty();
@@ -1271,6 +1337,7 @@ function bootstrap(): void {
 
       case 'set_weather': {
         const wid = hit.payload as WeatherId;
+        bannerToast = null;
         useManualAmbience();
         applyWeatherMood(wid, false);
         audio.playThemeSwitch('weather', wid);
@@ -1280,7 +1347,8 @@ function bootstrap(): void {
 
       case 'set_vista': {
         const vid = hit.payload as VistaThemeId;
-        if (VISTA_THEME_ORDER.includes(vid)) {
+        if (VISTA_THEME_ORDER.includes(vid) && checkUnlock(VISTA_LEVELS[vid])) {
+          bannerToast = null;
           useManualAmbience();
           save.vistaTheme = vid;
           boardView.setVistaTheme(vid);
@@ -1293,7 +1361,8 @@ function bootstrap(): void {
 
       case 'set_table': {
         const tid = hit.payload as TableThemeId;
-        if (TABLE_THEME_ORDER.includes(tid)) {
+        if (TABLE_THEME_ORDER.includes(tid) && checkUnlock(TABLE_LEVELS[tid])) {
+          bannerToast = null;
           useManualAmbience();
           save.tableTheme = tid;
           boardView.setTableTheme(tid);
@@ -1329,19 +1398,20 @@ function bootstrap(): void {
         hud.markDirty();
         return true;
 
-      case 'track_prev':
-        audio.setTrack(audio.trackIdx - 1);
-        audio.playVinylSwitch(-1);
-        syncSave();
-        hud.markDirty();
+      case 'set_track':
+        selectRecord(hit.payload, hit.payload < audio.trackIdx ? -1 : 1);
         return true;
 
-      case 'track_next':
-        audio.setTrack(audio.trackIdx + 1);
-        audio.playVinylSwitch(1);
-        syncSave();
-        hud.markDirty();
+      case 'track_prev':
+      case 'track_next': {
+        const direction = hit.id === 'track_next' ? 1 : -1;
+        const next = stepTrack(completedIds, audio.trackIdx, direction);
+        if (next === audio.trackIdx) {
+          jukeboxTab = 'music';
+          checkUnlock(TRACKS[1].level);
+        } else selectRecord(next, direction);
         return true;
+      }
 
       case 'toggle_mute':
         if (audio.bgmVolume <= .01) {
@@ -1692,7 +1762,8 @@ function bootstrap(): void {
         if (hit.id !== 'goal_tip' && hit.id !== 'dismiss_goal_tip' && hud.isGoalTipActive()) {
           hud.dismissGoalTip();
         }
-        hud.motion.pressButton(hit.id === 'goal_tip' ? `goal_tip:${hit.payload ?? 'pack'}` : hit.id);
+        const perItem = ['goal_tip', 'jukebox_tab', 'set_track', 'set_vista', 'set_table', 'set_weather'].includes(hit.id);
+        hud.motion.pressButton(perItem ? `${hit.id}:${hit.payload ?? 'pack'}` : hit.id);
         hud.markDirty();
         if (hit.id === 'slider_bgm' || hit.id === 'slider_sfx') handleHudTap(hit, x);
         else pressed = { id: hit.id, payload: hit.payload, screen };
@@ -1727,10 +1798,7 @@ function bootstrap(): void {
 
       // 2. Tap spinning turquoise vinyl turntable -> opens U11 Ambience & Vinyl Jukebox!
       if (activeTool === null && boardView.hitTestTurntable(x, y)) {
-        screen = 'jukebox';
-        returnScreen = 'gameplay';
-        audio.playModalOpen();
-        hud.markDirty();
+        openJukebox('gameplay');
         return;
       }
 
@@ -2179,6 +2247,8 @@ function bootstrap(): void {
       jukeboxTab,
       autoWeather: save.autoWeather,
       trackIdx: audio.trackIdx,
+      musicState: audio.musicState,
+      unlockedItem: screen === 'victory' ? justUnlocked : unreadLabel,
       allLevels: LEVELS,
       completedIds,
       levelStars,
@@ -2529,7 +2599,7 @@ function bootstrap(): void {
       hud.markDirty();
       return boardView.getTableTheme();
     },
-    jukeboxTab: (tab: 'weather' | 'vista' | 'table') => {
+    jukeboxTab: (tab: JukeboxTab) => {
       jukeboxTab = tab;
       hud.markDirty();
       return jukeboxTab;
@@ -2622,6 +2692,9 @@ function bootstrap(): void {
       level: engine.getLevel().id,
       selectedTray: boardView.getSelectedHandIndex(),
       screen,
+      jukeboxTab, track: audio.trackIdx, musicState: audio.musicState,
+      table: boardView.getTableTheme(), vista: boardView.getVistaTheme(), auto: save.autoWeather,
+      unlockedItem: screen === 'victory' ? justUnlocked : unreadLabel,
       spritesReady: hud.isReady(),
       titleReady: !!hud.kit.get('logo_manpan'),
       fontReady,
@@ -2655,7 +2728,7 @@ function start(): void {
     bootstrap();
   } catch (err) {
     console.error(err);
-    showStartupError('游戏启动失败，请检查浏览器是否支持 WebGL 和硬件加速。');
+    showStartupError('游戏启动失败，请检查设备是否支持 WebGL 和硬件加速。');
   }
 }
 

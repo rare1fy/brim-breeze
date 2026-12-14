@@ -1,5 +1,5 @@
 import { PuzzleEngine } from './engine';
-import { OrderLedger, RoundRewards } from './roundRewards';
+import { IAA_RULES, OrderLedger, RoundRewards } from './roundRewards';
 import { takeToolSets } from './lobbyRewards';
 import type { LevelDef, MoveResult, ToolId } from './types';
 
@@ -7,7 +7,7 @@ import type { LevelDef, MoveResult, ToolId } from './types';
 // Never deserialize a board, arbitrary tool counts, or a won state into a live game.
 export type Command =
   | ['place', number, number, number] | ['smash', number, number] | ['clearCol', number] | ['reroll']
-  | ['cell', number, number] | ['refill', ToolId] | ['undo'] | ['rescue'];
+  | ['cell', number, number] | ['refill', ToolId] | ['undo'] | ['rescue'] | ['rescue', 2];
 
 export interface Journal {
   date: string;
@@ -76,19 +76,29 @@ export class RoundSession {
     return result;
   }
 
-  undo(rescue = false): boolean {
+  private rescue(legacy: boolean): boolean {
     const { rewards, ledger, engine } = this;
-    if (rescue ? !rewards.canRescue || engine.getState().status !== 'lost' : rewards.undos === 0) return false;
-    if (!engine.undo()) return false;
+    if (!rewards.canRescue || engine.getState().status !== 'lost') return false;
+    // Existing journals used a plain undo and hammer. Replaying those with
+    // a different board would invalidate all subsequent moves and the digest.
+    if (!(legacy ? engine.undo() : engine.rescueFullBoard(IAA_RULES.rescueMinSpaces))) return false;
     ledger.undo();
-    if (rescue) {
-      rewards.rescued = true;
-      engine.grantBonusTool('smash');
-    } else if (rewards.undos !== null) rewards.undos--;
+    rewards.rescued = true;
+    engine.grantBonusTool('smash');
+    this.commands.push(legacy ? ['rescue'] : ['rescue', 2]);
+    return true;
+  }
+
+  undo(rescue = false): boolean {
+    if (rescue) return this.rescue(false);
+    const { rewards, ledger, engine } = this;
+    if (rewards.undos === 0 || !engine.undo()) return false;
+    ledger.undo();
+    if (rewards.undos !== null) rewards.undos--;
     // Unrestricted practice can be rewound indefinitely without growing the save.
     if (rewards.undos === null && this.commands.length && ['place', 'smash', 'clearCol', 'reroll'].includes(this.commands[this.commands.length - 1][0])) {
       this.commands.pop();
-    } else this.commands.push(rescue ? ['rescue'] : ['undo']);
+    } else this.commands.push(['undo']);
     return true;
   }
 
@@ -139,8 +149,10 @@ export class RoundSession {
       if (!c.slice(1).every(natural)) return null;
       if (c[0] === 'cell') {
         if (!round.unlock(c[1], c[2])) return null;
-      } else if (c[0] === 'undo' || c[0] === 'rescue') {
-        if (!round.undo(c[0] === 'rescue')) return null;
+      } else if (c[0] === 'rescue') {
+        if ((c.length !== 1 && (c.length !== 2 || c[1] !== 2)) || !round.rescue(c.length === 1)) return null;
+      } else if (c[0] === 'undo') {
+        if (!round.undo()) return null;
       } else if (!round.move(c)) return null;
     }
     const state = round.engine.getState();
