@@ -5,7 +5,7 @@ import { CafeGuestActor, createRiggedAnimal, decodePackedAnimalGeometry } from '
 import { decodeBase64, inflateRaw } from '../src/present/models/tinyInflate';
 
 describe('Packed 3D Skinned Animal Assets & tinyInflate', () => {
-  const ALL_IDS: AnimalModelId[] = ['crab', 'fox', 'cat', 'puppy', 'bunny', 'bear', 'red_panda'];
+  const ALL_IDS: AnimalModelId[] = ['crab', 'shiba', 'fox', 'cat', 'puppy', 'bunny', 'bear', 'red_panda'];
 
   it('excludes Shiba from in-game café guest rotation (6 non-Shiba guests)', () => {
     expect(CAFE_GUEST_IDS).toEqual(['fox', 'cat', 'puppy', 'bunny', 'bear', 'red_panda']);

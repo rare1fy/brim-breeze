@@ -1,6 +1,6 @@
 // Existing DuolaWorld recordings, in the same order as TRACKS.
-// Web inlines the MP3s. WeChat keeps the starter in the main package.
-import courtyard from './audio/courtyard.mp3';
+// Web inlines the MP3s. WeChat loads the selected record from a music package.
+import courtyard from './music2/courtyard.mp3';
 import scoop from './music/scoop.mp3';
 import patisserie from './music/patisserie.mp3';
 import dimsum from './music2/dimsum.mp3';

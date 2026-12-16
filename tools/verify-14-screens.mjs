@@ -163,6 +163,48 @@ try {
       })()` },
     ];
   };
+  // A new profile sees the opening just once. Exercise the real shop buttons and
+  // reload before the independent multi-screen capture profile starts playing.
+  const solveOrder = { eval: `(() => {
+    for (let i = 0; i < 40 && __dh.state().status === 'playing'; i++) {
+      const m = __dh.bestMove();
+      __dh.place(m.trayIndex, m.row, m.col);
+    }
+    return __dh.state().status;
+  })()` };
+  const firstOrder = { waitFor: "__dh.stats().screen === 'gameplay' && __dh.stats().level === 1 && !__dh.travelInfo().active", ms: 15000 };
+  const won = { waitFor: "__dh.stats().screen === 'victory' && !__dh.motionInfo().hasActiveArcs", ms: 15000 };
+  const enterOrder = [
+    firstOrder, { waitFor: "['hold','done'].includes(__dh.introState().phase)", ms: 6000 },
+    { tap: [180, 610] },
+    { waitFor: "__dh.introState().phase === 'done'", ms: 6000 },
+    solveOrder, won, { wait: 1200 },
+  ];
+  await runCap('seaside_shop', '390x844', 3, [
+    waitForGame,
+    { waitFor: "__dh.shopInfo().page === 'intro' && __dh.shopInfo().intro >= 7.1", ms: 30000 },
+    { shot: 'first_arrival' },
+    ...enterOrder,
+    { waitFor: "__dh.shopInfo().income === 130 && __dh.shopInfo().shells === 130", ms: 2000 },
+    { shot: 'first_sale' }, ...hitButton('shop_build'),
+    ...hitButton('shop_style', 1), { wait: 850 }, { shot: 'try_umbrella' },
+    { waitFor: "__dh.shopInfo().shells === 130 && !('umbrella' in __dh.shopInfo().built)", ms: 2000 },
+    ...hitButton('shop_buy'), { wait: 900 },
+    { waitFor: "__dh.shopInfo().shells === 30 && __dh.shopInfo().built.umbrella === 1", ms: 2000 },
+    { shot: 'beach_stand' },
+    ...hitButton('shop_build'), ...hitButton('shop_menu'), ...hitButton('shop_pick'),
+    ...hitButton('shop_dish', 'berry_cake'), ...hitButton('shop_equip'), { wait: 850 }, { shot: 'special' },
+    { eval: "setTimeout(() => location.reload(), 25)" }, { wait: 1300 }, waitForGame,
+    { waitFor: "__dh.hits().some(b => b.id === 'start_play') && __dh.shopInfo().dishes[0] === 'berry_cake' && __dh.shopInfo().built.umbrella === 1 && __dh.shopInfo().shells === 30", ms: 12000 },
+    ...hitButton('open_pause'), ...hitButton('intro_replay'), ...hitButton('intro_skip'),
+    { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.hits().some(b => b.id === 'start_play')", ms: 4000 },
+    ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder,
+    { waitFor: "__dh.shopInfo().income === 0 && __dh.shopInfo().shells === 30", ms: 2000 },
+  ]);
+  await runCap('skip_opening', '375x667', 2, [
+    waitForGame, ...hitButton('intro_skip'), firstOrder,
+    { waitFor: "__dh.guest().id === 'cat' && JSON.parse(localStorage.brim_breeze_dev).shop.opened", ms: 2000 },
+  ]);
   // A saved tray, hand RNG, progress and undo history must survive a cold reload.
   mobileActions.push(
     { waitFor: "!__dh.motionInfo().boardAnimating && __dh.state().moves === 1", ms: 6000 },

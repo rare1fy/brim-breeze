@@ -44,6 +44,14 @@ await esbuild.build({
   plugins: [wxPlugin],
 });
 
+// Previous versions emitted the opening track in the main package. Only
+// retire that generated copy when the new location has identical bytes.
+const previousTrack = path.join(outDir, 'audio', 'courtyard.mp3');
+if (fs.existsSync(previousTrack) &&
+  fs.readFileSync(previousTrack).equals(fs.readFileSync(path.join(outDir, 'music2', 'courtyard.mp3')))) {
+  fs.unlinkSync(previousTrack);
+}
+
 // Copy subsetted rounded Chinese WOFF2 font for WeChat wx.loadFont()
 const fontSrc = path.join(rootDir, 'public/fonts/BrimBreezeRounded-Bold.woff2');
 const fontOutDir = path.join(outDir, 'fonts');

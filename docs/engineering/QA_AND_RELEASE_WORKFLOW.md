@@ -8,8 +8,8 @@
 
 | 产物 | 构建命令 | 目标路径 | 硬预算与当前基线 |
 |---|---|---|---|
-| Web 单文件包 | `npm run build` | `dist/index.html` | 单 HTML 内联 JS、CSS、字体、精灵与 5 首 MP3，约 `14.3 MB` |
-| 微信小游戏包 | `npm run wx` | `dist-wx/` | **主包 < `4096 KB`**，约 `4053 KB`。剔除根目录的两个开发者工具工程配置文件及已声明的分包。主包和每个音乐分包分别校验上限 |
+| Web 单文件包 | `npm run build` | `dist/index.html` | 单 HTML 内联 JS、CSS、字体、精灵与 5 首 MP3，约 `14.5 MB` |
+| 微信小游戏包 | `npm run wx` | `dist-wx/` | **主包 < `4096 KiB`**，约 `3850 KiB`。剔除根目录的两个开发者工具工程配置文件及已声明的分包。主包和每个音乐分包分别校验上限 |
 
 - **预算守护原则**：
   - 严禁往 `src/assets/` 塞未经压缩的大尺寸 PNG 或大体积 `.glb`；
@@ -46,15 +46,20 @@
 
 解锁条件在 `src/core/collection.ts`。使用主线已完成关卡，旧档直接继承。手动选择、自动切换、每日挑战和支线都要排除锁定项。默认进入椰林帆影湾和蜂蜜原木台。第 4、15、35 关解锁棋盘，第 5、10、25 关解锁风景。
 
-音乐只播放朵拉原有成曲。主包曲目沿用原曲的 16 小节选段，其他四首保留全曲。微信通过 `wx.loadSubpackage` 在选曲后加载。发布时核对下表与 `src/assets/music.ts` 顺序，旧脚本中的程序配乐不参与构建。
+音乐只播放朵拉原有成曲。《庭院午后》沿用原曲的 16 小节选段，其他四首保留全曲。微信通过 `wx.loadSubpackage` 按需加载两个音乐分包，初始曲目也走分包。发布时核对下表与 `src/assets/music.ts` 顺序，旧脚本中的程序配乐不参与构建。
 
 | 首通关卡 | 唱片 | 朵拉来源 | 微信文件 |
 |---|---|---|---|
-| 初始 | 庭院午后 | LevelSounds/BGM_B1.ogg | audio/courtyard.mp3 |
+| 初始 | 庭院午后 | LevelSounds/BGM_B1.ogg | music2/courtyard.mp3 |
 | 2 | 阳光雪糕 | LevelSounds/BGM_C1_S2.ogg | music/scoop.mp3 |
 | 8 | 巴黎甜品店 | LevelSounds/BGM_C1_S1.ogg | music/patisserie.mp3 |
 | 20 | 早茶时光 | LevelSounds/BGM_C2_S3.ogg | music2/dimsum.mp3 |
 | 50 | 森林集市 | Common/BGM_C1.ogg | music2/market.mp3 |
+
+### 1.5 海风小店与新号剧情
+
+- 新号看完开场或跳过后直接接阿橘的第一单。旧档进入大厅，按历史主线首通及三星补发一次贝壳，可从大厅设置重播。开发版可用 `?shop=intro` 检查开场，`?shop=1` 至 `?shop=5` 查看各阶段，`?shop=build`、`?shop=menu`、`?shop=guest` 检查装修、招牌与回礼。预览不写存档。
+- 主线首通、主线首次三星与每日首胜获得贝壳。回归时检查重复通关、取消装修、换色、调换招牌位置、第五次来访后重启再领取回礼。装修前置关系和熟练度见 `src/core/shop.ts`，各阶段与大厅预览见 `src/seasideBusiness.ts`。
 
 ## 2. 自动化测试与多视口视觉 QA 体系
 

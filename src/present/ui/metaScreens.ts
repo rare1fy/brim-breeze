@@ -4,12 +4,13 @@
 import type { GuestAnimalId } from '../../assets/animalModelsData';
 import { GUESTS, REGULARS, STAMPS_PER_GIFT, nextVisit, visitMenu, type GuestBook } from '../../core/regulars';
 import type { GuestIcons } from '../models/guestIcons';
-import { campaignTarget, milestones, type Career } from '../../core/career';
+import { milestones, type Career } from '../../core/career';
 import { collectionReward, isUnlocked, TABLE_LEVELS, TRACKS, VISTA_LEVELS, type JukeboxTab, type MusicState } from '../../core/collection';
 import type { JournalBook } from '../../core/roundJournal';
 import { IAA_RULES } from '../../core/roundRewards';
 import { starChest } from '../../core/lobbyRewards';
-import { drawChestCloud, drawDockBadge, drawLobbyMotif, stitchAwning } from './lobbyArt';
+import { drawShop, drawShell } from './shopScreens';
+import type { ShopPanel } from '../../core/shop';
 import { dailyMilestones, dailyProgress, daysInMonth } from './dailyCalendar';
 import { CHAPTER_THEMES, getStarTargets, TOTAL_LEVELS } from '../../core/levels';
 import { DIFFICULTY_META } from '../../core/tuning';
@@ -66,6 +67,7 @@ export interface HitRegion {
 
 export interface MetaRenderState {
   progress: {
+    shop: ShopPanel;
     rounds: JournalBook;
     career: Career;
     careerOpen: boolean;
@@ -184,7 +186,7 @@ export function highestUnlockedLevel(completedIds: ReadonlySet<number>): number 
   return next;
 }
 
-function drawSkuArt(
+export function drawSkuArt(
   ctx: CanvasRenderingContext2D,
   kit: BrimSpriteKit,
   sku: SkuId,
@@ -258,7 +260,7 @@ export function drawStripedProgress(
 }
 
 /** Draws a gentle periodic diagonal gloss sheen inside a rounded pill CTA! */
-function drawCtaSheen(
+export function drawCtaSheen(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -376,7 +378,7 @@ export function drawMetaScreen(
         drawU01Splash(ctx, W, H, safe, kit, st, hits);
         break;
       case 'lobby':
-        drawU02Lobby(ctx, W, H, safe, kit, st, hits);
+        drawShop(ctx, W, H, safe, kit, st, hits, drawSkuArt, drawStripedProgress, drawCtaSheen);
         break;
       case 'pause':
         drawU13PauseNookPhone(ctx, W, H, safe, kit, st, hits);
@@ -392,7 +394,10 @@ export function drawMetaScreen(
     }
   }
 
-  if (st.screen !== 'lobby') drawBannerToast(ctx, kit, st, W, safe.top + 56, Math.min(W * .82, 300));
+  const atHome = st.screen === 'lobby' && st.progress.shop.page === 'lobby';
+  const toastY = atHome ? H * .715 - safe.bottom - 42
+    : st.screen === 'lobby' ? Math.max(H * .12, safe.top + 56) : safe.top + 56;
+  drawBannerToast(ctx, kit, st, W, toastY, Math.min(W * .82, 310));
 }
 
 function drawBannerToast(
@@ -448,326 +453,6 @@ function drawU01Splash(
 
   // Tap anywhere to enter lobby quickly once ready
   hits.push({ id: 'splash_continue', x: 0, y: 0, w: W, h: H });
-}
-
-// ── U02: IAA Main Lobby over Live 3D Beach-Beer-Crab Macro Scene ──
-function drawU02Lobby(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  safe: SafeArea,
-  kit: BrimSpriteKit,
-  st: MetaRenderState,
-  hits: HitRegion[],
-): void {
-  const topY = Math.max(safe.top + 7, Math.min(37, H * .039));
-  const padX = Math.max(12, W * .032);
-
-  // The avatar, score and settings share the left side of the safe area.
-  const barH = Math.max(47, Math.min(57, W * .145, H * .076));
-  const gearS = Math.min(47, barH * .86);
-  const barW = Math.min(192, W * .68 - padX - gearS - 13);
-  const avatar = barH * 1.16;
-  const avX = padX + avatar * .435;
-  const avY = topY + barH * .49;
-  const textX = padX + avatar * .94;
-  const textW = barW - avatar * .94 - 13;
-  kit.drawThreeSlice(ctx, 'panel_player_top_bar', padX, topY, barW, barH, .34);
-  ctx.save();
-  ctx.shadowColor = '#70492738';
-  ctx.shadowBlur = 7;
-  ctx.shadowOffsetY = 3;
-  ctx.beginPath();
-  ctx.arc(avX, avY, avatar * .478, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff9e7';
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(avX, avY, avatar * .407, 0, Math.PI * 2);
-  const sky = ctx.createLinearGradient(0, topY, 0, topY + barH);
-  sky.addColorStop(0, '#b2efe4');
-  sky.addColorStop(1, '#59c8ae');
-  ctx.fillStyle = sky;
-  ctx.fill();
-  ctx.restore();
-  kit.drawContain(ctx, 'icon_player_avatar_hat', avX - 1, avY - 1, avatar * 1.01, avatar, -.07);
-
-  const labelY = topY + barH * .279;
-  const countW = st.totalStars < 100 ? 43 : 51;
-  const countX = textX + textW - countW;
-  const labelWidth = textW - countW - 4;
-  drawRoundedText(ctx, labelWidth < 51 ? '总分' : '海风总分', textX, labelY, {
-    weight: 800, size: Math.min(14.5, barH * .262), maxWidth: labelWidth,
-    color: '#86583a', align: 'left',
-  });
-  ctx.save();
-  roundRectPath(ctx, countX, labelY - 10, countW, 20, 10);
-  ctx.fillStyle = '#ffdf8d';
-  ctx.fill();
-  ctx.restore();
-  kit.drawContain(ctx, 'icon_star_filled', countX + 8, labelY - 1, 20, 20, -.12);
-  drawRoundedText(ctx, String(st.totalStars), countX + countW * .5 + 7, labelY + .25, {
-    weight: 900, size: 14.5, maxWidth: countW - 20, color: '#664124',
-  });
-  drawRoundedText(ctx, fmtNum(st.totalScore), textX, topY + barH * .648, {
-    weight: 900, size: Math.min(22, barH * .397), maxWidth: textW, color: '#553825', align: 'left',
-  });
-  const gearX = padX + barW + 8;
-  const gearY = topY + (barH - gearS) / 2;
-  st.motion.withButtonTransform(ctx, 'open_pause', gearX + gearS / 2, gearY + gearS / 2, () => {
-    kit.drawContain(ctx, 'btn_gear_circle_base', gearX + gearS / 2, gearY + gearS / 2, gearS, gearS);
-    kit.drawContain(ctx, 'icon_gear_settings', gearX + gearS / 2, gearY + gearS * .48, gearS * .56, gearS * .56);
-  });
-  hits.push({ id: 'open_pause', x: gearX - 4, y: gearY - 4, w: gearS + 8, h: gearS + 8 });
-
-  const chestW = Math.min(W - padX * 2, 367);
-  const chestH = Math.max(63, Math.min(80, H * .096, chestW * .226));
-  const chestX = (W - chestW) / 2;
-  const chestY = Math.max(H * .115 + 3, topY + barH + 12);
-  const chest = starChest(st.totalStars, st.starChestTier);
-  st.motion.withButtonTransform(ctx, 'claim_star_chest', W / 2, chestY + chestH / 2, () => {
-    ctx.save();
-    ctx.translate(chestX, chestY);
-    drawChestCloud(ctx, chestW, chestH, chest.ready);
-    const giftX = chestW * .092;
-    const giftY = chestH * .465;
-    const size = Math.min(chestW * .191, chestH * .96);
-    const hop = chest.ready ? Math.abs(Math.sin(st.clock * 4.7)) * -4 : Math.sin(st.clock * 2) * 1.3;
-    const tilt = -.14 + (chest.ready ? Math.sin(st.clock * 5.5) * .085 : 0);
-    ctx.save();
-    ctx.shadowColor = '#80442134';
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetY = 3;
-    kit.drawContain(ctx, 'icon_milestone_gift_7d', giftX, giftY + hop, size, size, tilt);
-    ctx.restore();
-    const sparkle = Math.sin(st.clock * 3.4);
-    kit.drawContain(ctx, 'vfx_pt_star_gold', giftX + size * .45, giftY - size * .37 + hop, 13 + sparkle * 2, 15 + sparkle * 2);
-    kit.drawContain(ctx, 'vfx_pt_star_gold', giftX - size * .392, giftY + size * .32, 12, 13);
-
-    const left = chestW * .205;
-    const right = chestW * .742;
-    const titleY = chestH * .325;
-    const titleSize = Math.min(17.5, chestH * .246);
-    drawRoundedText(ctx, '海风星星礼盒', left, titleY, {
-      weight: 900, size: titleSize, maxWidth: right - left - 72, color: '#593a28', align: 'left',
-    });
-    kit.drawContain(ctx, 'icon_star_filled', right - 57, titleY, 18, 19, -.13);
-    drawRoundedText(ctx, `${chest.count}/${chest.needed}`, right, titleY, {
-      weight: 900, size: Math.min(15, chestH * .223), maxWidth: 45, color: chest.ready ? '#d25527' : '#886044', align: 'right',
-    });
-    drawStripedProgress(ctx, kit, left, chestH * .56, right - left, Math.min(16.5, chestH * .213), st.motion.chestBar.value);
-
-    const rewardW = chestW * .192;
-    const rewardX = chestW * .864;
-    if (chest.ready) {
-      const pulse = 1 + Math.sin(st.clock * 5.6) * .038;
-      ctx.translate(rewardX, chestH * .487);
-      ctx.scale(pulse, pulse);
-      ctx.rotate(-.051);
-      kit.drawPill(ctx, 'intro_tag_coral', -rewardW / 2, -20, rewardW, 40, .32);
-      drawRoundedText(ctx, '领取', 0, -1, { weight: 900, size: 16.5, color: '#fffdf5' });
-    } else if (chest.finished) {
-      kit.drawContain(ctx, 'icon_check_green', rewardX, chestH * .315, 24, 24);
-      drawRoundedText(ctx, '已领完', rewardX, chestH * .637, { weight: 900, size: 14, color: '#237e71' });
-    } else {
-      const icons = ['icon_tool_hammer', 'icon_tool_reroll', 'icon_tool_wand'] as const;
-      const s = Math.min(chestH * .35, rewardW * .39);
-      icons.forEach((icon, i) => {
-        const x = rewardX + (i - 1) * rewardW * .315;
-        const y = chestH * (i === 1 ? .30 : .357);
-        kit.drawContain(ctx, icon, x, y, s, s, (i - 1) * .16);
-      });
-      drawRoundedText(ctx, '道具各+1', rewardX, chestH * .631, {
-        weight: 900, size: Math.min(chestH * .192, 14), color: '#79532c', maxWidth: rewardW,
-      });
-    }
-    ctx.restore();
-  });
-  hits.push({ id: 'claim_star_chest', x: chestX, y: chestY, w: chestW, h: chestH });
-
-  // 3. Four IAA Floating Wing Badges framing the open 3D ocean, island, sailboat & walking crab!
-  const wingS = Math.max(58, Math.min(72, W * 0.168));
-  const wingY1 = chestY + chestH + Math.max(12, H * 0.016);
-  const wingY2 = wingY1 + wingS + Math.max(10, H * 0.016);
-  const leftX = padX;
-  const rightX = W - padX - wingS;
-
-  const drawWing = (
-    id: string,
-    x: number,
-    yBase: number,
-    phase: number,
-    icon: BrimSpriteId,
-    label: string,
-    badge?: string,
-  ) => {
-    const y = yBase + Math.sin(st.clock * 2.0 + phase) * 2.2;
-    const cx = x + wingS * 0.5;
-    const cy = y + wingS * 0.5;
-    st.motion.withButtonTransform(ctx, id, cx, cy, () => {
-      kit.draw(ctx, 'wing_circle_base', x, y, wingS, wingS);
-      ctx.save();
-      ctx.shadowColor = 'rgba(84, 54, 26, 0.22)';
-      ctx.shadowBlur = 5;
-      ctx.shadowOffsetY = 2;
-      kit.drawContain(ctx, icon, cx, y + wingS * 0.38, wingS * 0.56, wingS * 0.54);
-      ctx.restore();
-      drawRoundedText(ctx, label, cx, y + wingS * 0.75, {
-        weight: 800,
-        size: Math.max(11.5, wingS * 0.185),
-        color: '#5c3f2b',
-      });
-      if (badge) {
-        const bx = x + wingS * 0.82;
-        const by = y + wingS * 0.12;
-        // Cute periodic lively hop-wiggle on unread coral reward badge!
-        const hopCycle = (st.clock + phase) % 2.6;
-        const hop = hopCycle < 0.45 ? Math.sin((hopCycle / 0.45) * Math.PI) : 0;
-        const bSc = 1 + hop * 0.18;
-        ctx.save();
-        ctx.translate(bx, by - hop * 3.5);
-        ctx.scale(bSc, bSc);
-        ctx.fillStyle = '#f26956';
-        ctx.shadowColor = 'rgba(130, 42, 30, 0.25)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetY = 1.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.strokeStyle = '#fff9ea';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        drawRoundedText(ctx, badge, 0, 0, { weight: 800, size: 11, color: '#fffef8' });
-        ctx.restore();
-      }
-    });
-    hits.push({ id, x: x - 4, y: yBase - 4, w: wingS + 8, h: wingS + 8 });
-  };
-
-  const canClaim = milestones({ ...st, career: st.progress.career }).some(goal => goal.ready);
-  drawWing('open_leaderboard', leftX, wingY1, 0.0, 'icon_trophy_shell', '战绩', canClaim ? '领' : undefined);
-  drawWing('open_book', leftX, wingY2, 1.4, 'icon_book_leaf', '图鉴');
-  drawWing(
-    'claim_supply',
-    rightX,
-    wingY1,
-    0.7,
-    'icon_supply_bag',
-    '补给',
-    st.supplyClaimedToday ? (st.pendingToolSets ? '+' + Math.min(99, st.pendingToolSets) : undefined) : '领',
-  );
-  drawWing('open_jukebox', rightX, wingY2, 2.1, 'icon_vinyl_disc_note', '点唱机', st.unlockedItem ? '新' : undefined);
-
-  // A sunshade over the counter, with two smaller illustrated destinations below it.
-  const botBase = H - safe.bottom - Math.max(13, H * .021);
-  const subH = Math.min(67, Math.max(50, H * .077), W * .165);
-  const dockW = Math.min(W * .895, 358);
-  const dockX = (W - dockW) / 2;
-  const subGap = 9;
-  const subW = (dockW - subGap) / 2;
-  const subY = botBase - subH;
-  const ctaH = Math.min(dockW * .293, Math.max(74, H * .121));
-  const ctaY = subY - ctaH - Math.max(6, H * .008);
-  const pulse = 1 + Math.sin(st.clock * 2.65) * .012;
-  const titleX = dockW * .547;
-  st.motion.withButtonTransform(ctx, 'start_play', W / 2, ctaY + ctaH / 2, () => {
-    ctx.save();
-    ctx.translate(dockX, ctaY);
-    ctx.save();
-    ctx.shadowColor = '#83411e42';
-    ctx.shadowOffsetY = 4;
-    ctx.shadowBlur = 9;
-    // Cast a single shadow so short screens never show seams between sprite slices.
-    roundRectPath(ctx, 6, ctaH * .12, dockW - 12, ctaH * .80, ctaH * .40);
-    ctx.fillStyle = '#25b89d';
-    ctx.fill();
-    ctx.restore();
-    kit.drawPill(ctx, 'cta_primary_teal_arched', 0, 0, dockW, ctaH, .30);
-    drawCtaSheen(ctx, 0, 0, dockW, ctaH, st.clock, 3.8);
-    stitchAwning(ctx, dockW, ctaH);
-
-    const counter = Math.min(dockW * .277, ctaH * 1.045);
-    drawLobbyMotif(ctx, kit, 'stall', dockW * .146, ctaH * .432, counter, -.09 + .022 * Math.sin(st.clock * 2.65));
-    const wink = .5 + .5 * Math.sin(st.clock * 3.1);
-    kit.drawContain(ctx, 'vfx_pt_star_gold', dockW * .248, ctaH * .235, 15 + 4 * wink, 18 + 4 * wink, .18);
-    kit.drawContain(ctx, 'vfx_pt_star_gold', dockW * .056, ctaH * .70, 15, 17, -.11);
-
-    const { id: curLv, mode } = campaignTarget(st.completedIds, st.levelStars);
-    const chapter = CHAPTER_THEMES[Math.floor((curLv - 1) / 5)];
-    const journal = st.progress.rounds[curLv];
-    const title = mode === 'finished' ? '每日挑战' : journal ? (journal.lost ? '继续解围' : '继续摆摊')
-      : mode === 'perfect' ? '挑战三星' : '开始摆摊';
-    const note = mode === 'finished' ? '百关三星 · 圆满收官'
-      : '第 ' + curLv + ' 关 · ' + (journal ? '已走 ' + journal.moves + ' 步' : chapter);
-    drawArcedRoundedText(ctx, title, titleX, ctaH * .368, 3.1, {
-      weight: 900, size: Math.min(33, ctaH * .364), color: '#fffef8',
-      strokeWidth: 2, strokeColor: '#178f7e66', shadowColor: '#07645888', shadowBlur: 2, shadowY: 3,
-    });
-    drawRoundedText(ctx, note, titleX, ctaH * .688, {
-      weight: 800, size: Math.min(15.5, ctaH * .159), color: '#ffffef', maxWidth: dockW * .49,
-      shadowColor: '#146955', shadowBlur: 3, shadowY: 1,
-    });
-
-    // A pearl arrow moves with the main action, leaving room for the streak flag.
-    const arrowX = dockW * .872 + 1.7 * Math.sin(st.clock * 2.65);
-    const arrowY = ctaH * .514;
-    const arm = ctaH * .091;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(arrowX - arm * .42, arrowY - arm);
-    ctx.lineTo(arrowX + arm * .56, arrowY);
-    ctx.lineTo(arrowX - arm * .42, arrowY + arm);
-    ctx.lineWidth = arm * .89;
-    ctx.strokeStyle = '#fff8c4';
-    ctx.shadowColor = '#137e6f';
-    ctx.shadowOffsetY = 2;
-    ctx.shadowBlur = 2;
-    ctx.stroke();
-    ctx.restore();
-    if (st.streak > 0) {
-      const tagW = Math.min(99, 78 + String(st.streak).length * 5);
-      const tagH = Math.min(37, ctaH * .41);
-      ctx.translate(dockW - tagW * .51, ctaH * .085);
-      ctx.rotate(.085 + Math.sin(st.clock * 3.1) * .023);
-      kit.drawPill(ctx, 'tag_streak_coral', -tagW / 2, -tagH / 2, tagW, tagH, .30);
-      drawRoundedText(ctx, `${st.streak}连胜`, 10, -tagH * .054, {
-        maxWidth: tagW - 34, weight: 900, size: 14, color: '#fffef7',
-      });
-    }
-    ctx.restore();
-  }, pulse);
-  hits.push({ id: 'start_play', x: dockX, y: ctaY, w: dockW, h: ctaH });
-
-  for (const daily of [false, true]) {
-    const id = daily ? 'open_daily' : 'open_levels';
-    const bx = daily ? dockX + subW + subGap : dockX;
-    st.motion.withButtonTransform(ctx, id, bx + subW / 2, subY + subH / 2, () => {
-      ctx.save();
-      ctx.translate(bx, subY);
-      drawDockBadge(ctx, subW, subH, daily);
-      const size = Math.min(subW * .38, subH * 1.08);
-      drawLobbyMotif(ctx, kit, daily ? 'calendar' : 'island', subW * .19, subH * .435, size, daily ? -.15 : -.08);
-      const center = subW * .655;
-      drawRoundedText(ctx, daily ? '每日挑战' : '海岛百关', center, subH * .32, {
-        weight: 900, size: Math.min(18, subW * .107), maxWidth: subW * .52, color: '#5a3825',
-      });
-      const doneToday = daily && st.dailyPlayedToday;
-      const sub = daily ? (st.progress.rounds[999] ? '继续挑战' : doneToday ? '已打卡' : '首胜 ×2') : `${st.completedIds.size} / ${TOTAL_LEVELS}`;
-      if (doneToday) kit.drawContain(ctx, 'icon_check_green', center - 24, subH * .686, 14, 14);
-      drawRoundedText(ctx, sub, center + (doneToday ? 8 : 0), subH * .682, {
-        weight: 800, size: Math.min(14.5, subH * .246), maxWidth: subW * .45,
-        color: daily && !doneToday ? '#9a4624' : '#247a6c',
-      });
-      ctx.restore();
-    });
-    hits.push({ id, x: bx, y: subY, w: subW, h: subH });
-  }
-  // Leave both rows of shortcuts, the score and the bottle unobstructed.
-  drawBannerToast(ctx, kit, st, W, wingY1 + wingS * .5 - 21, Math.min(246, W - 2 * (padX + wingS + 9)));
 }
 
 // Helper for full cloud modal frame reused across U07, U08, U09, U10, U11
@@ -1087,8 +772,11 @@ function drawGuestBook(
   const pad = w * .055;
   const orderH = height * .51;
   drawHorizontalWaveCard(ctx, x, top, w, orderH, 'mint');
-  drawRoundedText(ctx, title, x + pad, top + orderH * .32, {
-    weight: 900, size: Math.min(17, orderH * .228), color: '#397968', align: 'left',
+  drawRoundedText(ctx, title, x + pad, top + orderH * .216, {
+    weight: 900, size: Math.min(17, orderH * .207), color: '#397968', align: 'left', maxWidth: w * .511,
+  });
+  drawRoundedText(ctx, st.progress.shop.bonds[chosen], x + pad, top + orderH * .47, {
+    weight: 800, size: Math.min(13.5, orderH * .17), color: '#247c6c', align: 'left', maxWidth: w * .45,
   });
   const menu = visitMenu(visit);
   const icon = Math.min(34, orderH * .44);
@@ -1097,7 +785,7 @@ function drawGuestBook(
     drawSkuArt(ctx, kit, dish, cx, top + orderH * .305, icon, icon, st.skuIcons);
   });
   drawRoundedText(ctx, unlocked ? profile.thanks : profile.lines[visit.number - 1],
-    x + pad, top + orderH * .734, {
+    x + pad, top + orderH * .775, {
       weight: 700, size: Math.min(14.5, orderH * .19), color: '#67432f', align: 'left', maxWidth: w - pad * 2,
     });
 
@@ -1189,11 +877,24 @@ function drawU08CollectionBook(
     align: 'left',
   });
 
-  const cntX = m.x + m.w * 0.52;
-  const cntW = 78;
+  const hasMenu = !guests && st.bookTab !== 'mechanics';
+  const cntX = m.x + m.w * (hasMenu ? .434 : .52);
+  const cntW = hasMenu ? m.w * .157 : 78;
+  if (hasMenu) {
+    const x = m.x + m.w * .603;
+    const w = m.w * .175;
+    st.motion.withButtonTransform(ctx, 'shop_menu', x + w / 2, hdrY, () => {
+      kit.drawPill(ctx, 'btn_cta_yellow_stripe', x, hdrY - 15, w, 31, .32);
+      drawRoundedText(ctx, '招牌', x + w / 2, hdrY, {
+        size: 14, weight: 900, color: '#73441f', maxWidth: w - 14,
+      });
+    });
+    hits.push({ id: 'shop_menu', x, y: hdrY - 18, w, h: 36, payload: st.bookSelectedSku });
+  }
   const cntH = 24;
   kit.drawPill(ctx, 'pill_setting_value_beige', cntX, hdrY - cntH * 0.5, cntW, cntH, 0.34);
   drawRoundedText(ctx, counter, cntX + cntW * 0.5, hdrY + 0.5, {
+    maxWidth: cntW - 7,
     weight: 800,
     size: 12.5,
     color: '#5d402c',
@@ -2675,14 +2376,23 @@ function drawU13PauseNookPhone(
   }
   // Bottom Link centered directly inside panel_nookphone_pebble's NATIVE baked dashed well
   const tutCy = phY + phH * 0.912;
-  const tutW = innerW * 0.86;
-  const tutH = phH * 0.068;
-  drawRoundedText(ctx, st.progress.replayArmed ? '确认重开第1关' : '重看第1关新手引导', W * 0.5, tutCy, {
-    weight: 800,
-    size: Math.max(12, phW * 0.040),
-    color: '#6e503a',
+  const tutW = innerW * (fromGameplay ? .86 : .47);
+  const tutCx = W / 2 + (fromGameplay ? 0 : innerW * .24);
+  const tutH = phH * .068;
+  if (!fromGameplay) {
+    const x = W / 2 - innerW * .24;
+    st.motion.withButtonTransform(ctx, 'intro_replay', x, tutCy, () => {
+      drawRoundedText(ctx, '重看开场', x, tutCy, {
+        size: Math.max(12, phW * .042), color: '#167866', weight: 900, maxWidth: tutW - 10,
+      });
+    });
+    hits.push({ id: 'intro_replay', x: x - tutW / 2, y: tutCy - tutH / 2, w: tutW, h: tutH });
+  }
+  const tutorial = st.progress.replayArmed ? '确认重开第1关' : fromGameplay ? '重看第1关新手引导' : '重看教学';
+  drawRoundedText(ctx, tutorial, tutCx, tutCy, {
+    weight: 800, size: Math.max(12, phW * .040), color: '#6e503a', maxWidth: tutW - 8,
   });
-  hits.push({ id: 'replay_ftue', x: W * 0.5 - tutW * 0.5, y: tutCy - tutH * 0.5, w: tutW, h: tutH });
+  hits.push({ id: 'replay_ftue', x: tutCx - tutW / 2, y: tutCy - tutH / 2, w: tutW, h: tutH });
   ctx.restore();
 }
 
@@ -2696,10 +2406,10 @@ function victoryLayout(W: number, H: number, safe: SafeArea) {
   const cY = Math.min(H - safe.bottom - cH - 72, Math.max(safe.top + 48, (H - cH) * 0.52));
 
   // 3 Arched Stamp Wells locked strictly to native 1258x491 ratio so all 3 wells are PERFECT circles!
-  const wellW = cW * 0.86;
+  const wellW = cW * .68;
   const wellH = wellW * (491 / 1258);
   const wellX = W * 0.5 - wellW * 0.5;
-  const wellY = cY + cH * 0.345;
+  const wellY = cY + cH * .298;
 
 
   const wellSpots = [
@@ -2834,7 +2544,7 @@ function drawU14VictoryCard(
       : st.lastEarnedStars === 2
         ? '两星通关 · 干得漂亮'
         : '顺利过关 · 再接再厉';
-  drawRoundedText(ctx, headline, W * 0.5, cY + cH * 0.198, {
+  drawRoundedText(ctx, headline, W * 0.5, cY + cH * .183, {
     weight: 900,
     size: Math.max(19, cW * 0.062),
     color: '#5a3d29',
@@ -2849,7 +2559,7 @@ function drawU14VictoryCard(
   const finishPopT = Math.max(0, Math.min(1, (st.winAnimT - 0.92) / 0.34));
   const scorePopSc = finishPopT > 0 && finishPopT < 1 ? 1 + Math.max(0, jellyWave(finishPopT, 2.0, 4.5)) * 0.14 : 1;
   ctx.save();
-  ctx.translate(W * 0.5, cY + cH * 0.270);
+  ctx.translate(W * 0.5, cY + cH * .269);
   ctx.scale(scorePopSc, scorePopSc);
   drawRoundedText(
     ctx,
@@ -2869,12 +2579,28 @@ function drawU14VictoryCard(
   // Show the credited amount separately from the score of this run.
   const stripW = cW * 0.84;
   const stripX = W * 0.5 - stripW * 0.5;
-  const stripCy = cY + cH * 0.684;
+  const stripCy = cY + cH * .684;
+  const shop = st.progress.shop;
+  const campaign = st.level.id <= TOTAL_LEVELS;
+  const receiptY = cY + cH * .582;
+  if (shop.income > 0) {
+    const rw = cW * .718;
+    const rh = cH * .105;
+    kit.drawPill(ctx, 'pill_secondary_cream', (W - rw) / 2, receiptY - rh / 2, rw, rh);
+    drawShell(ctx, W / 2 - rw * .382, receiptY, rh * .83);
+    drawRoundedText(ctx, '+' + fmtNum(shop.income), W / 2 - rw * .164, receiptY, {
+      weight: 900, size: rh * .65, maxWidth: rw * .304, color: '#aa531d',
+    });
+    drawRoundedText(ctx, shop.incomeNote, W / 2 + rw * .202, receiptY, {
+      weight: 800, size: rh * .318, maxWidth: rw * .41, color: '#805132',
+    });
+  }
+
 
   const visit = st.level.visit;
   const giftEarned = visit && st.stampedVisit && visit.number === STAMPS_PER_GIFT;
   const visitCopy = visit && (giftEarned
-    ? GUESTS[visit.guest].gift + '已摆上吧台！'
+    ? GUESTS[visit.guest].name + '送来了' + GUESTS[visit.guest].gift + '！'
     : st.stampedVisit ? GUESTS[visit.guest].name + '送来一颗星 · ' + visit.number + ' / ' + STAMPS_PER_GIFT
       : '重温常客订单，星星已收下');
   const daily = st.level.id === 999;
@@ -2916,7 +2642,16 @@ function drawU14VictoryCard(
     : st.level.tasting ? '在图鉴中试做全部 8 道新品'
     : nextTitle ? '通关第 ' + (st.level.id + 1) + ' 关解锁「' + nextTitle + '」'
     : '再集 ' + chest.remaining + ' 颗星可开礼盒';
-  drawRoundedText(ctx, detail, W / 2, cY + cH * .76, {
+  const suggestion = campaign && shop.suggestion;
+  if (shop.income <= 0) {
+    drawRoundedText(ctx, detail, W / 2, receiptY, {
+      weight: 800, size: Math.max(13, cW * .045), color: '#835736', maxWidth: stripW,
+    });
+  }
+  const guide = suggestion || (giftEarned ? '回店收下常客的礼物' : '');
+  const showBoth = guide && (st.unlockedItem || chest.ready || st.lastEarnedStars < 3);
+  const lowerText = shop.income > 0 ? (showBoth ? guide + ' · ' + detail : guide || detail) : guide;
+  drawRoundedText(ctx, lowerText, W / 2, cY + cH * .76, {
     weight: st.unlockedItem ? 900 : 800, size: Math.max(11.8, cW * .036),
     color: st.unlockedItem ? '#106e64' : '#835736', maxWidth: stripW,
     strokeColor: '#fff3dc', strokeWidth: 5,
@@ -2926,7 +2661,7 @@ function drawU14VictoryCard(
   const btnY = cY + cH * 0.802;
   const btnH = Math.max(42, cH * 0.114);
   const gap = 10;
-  const repW = stripW * 0.31;
+  const repW = stripW * (campaign ? .38 : .31);
   const nextW = stripW - repW - gap;
   const ctaPopU = Math.max(0, Math.min(1, (st.winAnimT - 0.56) / 0.34));
   const ctaSc = ctaPopU >= 1 ? 1 : 0.62 + 0.38 * easeOutBack(ctaPopU, 1.9);
@@ -2934,22 +2669,21 @@ function drawU14VictoryCard(
 
   ctx.save();
   ctx.globalAlpha *= ctaAlpha;
-  st.motion.withButtonTransform(ctx, 'restart_level', stripX + repW * 0.5, btnY + btnH * 0.5, () => {
-    kit.drawPill(ctx, 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
-    drawRoundedText(ctx, '重玩', stripX + repW * 0.5, btnY + btnH * 0.495, {
-      weight: 800,
-      size: Math.max(14.5, btnH * 0.33),
-      color: '#5a3d29',
+  const secondary = campaign ? 'shop_build' : 'restart_level';
+  st.motion.withButtonTransform(ctx, secondary, stripX + repW * 0.5, btnY + btnH * 0.5, () => {
+    kit.drawPill(ctx, campaign ? 'btn_cta_yellow_stripe' : 'pill_setting_value_beige', stripX, btnY, repW, btnH, .34);
+    drawRoundedText(ctx, campaign ? '回店装修' : '重玩', stripX + repW / 2, btnY + btnH * .47, {
+      weight: 900, size: Math.max(14.5, btnH * .346), color: '#673b1b', maxWidth: repW * .82,
     });
   }, ctaSc);
-  if (ctaPopU >= 0.5) hits.push({ id: 'restart_level', x: stripX, y: btnY, w: repW, h: btnH });
+  if (ctaPopU >= .5) hits.push({ id: secondary, x: stripX, y: btnY, w: repW, h: btnH });
 
   const nextX = stripX + repW + gap;
   const nextBreath = ctaPopU >= 1 ? 1 + Math.sin(st.clock * 3.0) * 0.016 : ctaSc;
   st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
-    const nextLabel = st.level.visit ? '返回常客手册' : st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
+    const nextLabel = giftEarned ? '收下回礼' : st.level.visit ? '返回常客手册' : st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
     drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),
@@ -2960,11 +2694,16 @@ function drawU14VictoryCard(
 
   const backW = Math.min(105, cW * .32);
   const backY = cY - 44;
-  st.motion.withButtonTransform(ctx, 'go_lobby', W / 2, backY + 19, () => {
-    kit.drawPill(ctx, 'pill_secondary_cream', (W - backW) / 2, backY, backW, 38, .3);
-    drawRoundedText(ctx, '返回大厅', W / 2, backY + 17, { weight: 800, size: 14, color: '#69482c' });
-  }, ctaSc);
-  if (ctaPopU >= .5) hits.push({ id: 'go_lobby', x: (W - backW) / 2, y: backY, w: backW, h: 42 });
+  const backX = (W - backW) / 2 - (campaign ? backW * .45 : 0);
+  function secondaryAction(id: string, label: string, x: number, w: number) {
+    st.motion.withButtonTransform(ctx, id, x + w / 2, backY + 19, () => {
+      kit.drawPill(ctx, 'pill_secondary_cream', x, backY, w, 38, .3);
+      drawRoundedText(ctx, label, x + w / 2, backY + 17, { weight: 800, size: 14, color: '#69482c' });
+    }, ctaSc);
+    if (ctaPopU >= .5) hits.push({ id, x, y: backY, w, h: 42 });
+  }
+  secondaryAction('go_lobby', '返回大厅', backX, backW);
+  if (campaign) secondaryAction('restart_level', '重玩', backX + backW + 8, backW * .77);
 
   // The optional first-clear reward has its own row, leaving both ordinary actions in place.
   if (st.victoryOffer) {

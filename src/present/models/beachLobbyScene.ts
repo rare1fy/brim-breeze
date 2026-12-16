@@ -1,11 +1,11 @@
-// Dedicated Live 3D Beach Diorama for 《满盘啦！》
+// Dedicated Live 3D Beach Diorama for 《满杯海风》
 // Faithfully reconstructed in real-time Three.js + GLSL from 3D concept art `ref_3d_beach_lobby_v2`:
 // - Unified 3D camera + horizon math (0.0px seam; distant island & sailboat sit directly ON the 3D ocean!)
 // - Properly sRGB-encoded (`#include <colorspace_fragment>`) sunlit azure sky + sculpted flat-bottomed ACNH clouds
 // - Real 3D perspective turquoise-aquamarine lagoon plane with genuine foreshortened hexagonal Voronoi caustics
 //   and organic curved lacy shoreline surf foam
 // - Silky creamy-champagne beach sand with glossy sky-reflecting wet-sand tide strip & dappled palm frond shadow
-// - Rustic 3-plank weathered driftwood coaster + soft golden pool of light + mint-glass longneck
+// - A working seaside stall on the landward side of a cove, with a mint-glass longneck
 //   with rising bubbles, a lime wedge and a smiling crown
 //   flanked by a plump pink-ivory fluted scallop shell & cream starfish
 // - Miniature anatomically intact articulated coral crab patrolling the wet tide with mirror reflection & footprints
@@ -13,17 +13,20 @@
 
 import * as THREE from 'three';
 import { makeCanvas } from '../../platform/index';
-import { setRoundedFont } from '../ui/spriteKit';
 import { heightCanvasToNormalTexture, makePalmShadowTexture } from '../look/materials';
 import type { BlendedWeather } from '../look/weather';
 import { BeachCrabActor } from './animalActors3d';
+import type { ShopView } from '../../core/shop';
+import type { SkuModelFactory } from './skus3d';
+import { SeasideShop } from './seasideShop';
+import { buildGuestKeepsake } from './guestKeepsakes';
+import { COVE_GLSL, beachY, buildShopCoast } from './shopCoast';
 import {
   buildAcnhWildflowerGeo,
   buildSculptedAcnhSailboat,
   buildSculptedAcnhTerracePair,
   buildSculptedAcnhTreeCrownGeo,
   buildSculptedCoastalBoulderGeo,
-  buildSculptedDriftwoodPlankGeo,
   buildSculptedFlutedScallopGeo,
   buildSculptedHardwoodTrunkGeo,
   buildSculptedLimeWedge,
@@ -36,7 +39,6 @@ import {
   getAcnhFoliageTextures,
   getAcnhTurfTextures,
   getBeerFoamTextures,
-  getDriftwoodTextures,
   getPalmBarkTextures,
   getPalmLeafletTextures,
   getScallopTextures,
@@ -228,6 +230,8 @@ uniform vec3 uSunColor;
 uniform float uNightMix;
 uniform float uLightX;
 uniform float uGlitter;
+uniform float uPier;
+${COVE_GLSL}
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -291,12 +295,19 @@ void main() {
   float sz = shoreLineZ(wx, uTime);
   // Positive dist = out to sea; negative dist = onto dry beach sand!
   float seaDist = sz - wz;
+  float along = wx;
+  if (uCove) {
+    // Curl the same advancing crest from right to left around the spit.
+    along = (wx - wz)*.73;
+    seaDist = coveDistance(wx,wz) + sin(uTime*1.3 + along*.9)*.085 + sin(along*2.1-uTime)*.034;
+  }
 
   // Discard dry sand region seamlessly past the wet waterline lip
   if (seaDist < -0.26) discard;
 
   // Distance depth curve: 0 at shoreline -> 1 at distant horizon (z = -45)
   float depthT = clamp(seaDist / 26.0, 0.0, 1.0);
+  if (uCove) depthT = clamp(.091*seaDist + max(0.,-wz-1.)*.035, 0., 1.);
   float midT = smoothstep(0.012, 0.195, depthT);
   float farT = smoothstep(0.18, 0.78, depthT);
 
@@ -304,6 +315,7 @@ void main() {
   vec3 shallowTint = mix(uSeaShallow, vec3(0.61, 0.84, 0.62), 0.30 * (1.0 - uNightMix));
   vec3 col = mix(shallowTint, uSeaMid, midT);
   col = mix(col, uSeaDeep, farT);
+  if (uCove) col += vec3(.013,.15,.092)*(1.-farT)*(.94-.82*uNightMix);
 
   // Vary the scale along the viewing ray to keep short glitter strokes legible at the horizon.
   float rangeZ = max(0.1, cameraPosition.z - wz);
@@ -324,8 +336,13 @@ void main() {
   if (causticZone > 0.005) {
     vec2 p = vec2(wx * 1.62, wz * 1.33 - uTime * 0.12);
     p += vec2(swell, cap * 0.21 + 0.13*sin(wx*5.0 + uTime)) * 0.57;
+    if (uCove) {
+      p *= 1.88;
+      p += .18*sin(3.1*p.yx + .4*uTime) + .10*sin(5.6*p.xy - uTime*.45);
+    }
     float edge = voronoiEdge(p, uTime * 0.62);
     float lace = (1.0 - smoothstep(0.008, 0.095, edge)) * (0.27 + 0.73*smoothstep(0.22, 0.74, ripple));
+    if (uCove) lace = (1.-smoothstep(.006,.074,edge))*smoothstep(.24,.72,ripple)*.74;
     col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.42;
   }
 
@@ -335,12 +352,27 @@ void main() {
   float twinkle = smoothstep(.59,.81,sunTrail + .10*ripple) * smoothstep(.25,.73,cap);
   vec3 skyGlint = mix(uSunColor, vec3(0.63,0.84,1.0), uNightMix);
   col += skyGlint * (path * (0.096 + twinkle*1.35) + glints * (0.27 + path * 2.1)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
+  if (uPier > .01 && wz>.3 && seaDist > .0) {
+    // Trace back to the front rail through the mirrored viewing ray. A
+    // capillary ripple breaks each reflected light into dancing ribbons.
+    vec2 ray = (vec2(wx,cameraPosition.y)-vec2(cameraPosition.x,0.))/rangeZ;
+    vec2 wave = vec2(swell-.5,ripple-.5)*.45 + (cap-.5)*.21;
+    float streak = 0.;
+    for(int i=0;i<4;i++) {
+      float a = float(i)*.39269908+.51;
+      vec2 lamp = vec2(-.09,.405) + 1.74*vec2(sin(a),cos(a));
+      vec2 d = ray*(cameraPosition.z-lamp.y) - vec2(lamp.x-cameraPosition.x,cameraPosition.y+.76) + wave;
+      streak += exp(-dot(d*d,vec2(32.,3.1)));
+    }
+    col += vec3(1.,.45,.051)*streak*(.22+2.76*smoothstep(.42,.73,ripple))*uPier;
+  }
 
   // A thin scalloped lip, draining holes and a second broken wave.
-  float laceNoise = fbm(vec2(wx * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
-  float foamWave = seaDist + (laceNoise - 0.5) * 0.44 + sin(wx * 5.0 + uTime) * 0.065;
+  float laceNoise = fbm(vec2(along * 3.1 + uTime * 0.20, seaDist * 3.8 - uTime * 0.36));
+  float foamWave = seaDist + (laceNoise - 0.5) * 0.44 + sin(along * 5.0 + uTime) * 0.065;
+  if (uCove) foamWave += seaDist*.68;
   float mainLip = smoothstep(-0.01, 0.04, foamWave) * (1.0 - smoothstep(0.10, 0.57, foamWave));
-  float holes = noise(vec2(wx * 18.0, seaDist * 9.0 - uTime * 0.58));
+  float holes = noise(vec2(along * 18.0, seaDist * 9.0 - uTime * 0.58));
   float lacyCut = mainLip * (1.0 - 0.79 * smoothstep(0.40, 0.67, holes) * smoothstep(0.1, 0.3, foamWave));
   float breaker = abs(foamWave - 0.98 + sin(wx*4.2 + uTime*0.7)*0.14);
   float foamAmt = clamp(lacyCut + (1.0 - smoothstep(0.015,0.12,breaker)) * smoothstep(0.37,0.64,laceNoise)*0.65, 0.0,1.0);
@@ -357,11 +389,13 @@ void main() {
 
   // Soft atmospheric perspective blending cleanly into the sky horizon at z -> -45!
   float horFog = smoothstep(0.42, 1.0, clamp(seaDist / 41.0, 0.0, 1.0));
+  if (uCove) horFog = smoothstep(24.,47.,-wz);
   col = mix(col, mix(uSeaDeep, uSkyHorizon, 0.32), horFog * 0.65);
 
   // Water strictly begins INSIDE/BEHIND the white lacy surf lip (ZERO raw blue hairline ahead of foam!)
   float waterAlpha = smoothstep(0.05, 0.23, foamWave);
   float alpha = clamp(max(waterAlpha * 0.95, foamAmt * 0.98), 0.0, 1.0);
+  if (uCove) alpha = mix(alpha,1.,smoothstep(.62,1.19,seaDist));
   if (alpha < 0.01) discard;
 
   gl_FragColor = vec4(col, alpha);
@@ -378,6 +412,7 @@ varying vec3 vWorldPos;
 uniform float uTime;
 uniform vec3 uSkyReflect;
 uniform vec3 uWetSandBase;
+${COVE_GLSL}
 
 void main() {
   float wx = vWorldPos.x;
@@ -385,6 +420,7 @@ void main() {
   float sz = -1.62 + wx * 0.24 + sin(wx * 0.85) * 0.12;
   // Positive shoreDist = shoreward onto the wet beach!
   float shoreDist = wz - sz;
+  if (uCove) shoreDist = -coveDistance(wx,wz)*1.33;
 
   // Glossy sky-reflecting wet strip strongest right under the crab & just in front of the surf foam!
   float tide = .08*sin(wx*5.1 + uTime*.75)+.034*sin(wx*13.0+uTime*.31);
@@ -576,22 +612,6 @@ function makeCreamySandTextures(): { map: THREE.CanvasTexture; normalMap: THREE.
   return { map, normalMap };
 }
 
-/** Soft feathered radial amber light pool cast onto the driftwood coaster beneath the backlit bottle (ZERO hard circle!). */
-function makeRadialGlowTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(128, 128);
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-  g.addColorStop(0.0, 'rgba(255, 206, 86, 0.82)');
-  g.addColorStop(0.42, 'rgba(255, 174, 46, 0.42)');
-  g.addColorStop(0.78, 'rgba(255, 146, 28, 0.10)');
-  g.addColorStop(1.0, 'rgba(255, 140, 20, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 /** Soft feathered radial shadow texture for grounded contact shadows & crab wet-sand reflection. */
 function makeSoftBlobTexture(rgbaInner: string, rgbaOuter: string): THREE.CanvasTexture {
   const c = makeCanvas(128, 128);
@@ -607,95 +627,35 @@ function makeSoftBlobTexture(rgbaInner: string, rgbaOuter: string): THREE.Canvas
   return tex;
 }
 
-/** The crown and wave share a single curved label. Keep the face readable at 36 px. */
+/** A matching sun and two curling waves, legible at counter scale. */
 function makeBeerLabelTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(384, 480);
+  const c = makeCanvas(192, 214);
   const ctx = c.getContext('2d')!;
-  const navy = '#15446a';
-  const cream = '#fff7d9';
-  ctx.translate(192, 0);
-  ctx.lineCap = ctx.lineJoin = 'round';
-  const stroke = (ink: string, weight: number) => {
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = weight;
+  ctx.fillStyle = '#fff4d8';
+  ctx.fillRect(0, 0, 192, 214);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = ctx.fillStyle = '#ff9617';
+  ctx.lineWidth = 9;
+  ctx.translate(96, 97);
+  ctx.beginPath();
+  ctx.arc(0, 0, 36, Math.PI, Math.PI*2);
+  ctx.fill();
+  for (let i=0; i<7; i++) {
+    const a = -(i+.5)*Math.PI/7;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a)*48, Math.sin(a)*48);
+    ctx.lineTo(Math.cos(a)*65, Math.sin(a)*65);
     ctx.stroke();
-  };
-  const dot = (x: number, y: number, r: number, ink: string) => {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = ink;
-    ctx.fill();
-  };
-
-  // Cut a rounded arch out of warm paper and dip the bottom in a rolling navy wave.
-  ctx.beginPath();
-  ctx.moveTo(-192, 91);
-  ctx.quadraticCurveTo(0, -41, 192, 91);
-  ctx.lineTo(192, 425);
-  ctx.quadraticCurveTo(0, 484, -192, 425);
-  ctx.closePath();
-  stroke(cream, 22);
-  ctx.fillStyle = cream;
-  ctx.fill();
-  ctx.clip();
-  ctx.beginPath();
-  ctx.moveTo(-192, 281);
-  ctx.bezierCurveTo(-78, 227, -20, 313, 82, 270);
-  ctx.quadraticCurveTo(142, 245, 192, 268);
-  ctx.lineTo(192, 470);
-  ctx.lineTo(-192, 470);
-  ctx.closePath();
-  stroke('#42c7b9', 32);
-  ctx.fillStyle = navy;
-  ctx.fill();
-  setRoundedFont(ctx, 900, 85);
-  ctx.textAlign = 'center';
-  ctx.strokeStyle = ctx.fillStyle = cream;
-  ctx.lineWidth = 4;
-  // Optically center the label, allowing for the space after full-width ！.
-  ctx.strokeText('满盘啦！', 13, 385, 340);
-  ctx.fillText('满盘啦！', 13, 385, 340);
-
-  // A chubby three-point crown with rosy cheeks and two little glints.
-  ctx.beginPath();
-  ctx.moveTo(-83, 203);
-  ctx.lineTo(-104, 112);
-  ctx.quadraticCurveTo(-109, 92, -91, 102);
-  ctx.lineTo(-47, 128);
-  ctx.quadraticCurveTo(-39, 134, -33, 124);
-  ctx.lineTo(-10, 78);
-  ctx.quadraticCurveTo(0, 60, 10, 78);
-  ctx.lineTo(33, 124);
-  ctx.quadraticCurveTo(39, 134, 47, 128);
-  ctx.lineTo(91, 102);
-  ctx.quadraticCurveTo(109, 92, 104, 112);
-  ctx.lineTo(83, 203);
-  ctx.quadraticCurveTo(80, 225, 57, 228);
-  ctx.quadraticCurveTo(0, 236, -57, 228);
-  ctx.quadraticCurveTo(-80, 225, -83, 203);
-  stroke('#bd651b', 18);
-  const gold = ctx.createLinearGradient(0, 100, 0, 218);
-  gold.addColorStop(0, '#ffdf4b');
-  gold.addColorStop(1, '#ffab22');
-  ctx.fillStyle = gold;
-  ctx.fill();
-  for (const side of [-1, 1]) {
-    dot(side * 57, 193, 13, '#ff774c');
-    dot(side * 38, 168, 11, '#57321c');
-    dot(side * 38 - 3, 164, 3.6, cream);
-    const x = 146 * side, y = side === 1 ? 141 : 182;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 30);
-    ctx.quadraticCurveTo(x + 4, y - 5, x + 26, y);
-    ctx.quadraticCurveTo(x + 4, y + 5, x, y + 30);
-    ctx.quadraticCurveTo(x - 4, y + 5, x - 26, y);
-    ctx.quadraticCurveTo(x - 4, y - 5, x, y - 30);
-    ctx.fillStyle = '#ffae21';
-    ctx.fill();
   }
-  ctx.beginPath();
-  ctx.arc(0, 176, 15, .22, Math.PI - .22);
-  stroke('#57321c', 9);
+  ctx.lineWidth = 16;
+  ctx.strokeStyle = '#1fb4b3';
+  for (const y of [26,62]) {
+    ctx.beginPath();
+    ctx.moveTo(-64,y);
+    ctx.bezierCurveTo(-25,y-30,16,y+30,64,y-3);
+    ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -774,7 +734,19 @@ export class BeachLobbyScene {
   private readonly sandMat: THREE.MeshStandardMaterial;
   private readonly wetSandUniforms: Record<string, THREE.IUniform>;
   private readonly beachScatter: THREE.Mesh;
-  private readonly coasterGroup: THREE.Group;
+  private readonly splashShore = new THREE.Group();
+  private readonly cove: THREE.Group;
+  private readonly shop: SeasideShop;
+  private readonly stand = new THREE.Group();
+  private readonly pointer = new THREE.Vector2();
+  private readonly ray = new THREE.Raycaster();
+  private readonly focal = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
+  private readonly shot = new THREE.Vector3();
+  private framing = 0;
+  private shift = 0;
+  private view?: ShopView;
+  private reflection!: THREE.SkinnedMesh;
   private readonly bottleGroup: THREE.Group;
   private readonly beerUniforms = { uTime: { value: 0 }, uNightMix: { value: 0 } };
   private beerBubbles!: THREE.InstancedMesh;
@@ -784,6 +756,9 @@ export class BeachLobbyScene {
   private readonly palmRight: THREE.Group;
   private readonly palmShadowMesh: THREE.Mesh;
   private readonly sailboat: THREE.Group;
+  private readonly toyBoat = new THREE.Mesh(buildGuestKeepsake('puppy'), makeAcnhMat({
+    vertexColors: true, roughness: .55, envMapIntensity: .57,
+  }));
   private readonly island: THREE.Group;
   private readonly scallop: THREE.Group;
   private readonly starfish: THREE.Group;
@@ -796,9 +771,13 @@ export class BeachLobbyScene {
   private viewH = 844;
   private clock = 0;
 
-  constructor(envMap: THREE.Texture) {
+  constructor(envMap: THREE.Texture, skuFactory: SkuModelFactory) {
     this.scene.environment = envMap;
     this.scene.fog = new THREE.Fog(0xc7edff, 10, 68);
+    this.shop = new SeasideShop(skuFactory);
+    this.stand.add(this.shop.root);
+    this.stand.rotation.y = .51;
+    this.scene.add(this.stand, this.splashShore);
 
     // 1. Live Procedural Sky + Volumetric ACNH Clouds + True Circular Sun/Moon/Stars
     this.bgUniforms = {
@@ -861,6 +840,8 @@ export class BeachLobbyScene {
       oceanPos.setY(i, .053 * THREE.MathUtils.smoothstep(oceanPos.getZ(i), 16, 24));
     }
     this.oceanUniforms = {
+      uCove: { value: false },
+      uPier: { value: 0 },
       uTime: { value: 0 },
       uSeaDeep: { value: new THREE.Color('#198be0') },
       uSeaMid: { value: new THREE.Color('#1cc4cf') },
@@ -882,7 +863,7 @@ export class BeachLobbyScene {
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
     oceanMesh.position.set(0, 0.0, -23.5);
     oceanMesh.renderOrder = 2;
-    this.scene.add(oceanMesh);
+    this.splashShore.add(oceanMesh);
 
     // 4. SILKY CREAMY-CHAMPAGNE BEACH SAND SLOPE WITH TACTILE QUARTZ NORMAL MAP!
     const sandTex = makeCreamySandTextures();
@@ -913,7 +894,7 @@ export class BeachLobbyScene {
     sandMesh.position.set(0, 0, 1.85);
     sandMesh.receiveShadow = true;
     sandMesh.renderOrder = 0;
-    this.scene.add(sandMesh);
+    this.splashShore.add(sandMesh);
 
     // 5. GLOSSY SKY-REFLECTING WET-SAND MIRROR TIDE STRIP (follows exact curving shoreline!)
     const wetGeo = new THREE.PlaneGeometry(14, 3.6, 40, 14);
@@ -925,6 +906,7 @@ export class BeachLobbyScene {
       wp.setY(i, this.getSandY(wx, wz) + 0.005);
     }
     this.wetSandUniforms = {
+      uCove: this.oceanUniforms.uCove,
       uTime: { value: 0 },
       uSkyReflect: { value: new THREE.Color('#c8ecff') },
       uWetSandBase: { value: new THREE.Color('#deb98a') },
@@ -939,56 +921,49 @@ export class BeachLobbyScene {
     const wetSand = new THREE.Mesh(wetGeo, wetMat);
     wetSand.position.set(0, 0, -0.95);
     wetSand.renderOrder = 1;
-    this.scene.add(wetSand);
+    this.splashShore.add(wetSand);
+    this.cove = buildShopCoast(sandMat, wetMat, oceanMat);
+    this.scene.add(this.cove);
 
     // 6. SOFT DAPPLED FEATHERED PALM-FROND SHADOW ON LOWER-LEFT FOREGROUND SAND!
     // Follow the dune height. A flat horizontal receiver intersects the sloped beach.
-    const shadeGeo = new THREE.PlaneGeometry(1.25, 1.09, 20, 16);
+    const shadeGeo = new THREE.PlaneGeometry(3.8, 3.2, 24, 18);
     shadeGeo.rotateX(-Math.PI / 2);
     const shade = shadeGeo.attributes.position;
     for (let i = 0; i < shade.count; i++) {
-      shade.setY(i, this.getSandY(shade.getX(i) - 0.34, shade.getZ(i) + 1.56) + 0.012);
+      shade.setY(i, beachY(shade.getX(i) - 2.17, shade.getZ(i) + 1.18) + 0.012);
     }
     this.palmShadowMesh = new THREE.Mesh(shadeGeo, new THREE.MeshBasicMaterial({
       map: makePalmShadowTexture(), transparent: true, depthWrite: false,
     }));
-    this.palmShadowMesh.position.set(-0.34, 0, 1.56);
+    this.palmShadowMesh.position.set(-2.17, 0, 1.18);
     this.palmShadowMesh.renderOrder = 1;
     this.scene.add(this.palmShadowMesh);
 
-    // 7. HERO SCULPTED 3-PLANK WEATHERED DRIFTWOOD COASTER (rounded organic planks + knots + normalMap + sand nestle!)
-    const bottleX = -0.34;
-    const bottleZ = 0.42;
-    const groundY = this.getSandY(bottleX, bottleZ);
-    this.coasterGroup = this.buildDriftwoodCoaster();
-    this.coasterGroup.position.set(bottleX + 0.03, groundY - 0.016, bottleZ + 0.02);
-    this.coasterGroup.rotation.set(-0.058, 0.46, -0.016);
-    this.scene.add(this.coasterGroup);
-
-    // 8. HERO SLENDER STUDIO-GLASS BACKLIT GOLDEN BEER BOTTLE + 90 FIZZY BUBBLES + SCULPTED JUICY LIME WEDGE!
+    // The original bottle is now physically anchored to the evolving counter.
     this.bottleGroup = this.buildBeerBottle();
-    this.bottleGroup.scale.setScalar(0.50);
-    this.bottleGroup.position.set(bottleX - 0.02, groundY + 0.051, bottleZ + 0.01);
-    this.bottleGroup.rotation.set(-0.034, 0.075, -0.066);
-    this.scene.add(this.bottleGroup);
+    this.bottleGroup.scale.set(.395,.336,.395);
+    this.bottleGroup.position.y = -.013;
+    this.bottleGroup.rotation.y = -.48;
+    this.shop.bottleAnchor.add(this.bottleGroup);
 
     // 9. SCULPTED PEARLESCENT FLUTED SCALLOP SHELL & PLUMP ORGANIC 5-ARM STARFISH tilted cleanly toward camera!
     this.scallop = this.buildScallopShell();
-    this.scallop.scale.setScalar(0.51);
-    this.scallop.rotation.set(0.82, 0.24, 0.23);
-    this.restOnSand(this.scallop, -0.095, 0.86);
+    this.scallop.scale.setScalar(1.06);
+    this.scallop.rotation.set(.45, 0.24, 0.23);
+    this.restOnSand(this.scallop, -1.14, 2.34);
     this.scene.add(this.scallop);
 
     this.starfish = this.buildStarfish();
-    this.starfish.scale.setScalar(0.48);
+    this.starfish.scale.setScalar(.74);
     this.starfish.rotation.set(0.78, 0.315, 0);
-    this.restOnSand(this.starfish, 0.108, 0.715);
+    this.restOnSand(this.starfish, -.83, 2.23);
     this.scene.add(this.starfish);
 
     // Small fragments of shell and fallen blossoms clustered along the high-water line.
     const fragments: THREE.BufferGeometry[] = [];
     const colors = [0xd38956, 0xffeee0, 0xfaac7b, 0xc08958];
-    for (const [x, z, count] of [[-0.51, 0.92, 5], [0.18, 0.84, 6], [0.52, 0.33, 4], [0.34, 1.15, 3]]) {
+    for (const [x, z, count] of [[-1.57, 2.38, 5], [-.65, 2.04, 6], [.92, -.65, 4], [-.42, 1.68, 3]]) {
       for (let j = 0; j < count; j++) {
         const px = x + 0.067 * Math.sin(j * 2.3 + x) + j * 0.018;
         const pz = z + 0.11 * Math.cos(j * 1.74 + z);
@@ -997,13 +972,13 @@ export class BeachLobbyScene {
         const tint = new THREE.Color(colors[j % colors.length]);
         const c = chip.getAttribute('color');
         for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i)*tint.r, c.getY(i)*tint.g, c.getZ(i)*tint.b);
-        chip.translate(px, this.getSandY(px, pz), pz);
+        chip.translate(px, beachY(px, pz), pz);
         fragments.push(chip);
       }
     }
     const flower = buildPlumeria();
     flower.rotateX(0.41);
-    flower.translate(0.304, this.getSandY(0.304, 0.84) + 0.020, 0.84);
+    flower.translate(-1.47, beachY(-1.47, 2.15) + .012, 2.15);
     fragments.push(flower);
     this.beachScatter = new THREE.Mesh(mergeSculptedGeos(fragments), makeAcnhMat({ vertexColors: true, roughness: 0.84 }));
     this.beachScatter.castShadow = this.beachScatter.receiveShadow = true;
@@ -1025,6 +1000,8 @@ export class BeachLobbyScene {
     this.sailboat.scale.setScalar(0.94);
     this.sailboat.position.set(2.95, 0.0, -23.0);
     this.scene.add(this.sailboat);
+    this.toyBoat.visible = false;
+    this.cove.add(this.toyBoat);
 
     // 12. SCULPTED BOTANICAL CORNER PALMS (Left curved ringed trunk + feathered backlit fronds on BOTH upper corners!)
     this.palmLeft = this.buildCornerPalm(-1);
@@ -1069,7 +1046,7 @@ export class BeachLobbyScene {
           #include <opaque_fragment>
         `);
     };
-    const reflection = new THREE.SkinnedMesh(mesh.geometry, mat);
+    const reflection = this.reflection = new THREE.SkinnedMesh(mesh.geometry, mat);
     reflection.bind(skeleton, mesh.bindMatrix);
     reflection.frustumCulled = false;
     reflection.renderOrder = 1.5;
@@ -1092,101 +1069,13 @@ export class BeachLobbyScene {
     return rise + undulation * THREE.MathUtils.smoothstep(shoreDist, 0, .45);
   }
 
-  /** Positions left ringed trunk + upper-left & upper-right feathered fronds cleanly in the upper corners across ALL viewports! */
+  /** Keep the foreground trunk outside the play area as the viewport widens. */
   private positionCornerPalms(aspect: number): void {
-    // At z = 0.90 (dist 4.55 from cam z = 5.45), fov = 36 deg -> halfH = 4.55 * tan(18) = 1.478, halfW = halfH * aspect
-    const halfW = 1.478 * Math.max(0.42, Math.min(0.75, aspect));
-    this.palmLeft.position.set(-halfW * .926, 2.52, 0.90);
-    this.palmRight.position.set(halfW * 1.21, 2.55, 0.90);
-  }
-
-  /** Builds a sculpted 3-plank weathered coastal driftwood coaster (organic rounded bevels, wood knots, normalMap, sand nestle & golden backlit glow)! */
-  private buildDriftwoodCoaster(): THREE.Group {
-    const grp = new THREE.Group();
-    const wood = getDriftwoodTextures();
-    const plankTints = [0xf4dbc8, 0xe5c5b0, 0xf3decd];
-
-    // Soft grounded shadow under the coaster so it sits heavily in the creamy sand
-    const baseShad = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.96, 0.62),
-      new THREE.MeshBasicMaterial({
-        map: makeSoftBlobTexture('rgba(79, 44, 30, 0.72)', 'rgba(107, 56, 31, 0.47)'),
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    baseShad.rotation.x = -Math.PI / 2;
-    baseShad.position.set(0.012, 0.026, 0.012);
-    baseShad.renderOrder = 1;
-    grp.add(baseShad);
-
-    // 3 uniquely sculpted weathered driftwood planks with rounded organic edges, wood grain & slight rustic misalignment!
-    const zOffsets = [-0.152, 0.0, 0.154];
-    const lengths = [0.68, 0.72, 0.66];
-    const widths = [0.132, 0.138, 0.130];
-    const thicks = [0.058, 0.063, 0.055];
-    const yRot = [0.022, -0.015, 0.026];
-    const xJit = [-0.014, 0.008, -0.006];
-
-    // One UV-preserving batch. Bake the warm contact ring at the foot of the bottle
-    // and darker ends into the same vertex colours as the individual wood stains.
-    const parts: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 5; i++) {
-      const plank = i < 3;
-      const geo = plank
-        ? buildSculptedDriftwoodPlankGeo(lengths[i], widths[i], thicks[i], 11 + i * 7)
-        : buildSculptedDriftwoodPlankGeo(.39, .062, .024, 41);
-      if (plank) geo.rotateY(yRot[i]).translate(xJit[i], .008, zOffsets[i]);
-      else geo.rotateY(Math.PI/2).translate(i === 3 ? -.19 : .19, 0, 0);
-      const tint = new THREE.Color(plank ? plankTints[i] : 0xa68968);
-      const col = geo.getAttribute('color'), pos = geo.getAttribute('position');
-      for (let j = 0; j < pos.count; j++) {
-        const r = Math.hypot(pos.getX(j) + .04, pos.getZ(j) + .031);
-        const occlusion = .48 + .52 * THREE.MathUtils.smoothstep(r, .112, .156);
-        const edge = 1 - .23 * THREE.MathUtils.smoothstep(Math.abs(pos.getX(j)), .297, .35);
-        const grain = .98 + .045 * Math.sin(pos.getZ(j)*196 + pos.getX(j)*13 + i);
-        const light = edge * occlusion * grain;
-        col.setXYZ(j, col.getX(j)*tint.r*light, col.getY(j)*tint.g*light, col.getZ(j)*tint.b*light);
-      }
-      parts.push(geo);
-    }
-    const woodMesh = new THREE.Mesh(mergeSculptedGeos(parts), makeAcnhMat({
-      map: wood.map, normalMap: wood.normalMap, normalScale: new THREE.Vector2(.8,.8),
-      vertexColors: true, roughness: .84,
-    }, .05,.08));
-    woodMesh.castShadow = woodMesh.receiveShadow = true;
-    grp.add(woodMesh);
-    for (const part of parts) part.dispose();
-
-    // Soft wind-blown sand drift lip softly nestling the front-left plank edge into the beach!
-    const sandDriftMat = makeAcnhMat({ color: 0xf4d7a4, roughness: 0.92 }, 0.03, 0.05);
-    for (const [sx, sz, rx, rz] of [
-      [-0.24, 0.21, 0.14, 0.06],
-      [0.12, 0.22, 0.16, 0.05],
-      [-0.31, -0.02, 0.07, 0.14],
-    ] as Array<[number, number, number, number]>) {
-      const drift = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), sandDriftMat);
-      drift.scale.set(rx, 0.012, rz);
-      drift.position.set(sx, 0.0, sz);
-      drift.receiveShadow = true;
-      grp.add(drift);
-    }
-
-    // Soft feathered warm amber backlit caustic light pool refracted through the beer bottle onto the driftwood!
-    const glowMat = new THREE.MeshBasicMaterial({
-      map: makeRadialGlowTexture(),
-      transparent: true,
-      opacity: 0.53,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.44), glowMat);
-    glowPlane.rotation.x = -Math.PI / 2;
-    glowPlane.position.set(0.044, 0.082, -0.018);
-    glowPlane.renderOrder = 3;
-    grp.add(glowPlane);
-
-    return grp;
+    const span = 6.8 * Math.max(.46, aspect);
+    this.palmLeft.scale.setScalar(2.21);
+    this.palmLeft.position.set(-.45*span, 5.10, 3.13);
+    this.palmRight.scale.setScalar(2.34);
+    this.palmRight.position.set(.56*span, 5.34, 3.13);
   }
 
   private buildBeerBottle(): THREE.Group {
@@ -1406,7 +1295,7 @@ export class BeachLobbyScene {
     let lift = -Infinity;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(group.matrix);
-      lift = Math.max(lift, this.getSandY(v.x, v.z) - v.y);
+      lift = Math.max(lift, beachY(v.x, v.z) - v.y);
     }
     group.position.y = lift - .004;
 
@@ -1415,7 +1304,7 @@ export class BeachLobbyScene {
     const p = shadow.getAttribute('position');
     for (let i = 0; i < p.count; i++) {
       const px = p.getX(i) + x, pz = p.getZ(i) + z + .03;
-      p.setXYZ(i, px, this.getSandY(px, pz) + .003, pz);
+      p.setXYZ(i, px, beachY(px, pz) + .003, pz);
     }
     // Invert only once at construction so the shadow follows the lobby visibility switch.
     group.updateMatrix();
@@ -1780,21 +1669,135 @@ export class BeachLobbyScene {
   }
 
   setMode(mode: BeachBackdropMode): void {
+    if (this.mode !== mode) this.framing = 0;
     this.mode = mode;
-    const isLobby = mode === 'lobby';
-    this.coasterGroup.visible = isLobby;
-    this.bottleGroup.visible = isLobby;
-    this.scallop.visible = isLobby;
-    this.starfish.visible = this.beachScatter.visible = isLobby;
-    this.palmLeft.visible = isLobby;
-    this.palmRight.visible = isLobby;
-    this.palmShadowMesh.visible = isLobby;
+    const lobby = mode === 'lobby';
+    this.cove.visible = this.stand.visible = this.oceanUniforms.uCove.value = lobby;
+    this.splashShore.visible = !lobby;
+    this.scallop.visible = this.starfish.visible = this.beachScatter.visible = lobby;
+    this.palmLeft.visible = this.palmShadowMesh.visible = lobby;
+    this.palmRight.visible = lobby && this.camera.aspect > .82;
+    this.island.scale.setScalar(lobby ? 1.88 : .78);
+    this.island.position.set(lobby ? -1.2 : -3.84, -.02, lobby ? -27 : -21.2);
+    this.sailboat.scale.setScalar(lobby ? 1.11 : .94);
+    this.sailboat.position.z = lobby ? -26.4 : -23;
+    this.keyLight.position.z = lobby ? 4.2 : -3.45;
     this.crab.setMode(mode);
-    this.crab.root.visible = true;
-    this.crab.update(0.016, {
-      getShoreZ: (x) => this.getShoreZ(x),
-      getSandY: (x, z) => this.getSandY(x, z),
-    });
+    this.crab.root.visible = this.reflection.visible = true;
+    this.crab.root.scale.setScalar(1);
+  }
+
+  setShop(view: ShopView): void {
+    if (view === this.view) return;
+    const wasDeck = this.view?.built.pier !== undefined;
+    this.view = view;
+    this.shop.sync(view);
+    // Keep the same camera, coast and tide as the café grows. The platform
+    // extends toward the sea, and its top surface lifts clear of the wash.
+    const deck = view.built.pier !== undefined;
+    // Follow the contour of the dry sand clear of the new landing steps.
+    if (wasDeck !== deck) {
+      const dir = deck ? 1 : -1;
+      for (const shell of [this.scallop, this.starfish]) {
+        const p = shell.position;
+        const y = beachY(p.x, p.z);
+        p.x -= .35 * dir;
+        p.z += .20 * dir;
+        p.y += beachY(p.x, p.z) - y;
+      }
+    }
+    const scale = deck ? .574 : view.tier === 3 ? .758 : view.tier === 2 ? .952 : 1;
+    this.stand.scale.setScalar(scale);
+    this.stand.position.set(deck ? -.32 : -.38, .118 + (deck ? .55 * scale : 0), 0);
+    this.stand.updateMatrix();
+    this.bottleGroup.visible = view.focus !== 'intro' && view.focus !== 'menu';
+    this.toyBoat.visible = view.focus === 'lobby' && view.gifts.includes('puppy');
+  }
+
+  hitShop(x: number, y: number): string | null {
+    if (this.mode !== 'lobby' || !this.view) return null;
+    if (this.toyBoat.visible) {
+      this.crabScreenTmp.copy(this.toyBoat.position);
+      this.crabScreenTmp.y += .18;
+      this.crabScreenTmp.project(this.camera);
+      const cx = (this.crabScreenTmp.x + 1)*.5*this.viewW;
+      const cy = (1 - this.crabScreenTmp.y)*.5*this.viewH;
+      if (Math.hypot(x-cx,y-cy) < Math.max(21, this.viewW*.062)) return 'puppy';
+    }
+    this.pointer.set(2*x/this.viewW - 1, 1 - 2*y/this.viewH);
+    this.ray.setFromCamera(this.pointer, this.camera);
+    return this.shop.hit(this.ray);
+  }
+
+  /** Frame the requested display in the clear part of the screen. A shifted
+   * lens keeps the horizon level and leaves the bottom sheet below the focus. */
+  private frameShop(dt: number): void {
+    const v = this.view;
+    const intro = v?.focus === 'intro';
+    const t = v?.intro ?? 0;
+    const detail = v && !intro ? this.shop.focus(v) : null;
+    this.palmLeft.visible = !detail;
+    this.palmRight.visible = !detail && this.camera.aspect > .82;
+    this.focal.set(0, 1.13, 0);
+    let width = 4.59, angle = .216, shift = 0;
+    if (intro) {
+      const crest = THREE.MathUtils.smoothstep(t,.1,2.38);
+      const pull = THREE.MathUtils.smoothstep(t,3.35,6.42);
+      this.focal.set(.48 - crest*1.03 + pull*.55, .034 + .78*crest + .32*pull, 2.31 - 1.57*crest - .35*pull);
+      width = 1.85 + .36*crest + 1.23*pull;
+      angle = .68 - .49*crest + .025*pull;
+      shift = .052 * pull;
+    } else if (detail && v) {
+      this.focal.set(detail.x, detail.y, detail.z).applyMatrix4(this.stand.matrix);
+      width = detail.width * this.stand.scale.x;
+      angle = v.focus === 'menu' ? .21 : v.focus === 'guest' ? .16 : .25;
+      shift = v.focus === 'guest' ? .30 : .43;
+    } else if (v?.focus === 'build') {
+      // Whole-store upgrades need a wide shot above the editing drawer.
+      shift = .36;
+      this.focal.y = 1.38;
+    }
+    const camera = this.camera;
+    const aspect = Math.min(camera.aspect, .535);
+    const distance = width / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)) * aspect);
+    const sway = Math.min(width*.006, .023);
+    this.eye.set(this.focal.x + Math.sin(this.clock*.42)*sway,
+      this.focal.y + Math.sin(angle)*distance + Math.cos(this.clock*.36)*sway*.5,
+      this.focal.z + Math.cos(angle)*distance);
+
+    const k = this.framing && !intro ? 1-Math.exp(-dt*10.5) : 1;
+    this.framing = 1;
+    camera.position.lerp(this.eye,k);
+    this.shot.lerp(this.focal,k);
+    this.shift += k*(shift - this.shift);
+    camera.lookAt(this.shot);
+    camera.projectionMatrix.elements[9] = -this.shift;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+
+  private placeCrab(): void {
+    const v = this.view;
+    if (this.mode !== 'lobby' || !v) return;
+    const root = this.crab.root;
+    const walk = root.position.x - .46;
+    const intro = v.focus === 'intro';
+    const deck = v.built.pier !== undefined;
+    root.visible = (intro && v.intro > 1.92) || v.focus === 'lobby';
+    this.reflection.visible = !intro && !deck;
+    root.scale.setScalar(deck ? 1.18 : 1.43);
+    if (intro) {
+      const step = THREE.MathUtils.smoothstep(v.intro,1.93,3.38);
+      const rise = THREE.MathUtils.smoothstep(v.intro,1.92,2.78);
+      root.position.set(-.60 - step*.15, .006-.30*(1-rise), .21+step*.59).applyMatrix4(this.stand.matrix);
+      root.scale.setScalar(.74 + step*.24);
+      root.rotation.y += .36;
+    } else if (deck) {
+      root.position.set(-.38+walk*.52, .006, 3.16).applyMatrix4(this.stand.matrix);
+    } else {
+      const x = (v.tier === 3 ? 1.16 : 1.05) + walk*.86;
+      const z = .98-walk*.47;
+      root.position.set(x, beachY(x,z)+.006,z);
+    }
   }
 
   /** Returns true when a lobby pointer/touch lands on the patrolling beach crab. */
@@ -1803,7 +1806,9 @@ export class BeachLobbyScene {
     this.crab.getWorldCenter(this.crabScreenTmp).project(this.camera);
     const cx = (this.crabScreenTmp.x * 0.5 + 0.5) * this.viewW;
     const cy = (-this.crabScreenTmp.y * 0.5 + 0.5) * this.viewH;
-    const hitR = Math.max(44, Math.min(72, this.viewW * 0.13));
+    const hitR = this.mode === 'lobby'
+      ? Math.max(24, Math.min(39, this.viewW*.073))
+      : Math.max(44, Math.min(72, this.viewW*.13));
     return Math.hypot(sx - cx, sy - cy) <= hitR;
   }
 
@@ -1827,7 +1832,7 @@ export class BeachLobbyScene {
     const asp = Math.max(0.4, this.viewW / this.viewH);
     this.bgUniforms.uAspect.value = asp;
     this.camera.aspect = asp;
-    this.camera.fov = this.mode === 'lobby' ? 36 : 38;
+    this.camera.fov = this.mode === 'lobby' ? 49 : 38;
     this.camera.updateProjectionMatrix();
     this.positionCornerPalms(asp);
   }
@@ -1869,7 +1874,7 @@ export class BeachLobbyScene {
 
     this.keyLight.color.copy(w.vistaSunColor);
     this.keyLight.intensity = w.vistaSunInt * (1.08 - .28*w.starStrength);
-    this.keyLight.position.x = w.keyPos.x * 0.74;
+    this.keyLight.position.x = this.mode === 'lobby' ? 4.85 + w.keyPos.x * .22 : w.keyPos.x * .74;
     (this.palmShadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.69 * dayBoost;
     this.hemiLight.intensity = w.vistaHemiInt * 0.85;
     this.hemiLight.color.copy(w.vistaHemiSky);
@@ -1882,15 +1887,15 @@ export class BeachLobbyScene {
     this.clock += cdt;
     this.bgUniforms.uTime.value = this.clock;
     this.oceanUniforms.uTime.value = this.clock;
+    this.oceanUniforms.uPier.value = this.mode === 'lobby' && this.view?.built.lantern !== undefined
+      ? this.oceanUniforms.uNightMix.value : 0;
     this.wetSandUniforms.uTime.value = this.clock;
     this.beerUniforms.uTime.value = this.clock;
 
     // Gentle living sea-breeze camera drift with EXACT horizon alignment matching ref_3d_beach_lobby_v2!
     if (this.mode === 'lobby') {
-      const swayX = Math.sin(this.clock * 0.42) * 0.032;
-      const swayY = Math.cos(this.clock * 0.36) * 0.012;
-      this.camera.position.set(0.0 + swayX, 1.16 + swayY, 5.45);
-      this.camera.lookAt(0.0, 0.56, -4.6);
+      this.shop.update(cdt, this.clock, this.oceanUniforms.uNightMix.value);
+      this.frameShop(cdt);
     } else {
       const swayX = Math.sin(this.clock * 0.35) * 0.05;
       this.camera.position.set(swayX, 1.02, 5.10);
@@ -1899,11 +1904,11 @@ export class BeachLobbyScene {
 
     // Project exact 3D ocean horizon point (0, 0, -45) into normalized screen Y so sky meets 3D ocean with ZERO seam!
     this.camera.updateMatrixWorld();
-    this.horizonProbe.set(0, 0, -45).project(this.camera);
-    this.bgUniforms.uHorizonY.value = THREE.MathUtils.clamp(this.horizonProbe.y * 0.5 + 0.5, 0.25, 0.75);
+    this.horizonProbe.set(0, this.mode === 'lobby' ? .038 : 0, -47.5).project(this.camera);
+    this.bgUniforms.uHorizonY.value = THREE.MathUtils.clamp(this.horizonProbe.y * 0.5 + 0.5, .25, .995);
 
     // Live effervescent carbonation micro-bubbles streaming continuously up inside the slender glowing golden beer!
-    if (this.bottleGroup.visible) {
+    if (this.mode === 'lobby' && this.bottleGroup.visible) {
       for (let i = 0; i < this.beerBubbleSpecs.length; i++) {
         const b = this.beerBubbleSpecs[i];
         b.y += b.speed * cdt;
@@ -1927,21 +1932,26 @@ export class BeachLobbyScene {
     }
 
     // Distant sailboat gently gliding & bobbing RIGHT ON the 3D ocean horizon!
-    this.sailboat.position.x = 2.48 + Math.sin(this.clock * 0.14) * 0.55;
+    this.sailboat.position.x = (this.mode === 'lobby' ? 6.37 : 2.48) + Math.sin(this.clock * 0.14) * 0.55;
     this.sailboat.position.y = -0.055 + Math.sin(this.clock * 2.1) * 0.025;
     this.sailboat.rotation.z = Math.sin(this.clock * 1.7) * 0.04;
+    if (this.toyBoat.visible) {
+      this.toyBoat.position.set(1.27 + Math.sin(this.clock*.4)*.13, -.025 + Math.sin(this.clock*2.3)*.006, 2.97);
+      this.toyBoat.rotation.set(.035*Math.cos(this.clock*2), -.31 + .2*Math.cos(this.clock*.4), .09*Math.sin(this.clock*2.23));
+    }
 
     // Gentle tropical sea breeze sway on corner botanical palms & foreground dappled shadow
     const swayL = Math.sin(this.clock * 1.15) * 0.028;
     this.palmLeft.rotation.z = swayL;
     this.palmRight.rotation.z = Math.cos(this.clock * 1.08 + 0.5) * 0.028;
-    this.palmShadowMesh.position.x = -0.34 + swayL * 0.9;
+    this.palmShadowMesh.position.x = -2.17 + swayL * 0.9;
 
     // Live rigged 3D coral crab scuttling along the glossy wet tide strip & waving claws!
     this.crab.update(cdt, {
       getShoreZ: (x) => this.getShoreZ(x),
       getSandY: (x, z) => this.getSandY(x, z),
     });
+    this.placeCrab();
   }
 
   render(renderer: THREE.WebGLRenderer): void {

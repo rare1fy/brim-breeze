@@ -62,6 +62,22 @@ function audioHost() {
 }
 
 describe('SalonAudio studio foley & ambient suite', () => {
+  it('loads the seaside opening record from music2 on WeChat and shares that download with later tracks', async () => {
+    const { loadSubpackage, records } = audioHost();
+    const player = new RecordPlayer(['./music2/courtyard.mp3', './music2/dimsum.mp3'], () => {});
+    player.update(0, .6, null);
+    expect(loadSubpackage.mock.calls[0][0].name).toBe('music2');
+    expect(records).toHaveLength(0);
+    loadSubpackage.mock.calls[0][0].success();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records[0].src).toBe('music2/courtyard.mp3');
+    records[0].onPlay.mock.calls[0][0]();
+    player.update(1, .6, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records[1].src).toBe('music2/dimsum.mp3');
+    expect(loadSubpackage).toHaveBeenCalledOnce();
+  });
+
   it('supports callback decoding, synchronous resume and interruption without changing user settings', async () => {
     const { context, clips, gains, records, loadSubpackage } = audioHost();
     const audio = new SalonAudio();

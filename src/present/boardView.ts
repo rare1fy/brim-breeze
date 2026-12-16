@@ -30,6 +30,7 @@ import {
 } from './models/boardProps';
 import { SkuModelFactory, type SkuMeshInstance } from './models/skus3d';
 import { BeachLobbyScene } from './models/beachLobbyScene';
+import type { ShopView } from '../core/shop';
 import { CafeGuestActor, type CafeGuestState, type GuestAnimalId } from './models/animalActors3d';
 import { AmbientSunsetMotes, HoverPreviewLayer, SalonVfx } from './vfx';
 
@@ -229,7 +230,7 @@ export class SalonBoardView {
     this.skuFactory = new SkuModelFactory(this.mats);
     this.propFactory = new BoardPropFactory(this.mats);
     this.studio = buildStudioLighting(this.scene, renderer, shadowSize);
-    this.beachLobby = new BeachLobbyScene(this.studio.envMap);
+    this.beachLobby = new BeachLobbyScene(this.studio.envMap, this.skuFactory);
     this.cafeGuest = new CafeGuestActor();
     this.motes = new AmbientSunsetMotes(this.mats.glowTex, 34);
 
@@ -482,6 +483,14 @@ export class SalonBoardView {
 
   pokeGuest(): void {
     this.cafeGuest.triggerMatch();
+  }
+
+  setShop(view: ShopView) {
+    this.beachLobby.setShop(view);
+  }
+
+  hitShop(x: number, y: number) {
+    return this.beachLobby.hitShop(x, y);
   }
 
   hitTestBeachCrab(sx: number, sy: number): boolean {

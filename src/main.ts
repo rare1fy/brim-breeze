@@ -20,6 +20,8 @@ import {
 import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
+import { FACILITIES, readShop, type ShopSave } from './core/shop';
+import { SeasideBusiness } from './seasideBusiness';
 import { highestUnlockedLevel, type BookTab } from './present/ui/metaScreens';
 import { SPLASH_SECONDS, TITLE_BEATS } from './present/ui/splashTitle';
 import { applyDifficultyTuning, DEFAULT_TUNING } from './core/tuning';
@@ -60,6 +62,7 @@ import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 const SAVE_KEY = IS_DEV_BUILD ? 'brim_breeze_dev' : 'brim_breeze_v1';
 
 interface SaveData {
+  shop: ShopSave;
   rounds: JournalBook;
   career: Career;
   levelIdx: number;
@@ -100,6 +103,7 @@ function todayKey(): string {
 
 function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
   const defaults: SaveData = {
+    shop: readShop(undefined, { completed: [], levelStars: {}, guestBook: readGuestBook(), skuServedCounts: defaultSkuCounts() }, LEVELS, false),
     rounds: {},
     career: readCareer(),
     levelIdx: 0,
@@ -148,7 +152,9 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       const score = p.bestScores?.[id];
       if (Number.isSafeInteger(score) && score > 0) bestScores[id] = score;
     }
+    const guestBook = readGuestBook(p.guestBook);
     return {
+      shop: readShop(p.shop, { completed, levelStars, guestBook, skuServedCounts }, LEVELS, true),
       rounds: readJournals(p.rounds, todayKey()),
       career: readCareer(p.career),
       levelIdx: Number.isInteger(p.levelIdx) ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
@@ -157,7 +163,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>): SaveData {
       totalScore: Math.max(0, (Number(p.totalScore) || 0) - (legacy ? 12480 : 0)),
       bestScores,
       streak: Math.max(0, (Number(p.streak) || 0) - (legacy ? 3 : 0)),
-      guestBook: readGuestBook(p.guestBook),
+      guestBook,
       skuServedCounts,
       dailyCheckedDays: readDailyStamps(p.dailyCheckedDays, typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '', legacy),
       dailyLastDate: typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '',
@@ -226,9 +232,35 @@ function bootstrap(): void {
   let bookGuest: GuestAnimalId = save.guestBook.display ?? 'red_panda';
   let guestArt: GuestArt | undefined;
   let stampedVisit = false;
+  const shop = new SeasideBusiness(save, completedIds);
+  const panel = shop.panel;
+  let previewShop = '';
+  let replayOpening = false;
 
   if (__DEV__ && IS_DEV_BUILD && HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
+    previewShop = qs.get('shop') ?? '';
+    if (previewShop) {
+      initialScreen = 'lobby';
+      const stage = Number(previewShop) || ({ intro: 0, build: 1, guest: 2, menu: 3 }[previewShop] ?? 1);
+      const wins = [0, 1, 24, 45, 67, 97][stage] ?? 1;
+      completedIds.clear();
+      save.shop.built = panel.built = {};
+      for (let id = 1; id <= wins; id++) { completedIds.add(id); levelStars[id] = 3; }
+      for (const f of FACILITIES) if (f.level <= wins) panel.built[f.id] = 0;
+      save.shop.shells = stage === 1 ? 30 : 1280;
+      save.shop.gifts = panel.gifts = stage >= 3 ? ['red_panda'] : [];
+      if (stage >= 2) {
+        Object.assign(save.guestBook.stamps, { red_panda: 5, cat: 3 });
+        panel.dishes.splice(0, 3, 'berry_cake', 'blue_mojito', 'caramel_pudding');
+        for (const id of panel.dishes) if (id) save.skuServedCounts[id] = 68;
+      }
+      if (previewShop === 'build') { shop.browse('umbrella'); panel.style = 1; }
+      if (previewShop === 'menu') shop.menu();
+      if (previewShop === 'intro') panel.page = 'intro';
+      if (previewShop === 'guest') { save.shop.pendingGift = 'red_panda'; shop.home(); }
+      shop.refresh();
+    }
     inspectRetina = qs.get('retina') === '1';
     const lvParam = qs.get('level');
     const rndParam = qs.get('random');
@@ -506,6 +538,7 @@ function bootstrap(): void {
   };
 
   const syncSave = () => {
+    if (previewShop) return;
     save.levelIdx = curLevelIdx;
     save.completed = Array.from(completedIds).sort((a, b) => a - b);
     save.levelStars = { ...levelStars };
@@ -594,6 +627,9 @@ function bootstrap(): void {
     daily?: boolean; skipIntro?: boolean; resume?: boolean; tutorialReplay?: boolean;
   } = {}) => {
     const { daily: dailyMode = false, resume, tutorialReplay } = options;
+    panel.income = 0;
+    panel.incomeNote = '';
+    panel.page = 'lobby';
     let skipIntro = options.skipIntro ?? false;
     curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
@@ -640,7 +676,7 @@ function bootstrap(): void {
       boardView.setVistaTheme(save.vistaTheme);
       boardView.setTableTheme(save.tableTheme);
     }
-    boardView.setLevelGuest(effective.id, !skipIntro, effective.visit?.guest);
+    boardView.setLevelGuest(effective.id, !skipIntro, effective.id === 1 ? 'cat' : effective.visit?.guest);
     boardView.syncSnapshot(engine.getState(), !skipIntro);
 
     screen = engine.getState().status === 'lost' ? 'rescue' : 'gameplay';
@@ -670,7 +706,7 @@ function bootstrap(): void {
 
   // Initialize board snapshot, weather, vista & tabletop cleanly behind splash/lobby
   boardView.setKeepsake(save.guestBook.display);
-  boardView.setLevelGuest(engine.getLevel().id, false, engine.getLevel().visit?.guest);
+  boardView.setLevelGuest(engine.getLevel().id, false, engine.getLevel().id === 1 ? 'cat' : engine.getLevel().visit?.guest);
   boardView.syncSnapshot(engine.getState(), false);
   if (save.autoWeather) followLevel(true);
   else {
@@ -678,6 +714,10 @@ function bootstrap(): void {
     boardView.setTableTheme(save.tableTheme);
     boardView.setTimeCycleSpeed(0);
     applyWeatherMood(save.weather, true);
+  }
+  if (previewShop === '5') {
+    boardView.setTimeCycleSpeed(0);
+    applyWeatherMood('starry_breeze', true);
   }
   syncBackdropStage();
 
@@ -863,10 +903,12 @@ function bootstrap(): void {
       const moveBonus = Math.max(120, 680 - snap.moves * 15) * mult;
       const starBonus = earned * 400 * mult;
       lastLevelScore = Math.max(800, ledger.points + moveBonus + starBonus);
+      shop.settle(lv, levelStars[lv.id] ?? 0, earned, round.date, boardView.getGuestInfo().id);
       if (lv.visit) {
         const updated = completeVisit(save.guestBook, lv.visit);
         stampedVisit = updated !== save.guestBook;
         save.guestBook = updated;
+        if (stampedVisit && lv.visit.number === 5) save.shop.pendingGift = lv.visit.guest;
         boardView.setKeepsake(updated.display);
       } else if (lv.tasting) {
         if (!save.career.tasted.includes(lv.tasting)) save.career.tasted.push(lv.tasting);
@@ -899,6 +941,7 @@ function bootstrap(): void {
         save.pendingToolSets += dailyBonus;
         save.dailyLastDate = today;
       }
+      shop.refresh();
 
       pendingOutcome = {
         kind: 'won',
@@ -1089,6 +1132,34 @@ function bootstrap(): void {
     openLevel(curLevelIdx, buildRandomChallengeLevel(seed), { daily: true, resume });
   };
 
+  function enterBeach(replay = false) {
+    screen = returnScreen = 'lobby';
+    replayOpening = replay;
+    shop.home();
+    if (replay || !save.shop.opened) {
+      panel.page = 'intro';
+      panel.intro = 0;
+      shop.refresh();
+    }
+    syncBackdropStage();
+  }
+
+  function finishOpening() {
+    if (screen !== 'lobby' || panel.page !== 'intro' || hud.tide.active) return;
+    if (replayOpening) {
+      shop.home();
+      hud.markDirty();
+      return;
+    }
+    save.shop.opened = true;
+    syncSave();
+    // Keep the final shot under the incoming wave until the board can replace it.
+    travel(() => {
+      shop.home();
+      openLevel(0, undefined, { resume: true });
+    });
+  }
+
   const handleHudTap = (hit: { id: string; payload?: any }, tapX: number): boolean => {
     audio.unlock();
 
@@ -1097,6 +1168,94 @@ function bootstrap(): void {
       return true;
     }
     switch (hit.id) {
+      case 'intro_replay':
+        audio.playUiTap();
+        enterBeach(true);
+        return true;
+      case 'intro_skip':
+        finishOpening();
+        return true;
+      case 'intro_next':
+        panel.intro = [2, 5.5, 7, 9].find(t => t > panel.intro + .02) ?? 9;
+        if (panel.intro >= 9) finishOpening();
+        else audio.playUiTap();
+        return true;
+      case 'shop_build':
+        if (screen === 'victory') return handleHudTap({ id: 'go_lobby', payload: 'build' }, tapX);
+        shop.browse(hit.payload);
+        audio.playModalOpen();
+        break;
+      case 'shop_catalog':
+        panel.catalog = true;
+        audio.playUiTab();
+        break;
+      case 'shop_style':
+        panel.style = hit.payload;
+        shop.refresh();
+        audio.playUiTab();
+        break;
+      case 'shop_buy': {
+        const error = shop.purchase();
+        if (error) { showToast(error); audio.playInvalidDrop(); }
+        else {
+          audio.playRewardChest();
+          plat.vibrate('medium');
+          syncSave();
+        }
+        break;
+      }
+      case 'shop_menu':
+        screen = returnScreen = 'lobby';
+        shop.menu(hit.payload);
+        syncBackdropStage();
+        audio.playModalOpen();
+        break;
+      case 'shop_slot': {
+        const error = shop.chooseSlot(hit.payload);
+        if (error) showToast(error);
+        audio.playUiTab();
+        break;
+      }
+      case 'shop_pick':
+        panel.picking = true;
+        audio.playUiTab();
+        break;
+      case 'shop_dish':
+        panel.dish = hit.payload;
+        shop.refresh();
+        audio.playUiTab();
+        break;
+      case 'shop_equip': {
+        const error = shop.equip();
+        if (error) { showToast(error); audio.playInvalidDrop(); }
+        else { audio.playRewardChest(); syncSave(); }
+        break;
+      }
+      case 'shop_guests':
+        shop.home();
+        bookGuest = hit.payload ?? REGULARS.find(id => save.guestBook.stamps[id] < 5) ?? bookGuest;
+        bookTab = 'guests';
+        return handleHudTap({ id: 'open_book' }, tapX);
+      case 'shop_gift': {
+        const message = shop.placeGift();
+        if (message) {
+          boardView.setKeepsake(save.guestBook.display);
+          audio.playRewardChest();
+          showToast(message);
+          syncSave();
+        }
+        break;
+      }
+      case 'shop_back':
+        if (panel.page === 'guest') return handleHudTap({ id: 'shop_gift' }, tapX);
+        if (panel.catalog) panel.catalog = false;
+        else if (panel.picking) {
+          panel.picking = false;
+          panel.dish = panel.dishes[panel.slot] ?? panel.dish;
+          shop.refresh();
+        } else shop.home();
+        audio.playModalClose();
+        break;
       case 'ad_victory':
         if (screen === 'victory' && rewards.victoryOffer) offerAd({ kind: 'victory' });
         return true;
@@ -1108,8 +1267,7 @@ function bootstrap(): void {
       case 'splash_continue':
         if (fontReady && hud.isReady()) {
           audio.playUiTap();
-          screen = 'lobby';
-          syncBackdropStage();
+          enterBeach();
         }
         return true;
 
@@ -1156,6 +1314,10 @@ function bootstrap(): void {
         return true;
 
       case 'open_book':
+        if (hit.payload === 'skus') {
+          bookTab = 'skus';
+          if (!CLASSIC_MENU.some(s => s.id === bookSelectedSku)) bookSelectedSku = CLASSIC_MENU[0].id;
+        }
         audio.playModalOpen();
         screen = 'book';
         returnScreen = 'lobby';
@@ -1244,6 +1406,8 @@ function bootstrap(): void {
           postfx.setBackdropFocus(0);
           hud.motion.flushPendingHolds();
           screen = returnScreen = 'lobby';
+          shop.home();
+          if (hit.payload === 'build') shop.browse();
           activeTool = null;
           boardView.setToolMode('none');
           syncBackdropStage();
@@ -1469,6 +1633,7 @@ function bootstrap(): void {
         audio.playUiTap();
         if (curBaseLevel.tasting || curBaseLevel.visit) {
           const { tasting, visit } = curBaseLevel;
+          if (visit && save.shop.pendingGift) return handleHudTap({ id: 'go_lobby' }, tapX);
           travel(() => {
             if (visit) {
               bookGuest = visit.guest;
@@ -1586,9 +1751,10 @@ function bootstrap(): void {
         hud.markDirty();
         return true;
       }
+      default: return false;
     }
-
-    return false;
+    hud.markDirty();
+    return true;
   };
 
   // Pointer input state (with Sushi Drop / Block Blast ergonomic mobile touch offset!)
@@ -1762,7 +1928,8 @@ function bootstrap(): void {
         if (hit.id !== 'goal_tip' && hit.id !== 'dismiss_goal_tip' && hud.isGoalTipActive()) {
           hud.dismissGoalTip();
         }
-        const perItem = ['goal_tip', 'jukebox_tab', 'set_track', 'set_vista', 'set_table', 'set_weather'].includes(hit.id);
+        const perItem = ['goal_tip', 'jukebox_tab', 'set_track', 'set_vista', 'set_table', 'set_weather'].includes(hit.id)
+          || (hit.payload != null && ['shop_build', 'shop_dish', 'shop_slot', 'shop_style'].includes(hit.id));
         hud.motion.pressButton(perItem ? `${hit.id}:${hit.payload ?? 'pack'}` : hit.id);
         hud.markDirty();
         if (hit.id === 'slider_bgm' || hit.id === 'slider_sfx') handleHudTap(hit, x);
@@ -1775,10 +1942,23 @@ function bootstrap(): void {
       }
 
       // Easter egg: tapping the patrolling 3D coral crab on the beach makes it jump & wave!
+      if (screen === 'lobby' && panel.page !== 'lobby') return;
       if ((screen === 'lobby' || screen === 'splash') && boardView.hitTestBeachCrab(x, y)) {
         boardView.pokeBeachCrab();
         audio.playCrabTap();
         plat.vibrate('light');
+        return;
+      }
+
+      if (screen === 'lobby') {
+        const target = boardView.hitShop(x, y);
+        const guest = REGULARS.find(id => id === target);
+        if (guest) {
+          handleHudTap({ id: 'shop_guests', payload: guest }, x);
+          showToast(shop.greeting(guest));
+        } else if (target === 'vinyl' && panel.built.vinyl != null) openJukebox('lobby');
+        else if (target === 'case' || target === 'sign') handleHudTap({ id: 'shop_menu' }, x);
+        else if (target) handleHudTap({ id: 'shop_build', payload: FACILITIES.find(f => f.id === target)?.id }, x);
         return;
       }
 
@@ -1925,7 +2105,9 @@ function bootstrap(): void {
       return;
     }
     if (code === 'Escape') {
-      if (screen === 'gameplay' && !pendingOutcome) {
+      if (screen === 'lobby' && panel.page !== 'lobby') {
+        handleHudTap({ id: panel.page === 'intro' ? 'intro_skip' : 'shop_back' }, 0);
+      } else if (screen === 'gameplay' && !pendingOutcome) {
         if (activeTool || boardView.getSelectedHandIndex() >= 0) {
           activeTool = hoveredToolCell = null;
           boardView.setToolMode('none');
@@ -2024,9 +2206,21 @@ function bootstrap(): void {
       if (beat >= 0) audio.playTitleBeat(beat);
       hud.markDirty();
       if (splashProgress >= 1 && ready) {
-        screen = 'lobby';
-        syncBackdropStage();
+        enterBeach();
       }
+    }
+
+    if (screen === 'lobby' && panel.page === 'intro' && !hud.tide.active && fontReady && hud.isReady()) {
+      const previous = panel.intro;
+      panel.intro += uiDt;
+      if (previous < 2 && panel.intro >= 2) audio.playCrabTap();
+      if (previous < 5.5 && panel.intro >= 5.5) audio.playGuestPoke('cat');
+      if (previous < 7 && panel.intro >= 7) audio.playStarMilestone(1);
+      if (panel.intro >= 9) finishOpening();
+      hud.markDirty();
+    }
+    if (screen !== 'gameplay' && screen !== 'splash' && returnScreen === 'lobby') {
+      boardView.setShop(shop.frame(screen === 'lobby' ? dt : 0));
     }
 
     if (draggingHand && pointerIsDown && downIsTouch && screen === 'gameplay') {
@@ -2254,6 +2448,7 @@ function bootstrap(): void {
       levelStars,
       totalStars: computeTotalStars(),
       progress: {
+        shop: panel,
         rounds: save.rounds, career: save.career, careerOpen, bestScores: save.bestScores,
         restartArmed: clock < restartUntil, replayArmed: clock < replayUntil,
         storageFailed: warnedStorage, date: round.date,
@@ -2375,8 +2570,10 @@ function bootstrap(): void {
   G.__dh = {
     ready: () => hud.isReady() && fontReady,
     warmup: () => warmup,
+    shopInfo: () => JSON.parse(JSON.stringify(panel)),
     travelInfo: () => ({ screen, active: hud.tide.active, revealing: hud.tide.revealing, progress: hud.tide.progress }),
     screen: (code: string) => {
+      shop.home();
       ad = null;
       hud.tide.reset();
       bannerToast = null;
@@ -2402,6 +2599,8 @@ function bootstrap(): void {
             levelStars[id] = 3;
           }
           screen = 'lobby';
+          returnScreen = 'lobby';
+          shop.refresh();
           applyWeatherMood('sunny', true);
           syncBackdropStage();
           break;
@@ -2495,6 +2694,9 @@ function bootstrap(): void {
           applyWeatherMood('sakura_sunset', true);
           lastEarnedStars = 3;
           lastLevelScore = 2680;
+          panel.income = 130;
+          panel.incomeNote = '首通 100 · 三星 30';
+          panel.suggestion = '可以添置遮阳伞啦！';
           rewards.victoryOffer = true;
           winAnimT = 1.8;
           screen = 'victory';
