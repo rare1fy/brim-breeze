@@ -18,10 +18,11 @@ import type { BlendedWeather } from '../look/weather';
 import { BeachCrabActor } from './animalActors3d';
 import type { ShopView } from '../../core/shop';
 import type { SkuModelFactory } from './skus3d';
-import { SeasideShop } from './seasideShop';
+import { pierPost, SeasideShop } from './seasideShop';
+import { bulbs } from './shopCraft';
 import { frameOpening, OpeningGlints } from './shopOpening';
 import { buildGuestKeepsake } from './guestKeepsakes';
-import { COVE_GLSL, beachY, buildShopCoast } from './shopCoast';
+import { COVE_GLSL, beachY, buildShopCoast, projectSeaLight } from './shopCoast';
 import {
   buildAcnhWildflowerGeo,
   buildSculptedAcnhSailboat,
@@ -69,6 +70,7 @@ varying vec2 vUv;
 uniform float uTime;
 uniform float uAspect;
 uniform float uHorizonY;
+uniform float uSkyPan;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyMid;
 uniform vec3 uSkyHorizon;
@@ -90,7 +92,9 @@ float hash(vec2 p) {
 // Crisp flat-bottomed ACNH / Pixar volumetric cumulus cloud cluster
 float splashBank(vec2 q, float d, out float shade);
 float puffCloud(vec2 p, vec2 c, float s, out float shade) {
-  vec2 q = (p - c) / s;
+  vec2 delta = p - c;
+  if (uCove) delta.x -= 1.12 * floor(delta.x / 1.12 + .5);
+  vec2 q = delta / s;
   q.x *= 0.82;
   shade = .5;
   float coverage = 0.;
@@ -151,7 +155,7 @@ void main() {
   sky = mix(sky, uSkyTop, smoothstep(0.36, 1.0, t));
   if (uCove) {
     // Warm light scatters through the marine haze towards the sun.
-    float haze = exp(-abs(pIso.x-uSunPos.x*uAspect)*5.4) * (1.-smoothstep(.25,.83,t));
+    float haze = exp(-abs(pIso.x-uSunPos.x)*5.4) * (1.-smoothstep(.25,.83,t));
     sky = mix(sky,uSunColor,haze*uSunStrength*.47);
     sky *= 1. - vec3(.19,.046,.0)*t*(1.-uStarStrength);
   }
@@ -160,8 +164,7 @@ void main() {
 
   // True circular rising/setting Sun disc + airy coastal halo
   if (uSunStrength > 0.01) {
-    vec2 sunIso = vec2(uSunPos.x * min(1.10, uAspect * 1.02), uSunPos.y * 0.86);
-    float sd = length(pIso - sunIso);
+    float sd = length(pIso - uSunPos);
     float halo = exp(-sd * 5.0) * 0.22 + exp(-sd * 24.0) * 1.28;
     float disc = (1.0 - smoothstep(0.023, 0.025, sd)) * aboveHor;
     sky += uSunColor * halo * uSunStrength * (0.35 + 0.65 * aboveHor);
@@ -170,9 +173,8 @@ void main() {
 
   // True circular rising/setting Crescent Moon
   if (uMoonStrength > 0.01) {
-    vec2 moonIso = vec2(uMoonPos.x * min(1.10, uAspect * 1.02), uMoonPos.y * 0.86);
-    float dM = length(pIso - moonIso);
-    float dCut = length(pIso - (moonIso + vec2(0.017, 0.008)));
+    float dM = length(pIso - uMoonPos);
+    float dCut = length(pIso - (uMoonPos + vec2(0.017, 0.008)));
     float crescent = (1.0 - smoothstep(0.033, 0.038, dM)) * smoothstep(0.026, 0.031, dCut) * aboveHor;
     float mGlow = exp(-dM * 9.2) * 0.24 * (0.35 + 0.65 * aboveHor);
     sky += vec3(0.88, 0.86, 0.65) * mGlow * uMoonStrength;
@@ -181,7 +183,7 @@ void main() {
 
   // Crisp twinkling night stars
   if (uStarStrength > 0.05) {
-    vec2 grid = vec2(uv.x * uAspect * 44.0, uv.y * 44.0);
+    vec2 grid = vec2(uv.x * uAspect - uSkyPan, uv.y - hor) * 44.;
     vec2 sg = floor(grid);
     vec2 sf = fract(grid) - 0.5;
     float hasStar = step(0.984, hash(sg));
@@ -192,7 +194,7 @@ void main() {
 
   // Sculpted volumetric ACNH cumulus clusters positioned cleanly like ref_3d_beach_lobby_v2!
   float drift = uTime * 0.0038;
-  vec2 cp = vec2((uv.x - 0.5) * max(0.85, uAspect * 1.28), uv.y - hor);
+  vec2 cp = vec2((pIso.x - uSkyPan) * max(.85 / uAspect, 1.28), pIso.y);
   float cl = 0.0;
   float cShade = 1.0;
   float sh = 1.0;
@@ -267,9 +269,14 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uFoamColor;
 uniform vec3 uSunColor;
 uniform float uNightMix;
-uniform float uLightX;
+uniform vec2 uSunRay;
+uniform vec2 uMoonRay;
+uniform float uSunStrength;
+uniform float uMoonStrength;
 uniform float uGlitter;
 uniform float uPier;
+uniform vec3 uPierLamps[4];
+uniform vec3 uPierTint;
 ${COVE_GLSL}
 
 float hash(vec2 p) {
@@ -321,6 +328,13 @@ float voronoiEdge(vec2 x, float t) {
   return sqrt(md2) - sqrt(md1);
 }
 
+// A rough, horizontal sea spreads the reflected source into a vertical band.
+// Only this broad envelope depends on the eye. Wave phase never does.
+float lightPath(vec2 ray, vec2 light) {
+  vec2 d = (ray - light) / vec2(.039 + ray.y*.077, .31);
+  return exp(-dot(d,d)) * smoothstep(-.014,.022,light.y);
+}
+
 // Natural curving tropical shoreline matching ref_3d_beach_lobby_v2 (slightly deeper on left, gently curving forward on right)
 float shoreLineZ(float x, float t) {
   float waveBreath = sin(t * 1.15 + x * 0.42) * 0.14 + sin(t * 0.72 - x * 0.78) * 0.05;
@@ -341,6 +355,14 @@ void main() {
     seaDist = coveDistance(wx,wz) + sin(uTime*1.3 + along*.9)*.085 + sin(along*2.1-uTime)*.034;
   }
 
+  // Evaluate derivatives before discarding any shoreline fragments. Suppress
+  // subpixel ripples at grazing angles without rescaling the waves themselves.
+  vec2 footprint = fwidth(vWorldPos.xz);
+  float pixel = max(footprint.x, footprint.y);
+  float fine = 1. - smoothstep(.016,.082,pixel);
+  float medium = 1. - smoothstep(.066,.28,pixel);
+  float broad = 1. - smoothstep(.32,1.1,pixel);
+
   // Discard dry sand region seamlessly past the wet waterline lip
   if (seaDist < -0.26) discard;
 
@@ -356,18 +378,14 @@ void main() {
   col = mix(col, uSeaDeep, farT);
   if (uCove) col += vec3(.014,.085,.053)*(1.-farT)*(.94-.82*uNightMix);
 
-  // Vary the scale along the viewing ray to keep short glitter strokes legible at the horizon.
-  float rangeZ = max(0.1, cameraPosition.z - wz);
-  vec2 uvSea = vec2((wx-cameraPosition.x)/rangeZ, 1.0/rangeZ);
-  float swell = noise(vec2(wx * 0.86 + uTime * 0.06, wz * 0.78 - uTime * 0.21));
-  vec2 flow = uvSea * vec2(55.0, 274.0) + vec2(uTime * 0.08, uTime * 0.46);
-  if (uCove) {
-    float scale = max(.5,cameraPosition.y/3.5);
-    flow.y = 242.*min(1.,scale)/(rangeZ+.85)+uTime*.35;
-    flow.x *= .84;
-  }
-  float cap = noise(flow + vec2(swell * 0.5, swell));
-  float ripple = noise(flow * vec2(2.1, 3.5) - vec2(0.1, uTime * 0.65));
+  // Swell, crests, caustics and glitter all travel in metres across the lagoon.
+  float swell = mix(.5, noise(vec2(wx * .86 + uTime * .06, wz * .78 - uTime * .21)), broad);
+  vec2 flow = vWorldPos.xz * vec2(4.16, 4.6) + vec2(.055, .29) * uTime;
+  // Lower-frequency crests take over in the distance. Both layers use the
+  // same surface coordinates so the hand-off has no moving texture boundary.
+  float chop = mix(.5, noise(vec2(wx*1.73, wz*.97-uTime*.16) + swell*.7), broad);
+  float cap = mix(chop, noise(flow + vec2(swell * .5, swell)), medium);
+  float ripple = mix(chop, noise(flow * vec2(2.35, 2.8) - vec2(.1, uTime * .52)), fine);
   col *= 0.72 + 0.27 * swell + 0.20 * cap;
   // Bands of darker water curl over sunlit sandbars.
   float ridge = sin(wz*2.54 + wx*0.69 - uTime*.94 + swell*4.1) * .5 + .5;
@@ -381,7 +399,7 @@ void main() {
     col = mix(col, uSeaShallow, .29*shoal*(1.-farT));
     col *= .86+.29*smoothstep(.23,.73,swell)+.083*cap;
     float sky = smoothstep(.61,.87, .54*ripple+.46*cap);
-    col = mix(col, uSkyHorizon, sky*(.42-.32*farT));
+    col = mix(col, uSkyHorizon, sky*(.27-.17*farT));
     col += vec3(.018,.072,.095)*smoothstep(.38,.84,farT)*(1.-uNightMix)*(.5+.78*cap);
   }
 
@@ -396,17 +414,19 @@ void main() {
     }
     float edge = voronoiEdge(p, uTime * 0.62);
     float lace = (1.0 - smoothstep(0.008, 0.095, edge)) * (0.27 + 0.73*smoothstep(0.22, 0.74, ripple));
-    if (uCove) lace = (1.-smoothstep(.006,.092,edge))*smoothstep(.24,.72,ripple)*.54;
-    col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.42;
+    if (uCove) lace = (1.-smoothstep(.004,.112,edge))*smoothstep(.35,.75,ripple)*.42;
+    col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * .42 * fine;
   }
 
-  float path = exp(-pow(abs(uvSea.x-uLightX) / (0.020 + uvSea.y * 0.26), 2.0));
-  if (uCove) path *= mix(.07,.69,smoothstep(1.1,3.25,cameraPosition.y));
+  float rangeZ = max(.1, cameraPosition.z - wz);
+  vec2 ray = vec2(wx - cameraPosition.x, cameraPosition.y - vWorldPos.y) / rangeZ;
+  float path = lightPath(ray, uSunRay) * uSunStrength + lightPath(ray, uMoonRay) * uMoonStrength;
   float glints = smoothstep(0.76,0.87, ripple * 0.71 + cap * 0.29);
-  float sunTrail = noise(flow * vec2(2.5,6.2) + vec2(cap*2.0,uTime*1.21));
+  float sunTrail = mix(.5,noise(flow * vec2(2.1,3.5) + vec2(cap*1.15,uTime*.5)),fine);
   float twinkle = smoothstep(.59,.81,sunTrail + .10*ripple) * smoothstep(.25,.73,cap);
   vec3 skyGlint = mix(uSunColor, vec3(0.63,0.84,1.0), uNightMix);
-  col += skyGlint * (path * (0.096 + twinkle*1.35) + glints * (0.27 + path * 2.1)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
+  float glimmer = path * (.056 + twinkle*.85 + .29*smoothstep(.64,.91,cap)) + glints * (.17 + path) * (.45+.55*fine);
+  col += skyGlint * glimmer * uGlitter * smoothstep(.10,1.65,seaDist);
   if (uCove && seaDist > .15) {
     // Ripples briefly align to scatter points of sunlight. Spacing and
     // star size are projected from the sea plane, including in close-ups.
@@ -416,21 +436,20 @@ void main() {
     float pulse = smoothstep(.88,1.,sin(uTime*3.9+hash(id)*60.));
     float flare = exp(-28.*length(pt)) + .75*exp(-8.*max(pt.x,pt.y)-50.*min(pt.x,pt.y));
     float spark = 4.8*flare*pulse*step(.78,hash(id+.31))*(1.-farT);
-    col += skyGlint*uGlitter*(spark*.76+(.24-.21*farT)*smoothstep(.64,.88,sunTrail)*smoothstep(.55,.78,cap));
+    col += skyGlint*uGlitter*(spark*.76*fine+(.13-.11*farT)*smoothstep(.64,.88,sunTrail)*smoothstep(.55,.78,cap));
   }
   if (uPier > .01 && wz>.3 && seaDist > .0) {
     // Trace back to the front rail through the mirrored viewing ray. A
     // capillary ripple breaks each reflected light into dancing ribbons.
-    vec2 ray = (vec2(wx,cameraPosition.y)-vec2(cameraPosition.x,0.))/rangeZ;
     vec2 wave = vec2(swell-.5,ripple-.5)*.45 + (cap-.5)*.21;
     float streak = 0.;
     for(int i=0;i<4;i++) {
-      float a = float(i)*.39269908+.51;
-      vec2 lamp = vec2(-.09,.405) + 1.74*vec2(sin(a),cos(a));
-      vec2 d = ray*(cameraPosition.z-lamp.y) - vec2(lamp.x-cameraPosition.x,cameraPosition.y+.76) + wave;
+      vec3 lamp = uPierLamps[i];
+      vec2 mirror = vec2(lamp.x-cameraPosition.x, cameraPosition.y+lamp.y-2.*vWorldPos.y);
+      vec2 d = ray * (cameraPosition.z-lamp.z) - mirror + wave;
       streak += exp(-dot(d*d,vec2(32.,3.1)));
     }
-    col += vec3(1.,.45,.051)*streak*(.22+2.76*smoothstep(.42,.73,ripple))*uPier;
+    col += uPierTint * streak * (.17+1.87*smoothstep(.42,.73,ripple))*uPier;
   }
 
   // A thin scalloped lip, draining holes and a second broken wave.
@@ -814,6 +833,7 @@ export class BeachLobbyScene {
   private readonly moveCove: (t:number, night:number) => void;
   private readonly shop: SeasideShop;
   private readonly stand = new THREE.Group();
+  private readonly pierLamps = Array.from({ length: 4 }, () => new THREE.Vector3());
   private openingGlints?: OpeningGlints;
   private readonly pointer = new THREE.Vector2();
   private readonly ray = new THREE.Raycaster();
@@ -861,6 +881,7 @@ export class BeachLobbyScene {
       uTime: { value: 0 },
       uAspect: { value: 0.462 },
       uHorizonY: { value: 0.48 },
+      uSkyPan: { value: 0 },
       uSkyTop: { value: new THREE.Color('#3b9eff') },
       uSkyMid: { value: new THREE.Color('#74c8ff') },
       uSkyHorizon: { value: new THREE.Color('#bdeaff') },
@@ -919,6 +940,8 @@ export class BeachLobbyScene {
     this.oceanUniforms = {
       uCove: { value: false },
       uPier: { value: 0 },
+      uPierLamps: { value: this.pierLamps },
+      uPierTint: { value: new THREE.Color() },
       uTime: { value: 0 },
       uSeaDeep: { value: new THREE.Color('#198be0') },
       uSeaMid: { value: new THREE.Color('#1cc4cf') },
@@ -927,7 +950,10 @@ export class BeachLobbyScene {
       uFoamColor: { value: new THREE.Color('#ffffff') },
       uSunColor: { value: new THREE.Color('#fff5cc') },
       uNightMix: { value: 0 },
-      uLightX: { value: 0 },
+      uSunRay: { value: new THREE.Vector2() },
+      uMoonRay: { value: new THREE.Vector2() },
+      uSunStrength: this.bgUniforms.uSunStrength,
+      uMoonStrength: this.bgUniforms.uMoonStrength,
       uGlitter: { value: 0 },
     };
     const oceanMat = new THREE.ShaderMaterial({
@@ -1793,6 +1819,10 @@ export class BeachLobbyScene {
     this.stand.scale.setScalar(scale);
     this.stand.position.set(deck ? -.32 : -.38, .118 + (deck ? .55 * scale : 0), 0);
     this.stand.updateMatrix();
+    if (deck && view.built.lantern != null) {
+      this.pierLamps.forEach((lamp, i) => lamp.fromArray(pierPost(i)).applyMatrix4(this.stand.matrix));
+      this.oceanUniforms.uPierTint.value.setHex(bulbs[view.built.lantern]);
+    }
     this.bottleGroup.visible = view.focus !== 'intro' && view.focus !== 'menu';
     this.toyBoat.visible = view.focus === 'lobby' && view.gifts.includes('puppy');
   }
@@ -1932,9 +1962,7 @@ export class BeachLobbyScene {
     this.bgUniforms.uCloudTop.value.copy(w.cloudTop).multiplyScalar(1.20);
     this.bgUniforms.uCloudShade.value.copy(w.cloudShade);
     this.bgUniforms.uSunColor.value.copy(w.sunColor);
-    this.bgUniforms.uSunPos.value.set(w.sunX, w.sunY * 0.91);
     this.bgUniforms.uSunStrength.value = w.sunStrength;
-    this.bgUniforms.uMoonPos.value.set(w.moonX, w.moonY);
     this.bgUniforms.uMoonStrength.value = w.moonStrength;
     this.bgUniforms.uStarStrength.value = w.starStrength;
 
@@ -1946,9 +1974,10 @@ export class BeachLobbyScene {
     this.oceanUniforms.uSunColor.value.copy(w.sunColor);
     this.oceanUniforms.uNightMix.value = w.starStrength;
     this.beerUniforms.uNightMix.value = w.starStrength;
-    this.oceanUniforms.uLightX.value = (w.sunX * w.sunStrength + w.moonX * w.moonStrength)
-      / Math.max(0.001, w.sunStrength + w.moonStrength)
-      * Math.min(1.10, this.camera.aspect * 1.02) * 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const span = 2 / this.camera.projectionMatrix.elements[5];
+    const horizontal = span * Math.min(1.10, this.camera.aspect * 1.02);
+    this.oceanUniforms.uSunRay.value.set(w.sunX * horizontal, w.sunY * .91 * .86 * span);
+    this.oceanUniforms.uMoonRay.value.set(w.moonX * horizontal, w.moonY * .86 * span);
     this.oceanUniforms.uGlitter.value = Math.min(1, w.sunStrength * 2.1 + w.moonStrength * 0.5);
 
     this.bgUniforms.uSeaHorizon.value.copy(this.oceanUniforms.uSeaDeep.value);
@@ -1993,6 +2022,11 @@ export class BeachLobbyScene {
 
     // Project exact 3D ocean horizon point (0, 0, -45) into normalized screen Y so sky meets 3D ocean with ZERO seam!
     this.camera.updateMatrixWorld();
+    projectSeaLight(this.camera, this.oceanUniforms.uSunRay.value, this.bgUniforms.uSunPos.value);
+    projectSeaLight(this.camera, this.oceanUniforms.uMoonRay.value, this.bgUniforms.uMoonPos.value);
+    const basis = this.camera.matrixWorld.elements;
+    this.bgUniforms.uSkyPan.value = this.mode === 'lobby'
+      ? Math.atan2(basis[8], basis[10]) * this.camera.projectionMatrix.elements[5] * .5 : 0;
     this.horizonProbe.set(0, this.mode === 'lobby' ? .038 : 0, -47.5).project(this.camera);
     this.bgUniforms.uHorizonY.value = THREE.MathUtils.clamp(this.horizonProbe.y * 0.5 + 0.5, .25, .995);
 

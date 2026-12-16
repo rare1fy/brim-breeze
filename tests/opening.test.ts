@@ -5,6 +5,7 @@ import type { ShopView } from '../src/core/shop';
 import { SeasideShop } from '../src/present/models/seasideShop';
 import { Craft } from '../src/present/models/shopCraft';
 import { frameOpening } from '../src/present/models/shopOpening';
+import { projectSeaLight } from '../src/present/models/shopCoast';
 import type { SkuModelFactory } from '../src/present/models/skus3d';
 
 // Skip canvas textures in Node. Keep the actual counter, rigs, animation and camera track.
@@ -29,6 +30,30 @@ function cameraAt(t: number, stand: T.Matrix4) {
   camera.updateMatrixWorld();
   return camera;
 }
+
+it('keeps the sun and moon on their sea bearings through pans, pitch changes and lens shifts', () => {
+  const stand = new T.Matrix4().makeRotationY(.51).setPosition(-.38, .118, 0);
+  const disc = new T.Vector2();
+  for (const t of [0, .8, 1.5, 2.42, 5.1, 6.13, 7.78, 9.1, 11.36, 13]) {
+    const camera = cameraAt(t, stand);
+    // Project distant points along the incident rays independently of the shader.
+    const project = (x: number, y: number) => new T.Vector3(x, y, -1)
+      .multiplyScalar(1000).add(camera.position).project(camera);
+    const horizon = project(0, 0).y;
+    for (const ray of [new T.Vector2(-.102, .167), new T.Vector2(.088, .06), new T.Vector2(.02, 0)]) {
+      projectSeaLight(camera, ray, disc);
+      const expected = project(ray.x, ray.y);
+      expect(disc.x).toBeCloseTo(expected.x * camera.aspect * .5, 8);
+      expect(disc.y).toBeCloseTo((expected.y - horizon) * .5, 8);
+      // Translating the eye along the beach must not drag the distant light with it.
+      camera.position.x += 1.7;
+      camera.updateMatrixWorld();
+      projectSeaLight(camera, ray, disc);
+      expect(disc.x).toBeCloseTo(expected.x * camera.aspect * .5, 8);
+      expect(disc.y).toBeCloseTo((expected.y - horizon) * .5, 8);
+    }
+  }
+});
 
 describe('first-day counter animation', () => {
   const view: ShopView = {

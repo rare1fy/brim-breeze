@@ -6,6 +6,18 @@ import {
   getPalmBarkTextures, getPalmLeafletTextures, makeAcnhMat, mergeSculptedGeos, placeSculptedGeo, turnCeramic,
 } from './acnhSculpt';
 
+/** Sun/moon slopes relative to world -Z. The water sees the fixed bearing.
+ * The sky draws a circular disc in screen-height units above its horizon.
+ * Subtracting the level ray cancels pitch and the shop lens shift at sunset. */
+export function projectSeaLight(camera: THREE.PerspectiveCamera, ray: THREE.Vector2, disc: THREE.Vector2) {
+  const v = camera.matrixWorldInverse.elements;
+  const depth = Math.max(.01, v[10] - v[2] * ray.x - v[6] * ray.y);
+  const x = v[0] * ray.x + v[4] * ray.y - v[8];
+  const y = v[1] * ray.x + v[5] * ray.y - v[9];
+  const scale = camera.projectionMatrix.elements[5] * .5;
+  disc.set(x / depth, y / depth - v[6] / v[5]).multiplyScalar(scale);
+}
+
 // Positive toward the water. The shoreline slowly recedes to the right beyond
 // the shop, curling around the spit in the foreground. Keep the shader and
 // the ground sampler in sync so the surf, damp sand and foot contacts agree.

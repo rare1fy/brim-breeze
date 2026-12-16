@@ -17,6 +17,12 @@ type Role = 'owner' | 'arrival' | 'visitor' | 'musician' | 'seated';
 interface Actor { rig: RiggedAnimalInstance; role: Role; base: Point; angle: number }
 interface Shot { x:number; y:number; z:number; width:number }
 
+// Shared by the visible posts and the four front lanterns mirrored in the sea.
+export function pierPost(i: number): Point {
+  const angle = i * PI / 8;
+  return [3.032 * sin(angle), .685, .82 + 3.032 * cos(angle)];
+}
+
 /** All dimensions relative to the counter. Z increases towards the surf.
  * Refit only on a layout change. A visitor's walk, waves, lamps and music
  * animate in place, independent of the camera and save state. */
@@ -610,7 +616,7 @@ export class SeasideShop {
     for (let i=0;i<3;i++) p.plank([-2.53-i*.143,-.132-i*.171,2.22+i*.174],1.219,.43,.165,color,[0,-.842,0]);
     let prev: Point | null=null;
     for(let i=-8;i<=8;i++) {
-      const a=i*PI/8, x=cx+3.032*sin(a), z=cz+3.032*cos(a);
+      const [x, lampY, z] = pierPost(i);
       const top:Point=[x,.426,z];
 
       if (prev && i!==-2 && i!==-1 && i!==0) p.cord([prev,[(prev[0]+x)/2,.287,(prev[2]+z)/2],top],.03,ivory);
@@ -622,7 +628,7 @@ export class SeasideShop {
       if (lamp!==undefined) {
         p.id='lantern';
         p.drum([x,.54,z],.136,.085,brass,'clay');
-        p.lamp([x,.685,z],.131,bulbs[lamp]);
+        p.lamp([x,lampY,z],.131,bulbs[lamp]);
         p.drum([x,.814,z],.115,.043,brass,'clay');
         p.id='pier';
       }
