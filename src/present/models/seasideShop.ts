@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { ShopView, Facility } from '../../core/shop';
 import type { SkuId } from '../../core/skus';
+import { OPENING } from '../../core/opening';
 import type { SkuMeshInstance, SkuModelFactory } from './skus3d';
 import { createRiggedAnimal, type RiggedAnimalInstance, type GuestAnimalId, type AnimalModelId } from './animalActors3d';
 import { buildGuestKeepsake } from './guestKeepsakes';
@@ -30,6 +31,7 @@ export class SeasideShop {
   private readonly ground = new T.Vector3();
   private berry?: T.Object3D;
   private berryRest?: T.Vector3;
+  private readonly berryStart = new T.Vector3();
   private readonly ukulele = new T.Group();
   private readonly lantern = new T.PointLight(0xffaf55, 0, 5, 1.5);
   private readonly finishes = shopFinishes();
@@ -200,10 +202,11 @@ export class SeasideShop {
       p.shadow([.149,1.057,z+.2],.52,.422);
       this.seat(guest,'visitor',[.699,.013,z+.907],-1.661,1.862);
     }
-    if (intro) this.seat('cat','arrival',[.70,.002,1.29],-2.24,1.471);
-    if (!menu) this.seat('shiba','owner',[visit ? -.57 : 0,.418,z-.423],visit ? .311 : -.13,1.966);
-    p.plank([0,.326,z-.657],1.812,.678,.183,tint);
-    for (const s of [-1,1]) p.plank([s*.68,.132,z-.654],.282,.528,.18,tint,[0,0,PI/2]);
+    if (intro) this.seat('cat','arrival',[.78,.002,1.36],-2.24,1.471);
+    if (!menu) this.seat('shiba','owner',[visit ? -.57 : 0,intro ? .43 : .418,intro ? -.88 : z-.423],visit ? .311 : -.13,1.966);
+    const stepZ = intro ? -.87 : z-.657;
+    p.plank([0,.326,stepZ],1.812,intro ? .9 : .678,.183,tint);
+    for (const s of [-1,1]) p.plank([s*.68,.132,stepZ],.282,.528,.18,tint,[0,0,PI/2]);
     if (!menu && (built.planter !== undefined || gifts.length)) this.souvenirs(p,view,half,z);
     if (!intro && !visit && !menu) {
       if (built.sign !== undefined) this.menuBoard(p,fabric[built.sign],hut);
@@ -286,9 +289,9 @@ export class SeasideShop {
     p.add(turnCeramic([[0,0],[.162,0],[.224,.05],[.246,.125],[.236,.149],[.204,.138],[.17,.043],[0,.04]],24),
       [1.192,1.062,-.039],mint);
     p.drum([1.192,1.189,-.039],.247,.019,ivory,'clay',undefined,24);
-    for (let i=0;i<4;i++) {
+    for (let i=0;i<3;i++) {
       const a=i*2*PI/3;
-      this.strawberry(p,[1.192+(i===3?0:.107)*cos(a),i===3?1.32:1.243,-.039+(i===3?0:.107)*sin(a)],.1);
+      this.strawberry(p,[1.192+.107*cos(a),1.243,-.039+.107*sin(a)],.1);
     }
     p.bloom([1.274,1.245,.149],.626);
   }
@@ -336,9 +339,16 @@ export class SeasideShop {
     cake.root.position.y=.094;
     cake.root.rotation.y=-.216;
     this.tray.add(cake.root);
-    // Only the whole strawberry is positioned separately above the piped cream.
+    // The plate stays on the counter. Convert the garnish's starting point in
+    // the fruit bowl once into the scaled, rotated cake model's coordinates.
+    this.placeTray(0);
+    this.tray.scale.setScalar(.86);
     this.berry=cake.root.children[0]?.children.find(m=>m.position.y>.2);
-    if(this.berry) this.berryRest=this.berry.position.clone();
+    if(this.berry?.parent) {
+      this.berryRest=this.berry.position.clone();
+      this.root.localToWorld(this.berryStart.set(1.192,1.313,-.039));
+      this.berry.parent.worldToLocal(this.berryStart);
+    }
   }
 
   private hut(p: Craft, {built}: ShopView) {
@@ -620,34 +630,27 @@ export class SeasideShop {
   }
 
 
+  private placeTray(slide:number) {
+    this.tray.position.set(.49+.03*slide,1.055,.036+.023*slide);
+    this.tray.rotation.y=-.45*(1-slide);
+    this.trayShadow.position.set(this.tray.position.x,1.056,this.tray.position.z);
+    this.trayShadow.scale.setScalar(.86);
+  }
+
   private openingProps(t:number) {
-    // Pull up one end, catch the left peg, then lift and release the other end.
-    const hoist=smooth(t,2.24,3.13), second=smooth(t,3.34,4.15);
+    // A gust rocks the hung sign about the line through the two brass pegs.
+    const gust = smooth(t,2.18,2.74)-smooth(t,3.41,4.15);
     const release=Math.max(0,t-4.15);
     const swing=Math.exp(-release*3.5)*sin(release*13);
-    const twist=-.477*hoist*(1-second)+.127*swing;
-    this.banner.visible=t>2.22;
-    this.banner.rotation.set(-.087-.24*(1-hoist)-.081*swing,0,twist);
-    this.banner.position.set(-.41+.41*cos(twist),1.047-.522*(1-hoist)+.41*sin(twist),.477+.192*(1-hoist));
-    this.banner.scale.setScalar(.001+.999*smooth(t,2.22,2.58));
+    this.banner.rotation.x=-.078-.28*gust-.069*swing;
 
-    const lift=smooth(t,8.82,9.331), slide=smooth(t,9.272,9.687);
-    const settle=smooth(t,9.875,10.437), bounce=Math.max(0,t-10.437);
-    this.tray.visible=t>8.86;
-    this.tray.position.set(.909-.622*smooth(t,9.295,9.784),.367+.901*lift-.205*settle+.049*Math.exp(-bounce*13)*Math.abs(sin(bounce*15)),
-      -.916+1.046*slide);
-    this.tray.rotation.set(.084*sin(slide*PI),-.678*(1-slide),-.18*(1-lift)+.041*sin(slide*PI));
-    this.trayShadow.visible=t>9.79;
-    this.trayShadow.position.set(this.tray.position.x,1.062,this.tray.position.z);
-    this.trayShadow.scale.setScalar(.01+.99*settle);
+    this.placeTray(smooth(t,10.27,10.68));
 
     if(this.berry && this.berryRest) {
-      const drop=smooth(t,9.74,10.271), hit=Math.max(0,t-10.271);
-      this.berry.visible=drop>0;
-      this.berry.position.copy(this.berryRest);
-      this.berry.position.y+=.21*(1-drop*drop)+.016*Math.abs(sin(hit*20))*Math.exp(-hit*10);
-      this.berry.rotation.z=-.24+1.7*(1-drop);
-      this.berry.scale.setScalar(smooth(t,9.74,9.901));
+      const flight=T.MathUtils.clamp((t-9.47)/.8,0,1), hit=Math.max(0,t-10.27);
+      this.berry.position.lerpVectors(this.berryStart,this.berryRest,flight);
+      this.berry.position.y+=1.36*flight*(1-flight)+.023*Math.abs(sin(hit*20))*Math.exp(-hit*9);
+      this.berry.rotation.z=-.24+2*PI*flight;
     }
   }
 
@@ -659,30 +662,30 @@ export class SeasideShop {
     const window=(a:number,b:number,c:number,d:number)=>smooth(t,a,b)-smooth(t,c,d);
     const beat=sin(t*3.92);
     if (r.id==='cat') {
-      const u=T.MathUtils.clamp((t-5.08)/2.42,0,1);
+      const u=T.MathUtils.clamp((t-OPENING.arrival)/2.4,0,1);
       const walk=u*(1+.27*u*(1-u)), stride=sin(walk*PI*12), steps=Math.abs(stride);
       const order=window(7.455,7.803,8.31,8.747), hop=arc(7.586,8.091);
       const dip=arc(7.34,7.585)+arc(8.09,8.31);
       const eager=window(9.181,10.1,11.6,12.729), delight=arc(10.64,11.039);
       const turn=smooth(t,11.38,12.64);
-      r.root.visible=t>5.03 && !!(r.mesh.material as T.MeshStandardMaterial).map?.image;
-      // Round the right trestle on dry sand, then pivot to face the seller.
-      const corner=smooth(walk,.548,1);
-      const x=base[0]+1.08*(1-corner)-.049*sin(walk*PI);
-      const z=base[2]-2.64*(1-walk)+.15*sin(walk*PI);
+      r.root.visible=t>=OPENING.arrival && !!(r.mesh.material as T.MeshStandardMaterial).map?.image;
+      // Pass the outer edge of the stand before rounding its corner. The
+      // quarter ellipse leaves room for both the guest's head and swinging paws.
+      const corner=Math.max(0,(walk-.535)/.465)*PI/2;
+      const x=base[0]+1.36*cos(corner);
+      const z=base[2]-.76+.76*sin(corner)-2.2*Math.max(0,1-walk/.535);
       this.ground.set(x,0,z);
       this.root.localToWorld(this.ground);
       this.ground.y=beachY(this.ground.x,this.ground.z);
       this.root.worldToLocal(this.ground);
       r.root.position.set(x,this.ground.y+.002+.043*steps+.266*hop+.104*delight,z);
-      r.root.rotation.y=-1.16*smooth(walk,.42,.76)-1.089*smooth(walk,.81,1)+.74*order+1.681*turn+.059*stride;
+      r.root.rotation.y=-1.48*smooth(walk,.49,.85)-.77*smooth(walk,.83,1)+.74*order+.36*eager+1.681*turn+.059*stride;
       this.pawShadow.visible=r.root.visible;
       this.pawShadow.position.set(x,this.ground.y+.022,z);
       this.pawShadow.scale.setScalar(1-.176*steps-.242*hop);
-      r.offsetPos('Root',0,-.049*dip,0);
       r.rotWorld('Pelvis',.046*steps,.106*stride,.062*stride);
       r.rotWorld('Spine',.061*steps-.107*order+.096*dip+.127*eager,.039*beat,-.119*order+.033*beat);
-      r.rotWorld('Head',-.16-.081*order-.061*eager+.049*beat,-.074*order+.18*turn,-.117*stride+.157*eager);
+      r.rotWorld('Head',-.16-.081*order-.19*eager+.049*beat,-.074*order+.18*turn,-.117*stride+.157*eager);
       r.rotWorld('Tail',.196*order,.491*sin(t*6.39),.063*beat);
       for(const s of [-1,1]) {
         const suffix=s>0?'_L':'_R', lift=s>0 ? order+.58*turn : .33*order;
@@ -700,15 +703,13 @@ export class SeasideShop {
     const bend=window(8.409,8.925,9.065,9.676), carry=window(9.05,9.574,10.2,10.573);
     const present=window(10.337,10.729,11.061,11.54), inspect=arc(10.94,11.97);
     const invite=smooth(t,11.585,12.182), hop=arc(4.292,4.753)+.716*arc(10.441,10.903);
-    const landing=arc(4.752,4.978)+.71*arc(10.9,11.1);
     const sidestep=smooth(t,9.113,9.581);
     r.root.visible=!!(r.mesh.material as T.MeshStandardMaterial).map?.image;
-    r.root.position.set(base[0]+.094*(tug-pull)+.19*bend+.064*greet-.272*sidestep,
-      base[1]+.142*hop+.014*beat,base[2]+.182*effort-.096*bend-.053*sidestep);
+    r.root.position.set(base[0]+.05*(tug-pull)-.091*bend+.045*greet-.158*sidestep,
+      base[1]+.142*hop+.014*(pull+tug),base[2]+.018*effort-.052*bend);
     r.root.rotation.y=-.13+.362*greet+.713*bend+.469*carry+.301*inspect-.137*invite;
-    r.offsetPos('Root',0,-.018*effort+.036*(pull+tug)-.154*bend-.033*landing,0);
-    r.rotWorld('Pelvis',.043*effort+.17*bend,0,.061*(pull-tug));
-    r.rotWorld('Spine',.138*effort+.21*bend-.075*carry+.046*inspect,.114*greet,.103*(pull-tug)-.11*invite+.036*beat);
+    r.rotWorld('Pelvis',.043*effort+.061*bend,0,.046*(pull-tug));
+    r.rotWorld('Spine',.138*effort+.082*bend-.075*carry+.046*inspect,.114*greet,.103*(pull-tug)-.11*invite+.036*beat);
     r.rotWorld('Head',-.123+.247*effort-.129*hop+.223*bend+.131*reply+.169*inspect+.067*beat,
       .395*greet+.233*(tug-pull)+.293*inspect-.173*invite,.125*(tug-pull)+.102*invite+.054*beat);
     r.rotWorld('Tail',.115,.34*sin(t*6.57),0);
@@ -721,7 +722,7 @@ export class SeasideShop {
       r.rotWorld('Ear'+suffix,.098*beat+.138*bend,0,s*(.167*hop-.162*effort+.075*beat));
       r.rotWorld('Leg'+suffix,-.143*hop-.24*bend,0,s*(.142*hop+.053*beat));
       r.offsetPos('UpperArm'+suffix,0,.028*lift+.047*raise,0);
-      r.rotWorld('UpperArm'+suffix,(-.794-.248*effort-.286*raise-.381*carry)*(1-lift)+.274*bend,
+      r.rotWorld('UpperArm'+suffix,(-.794-.248*effort-.286*raise-.381*carry)*(1-lift)-.135*bend,
         -s*(.74+(.34-.422*s)*carry+.256*effort-.485*lift),s*(.05+lift*(1.24+.166*wave)));
       r.rotWorld('ForeArm'+suffix,-.198-.204*raise-.133*carry,0,s*lift*(.454+.174*sin(t*12-.53)));
     }

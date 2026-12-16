@@ -462,7 +462,7 @@ export class SalonAudio {
     if (hit(5.61) || hit(5.9) || hit(6.17) || hit(6.42)) this.playStampThud(295, .076);
     if (hit(6.55)) this.playGuestPoke('cat');
     if (hit(7.06) || hit(7.28) || hit(7.74)) this.playAnimaleseChirp(538, 732, .108, .066);
-    if (hit(8.88)) this.playBreezeWhoosh(.53, 340, 2100, .061);
+    if (hit(9.47)) this.playBreezeWhoosh(.53, 340, 2100, .061);
     if (hit(10.27)) this.playCakePop();
     if (hit(10.44)) this.playClink();
     if (hit(10.53)) this.playStarMilestone(1);

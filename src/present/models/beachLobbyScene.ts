@@ -1866,14 +1866,14 @@ export class BeachLobbyScene {
     const walk = root.position.x - .46;
     const intro = v.focus === 'intro';
     const deck = v.built.pier !== undefined;
-    root.visible = (intro && v.intro > 1.92) || v.focus === 'lobby';
+    root.visible = intro || v.focus === 'lobby';
     this.reflection.visible = !intro && !deck;
     root.scale.setScalar(deck ? 1.18 : 1.43);
     if (intro) {
-      const step = THREE.MathUtils.smoothstep(v.intro,1.93,3.38);
-      const rise = THREE.MathUtils.smoothstep(v.intro,1.92,2.78);
-      root.position.set(-.60 - step*.15, .006-.30*(1-rise), .21+step*.59).applyMatrix4(this.stand.matrix);
-      root.scale.setScalar(.74 + step*.24);
+      const step = THREE.MathUtils.smoothstep(v.intro, 1.89, 3.38);
+      root.position.set(-1.66 + step*.87, 0, 1.06 - step*.15).applyMatrix4(this.stand.matrix);
+      root.position.y = beachY(root.position.x, root.position.z) + .006;
+      root.scale.setScalar(.98);
       root.rotation.y += .36;
     } else if (deck) {
       root.position.set(-.38+walk*.52, .006, 3.16).applyMatrix4(this.stand.matrix);

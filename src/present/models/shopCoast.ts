@@ -15,6 +15,7 @@ float coveDistance(float x, float z) {
   float a = z - 1.05;
   float bend = .5 * (a + sqrt(a*a + .15));
   float bank = 1.57 - .10*z - 1.47*bend + .14*sin(1.87*z) + .06*sin(z*4.) + .38*exp(-.82*z*z);
+  bank += .86*exp(-.72*(z+.52)*(z+.52));
   return (x-bank) * (1. - .45*smoothstep(.65,1.45,z));
 }
 `;
@@ -22,7 +23,7 @@ float coveDistance(float x, float z) {
 function bankAt(z: number): number {
   const a = z - 1.05;
   return 1.57 - .10*z - .735*(a + Math.sqrt(a*a + .15)) + .14*Math.sin(1.87*z) + .06*Math.sin(4*z)
-    + .38*Math.exp(-.82*z*z);
+    + .38*Math.exp(-.82*z*z) + .86*Math.exp(-.72*(z+.52)*(z+.52));
 }
 
 export function beachY(x: number, z: number): number {
@@ -257,7 +258,7 @@ export function buildShopCoast(
   cluster(.47,.21,-4.1,.24,12,2);
   cluster(.98,.21,-5.03,.26,14,1);
   cluster(1.42,.21,-6.34,.37,1,0);
-  for (const [x,z,s] of [[-1.86,.77,.42],[-2.12,1.11,.33],[-1.65,1.01,.24],[.56,-2.36,.21],
+  for (const [x,z,s] of [[-1.86,.77,.42],[-2.12,1.11,.33],[-1.65,1.01,.24],[.2,-2.19,.21],
     [1.12,-3.66,.25],[1.48,-4.05,.27],[1.55,-5.62,.31],[-.12,-2.41,.48]]) {
     for(let j=0;j<7;j++) sprigs.push(placeSculptedGeo(leaf,[x,beachY(x,z)-.028,z],
       [.12*j, j*2.4, .43+.17*j],[s,s,s*.73]));
