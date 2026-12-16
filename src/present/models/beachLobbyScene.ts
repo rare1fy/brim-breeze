@@ -1931,14 +1931,16 @@ export class BeachLobbyScene {
     this.crab.poke();
   }
 
-  /** Returns the coral crab's current 2D screen position (useful for QA close-up inspection). */
-  getCrabScreenPos(): [number, number] {
-    this.crab.getWorldCenter(this.crabScreenTmp).project(this.camera);
-    return [
-      (this.crabScreenTmp.x * 0.5 + 0.5) * this.viewW,
-      (-this.crabScreenTmp.y * 0.5 + 0.5) * this.viewH,
-    ];
-  }
+  readonly capture = __DEV__ ? {
+    /** Returns the coral crab's current 2D screen position (useful for QA close-up inspection). */
+    getCrabScreenPos: (): [number, number] => {
+      this.crab.getWorldCenter(this.crabScreenTmp).project(this.camera);
+      return [
+        (this.crabScreenTmp.x * 0.5 + 0.5) * this.viewW,
+        (-this.crabScreenTmp.y * 0.5 + 0.5) * this.viewH,
+      ];
+    },
+  } : undefined;
 
   resize(w: number, h: number): void {
     this.viewW = Math.max(2, Math.round(w));

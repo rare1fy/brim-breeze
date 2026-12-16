@@ -21,7 +21,7 @@
 ### 1.1 开发版和正式版
 
 - `npm run build` 和 `npm run wx` 输出正式包，忽略调试 URL 和历史调参值。Web 正式版不挂载 `window.__dh`。
-- `npm run dev` 或 `npm run build -- --mode gm` 生成 Web 开发环境。开发包位于 `dist-gm/index.html`。打开大厅设置或局内暂停，点左上角「GM 调试」。开发版独立存档，使用 `brim_breeze_dev`。
+- `npm run dev` 用于本地开发。GitHub Pages 运行 `npm run build:gm`，测试包位于 `dist-gm/index.html`。打开大厅设置或局内暂停，点左上角「GM 调试」。开发版独立存档，使用 `brim_breeze_dev`。
 - `npm run wx -- --dev` 输出 `dist-wx-dev/`，只有微信返回 `envVersion === 'develop'` 时显示调试入口。请勿将开发包部署到正式站点。
 
 ### 1.2 激励广告与奖励
@@ -115,7 +115,7 @@ node tools/verify-14-screens.mjs
    git push origin main
    ```
 2. 推送后 GitHub Actions 会依次执行两个工作流：
-   - `Deploy Brim & Breeze to GitHub Pages`（构建并发布产物）
+   - `Deploy Brim & Breeze to GitHub Pages`（构建并发布 `dist-gm/index.html`）
    - `pages build and deployment`（推至 Pages 边缘节点）
 3. 线上验收（注意本机 `gh` 未登录，直接用公开 GitHub API + `HEAD` 请求核验）：
    ```powershell
@@ -124,7 +124,7 @@ node tools/verify-14-screens.mjs
    $resp = Invoke-WebRequest -Uri "https://rare1fy.github.io/brim-breeze/" -Method Head -UseBasicParsing
    Write-Host "Live Pages HTTP:" $resp.StatusCode "Last-Modified:" $resp.Headers["Last-Modified"]
    ```
-   确认两条工作流均 `completed | success` 且 `https://rare1fy.github.io/brim-breeze/` 返回 `HTTP 200` 与最新 `Last-Modified` 时间戳，即完成线上闭环。
+   确认两条工作流均 `completed | success` 且 `https://rare1fy.github.io/brim-breeze/` 返回 `HTTP 200` 与最新 `Last-Modified` 时间戳。下载页面，核对 GitHub Pages 包含 `open_gm` 和 `__dh`，自有服务器入口与 `dist/index.html` 一致且不含这两个标记。
 
 ---
 

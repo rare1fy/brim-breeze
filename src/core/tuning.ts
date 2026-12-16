@@ -22,7 +22,7 @@ export interface TuningPreset {
   tuning: DifficultyTuning;
 }
 
-export const TUNING_PRESETS: readonly TuningPreset[] = [
+export const TUNING_PRESETS: readonly TuningPreset[] = typeof __DEV__ !== 'undefined' && !__DEV__ ? [] : [
   {
     id: 'standard',
     label: '标准原版',

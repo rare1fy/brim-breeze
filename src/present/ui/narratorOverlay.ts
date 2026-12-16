@@ -235,17 +235,19 @@ export class NarratorOverlayController {
     this.chirpCooldown = 0;
   }
 
-  /** Snaps current message to settled full-visible state (for deterministic QA captures!). */
-  snapVisibleForQa(): void {
-    if (!this.activeMsg) return;
-    this.state = 'visible';
-    this.enterT = 1;
-    this.exitT = 0;
-    this.swapT = 1;
-    const len = Array.from(stripRichText(this.activeMsg.text)).length;
-    this.revealedChars = len;
-    this.lastSpokenCharIdx = len;
-  }
+  readonly capture = __DEV__ ? {
+    /** Snaps current message to settled full-visible state (for deterministic QA captures!). */
+    snapVisibleForQa: (): void => {
+      if (!this.activeMsg) return;
+      this.state = 'visible';
+      this.enterT = 1;
+      this.exitT = 0;
+      this.swapT = 1;
+      const len = Array.from(stripRichText(this.activeMsg.text)).length;
+      this.revealedChars = len;
+      this.lastSpokenCharIdx = len;
+    },
+  } : undefined;
 
   update(dt: number): boolean {
     if (this.state === 'hidden' || !this.activeMsg) return false;

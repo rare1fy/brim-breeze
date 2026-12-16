@@ -386,55 +386,56 @@ export class BrimVfxOverlay {
     }
   }
 
-  /** Pinned demo combo banner in the open Seaside Vista window for U06 QA screenshots! */
-  spawnPinnedComboDemo(cx: number, cy: number, viewW: number, comboCount = 2): void {
-    this.clear();
-    const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
-    const spec = getComboStickerSpec(comboCount);
-    this.stickers.push({
-      spriteId: spec.spriteId,
-      x: cx,
-      y: cy,
-      baseW: Math.min(spec.baseW * scale, viewW * 0.282),
-      t: 0.24,
-      dur: 6.0,
-      driftY: -4 * scale,
-      rot: -0.02,
-      liveHeadline: spec.headline,
-      liveMult: spec.mult,
-      liveTextColor: spec.textColor,
-      liveStrokeColor: spec.strokeColor,
-      liveTextTilt: spec.tilt,
-      subLabel: '+250',
-      alwaysShowSubLabel: true,
-    });
-    this.spawnParticles(cx, cy + 4, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_confetti_quad'], 6, scale * 0.86);
-    for (let i = 0; i < 6; i++) this.update(0.016);
-  }
-
-  /** Pinned mid-flight +100 score arc demo for visual verification of Plan A non-blocking fly-to-goal VFX! */
-  spawnPinnedFlyArcDemo(fromX: number, fromY: number, toX: number, toY: number, viewW: number): void {
-    const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
-    this.arcs.push({
-      arcKind: 'pack',
-      fromX,
-      fromY,
-      ctrlX: (fromX + toX) * 0.5 - 32 * scale,
-      ctrlY: toY + (fromY - toY) * 0.22,
-      toX,
-      toY,
-      label: '+100',
-      pillSprite: 'cta_primary_teal_arched',
-      textColor: '#fffef8',
-      iconId: 'vfx_pt_star_gold',
-      scale,
-      t: 3.1,
-      dur: 6.0,
-      arrived: false,
-    });
-    this.spawnParticles(fromX, fromY, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 5, scale * 0.78);
-    for (let i = 0; i < 4; i++) this.update(0.016);
-  }
+  readonly capture = __DEV__ ? {
+    /** Pinned demo combo banner in the open Seaside Vista window for U06 QA screenshots! */
+    spawnPinnedComboDemo: (cx: number, cy: number, viewW: number, comboCount = 2): void => {
+      this.clear();
+      const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
+      const spec = getComboStickerSpec(comboCount);
+      this.stickers.push({
+        spriteId: spec.spriteId,
+        x: cx,
+        y: cy,
+        baseW: Math.min(spec.baseW * scale, viewW * 0.282),
+        t: 0.24,
+        dur: 6.0,
+        driftY: -4 * scale,
+        rot: -0.02,
+        liveHeadline: spec.headline,
+        liveMult: spec.mult,
+        liveTextColor: spec.textColor,
+        liveStrokeColor: spec.strokeColor,
+        liveTextTilt: spec.tilt,
+        subLabel: '+250',
+        alwaysShowSubLabel: true,
+      });
+      this.spawnParticles(cx, cy + 4, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_confetti_quad'], 6, scale * 0.86);
+      for (let i = 0; i < 6; i++) this.update(0.016);
+    },
+    /** Pinned mid-flight +100 score arc demo for visual verification of Plan A non-blocking fly-to-goal VFX! */
+    spawnPinnedFlyArcDemo: (fromX: number, fromY: number, toX: number, toY: number, viewW: number): void => {
+      const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
+      this.arcs.push({
+        arcKind: 'pack',
+        fromX,
+        fromY,
+        ctrlX: (fromX + toX) * 0.5 - 32 * scale,
+        ctrlY: toY + (fromY - toY) * 0.22,
+        toX,
+        toY,
+        label: '+100',
+        pillSprite: 'cta_primary_teal_arched',
+        textColor: '#fffef8',
+        iconId: 'vfx_pt_star_gold',
+        scale,
+        t: 3.1,
+        dur: 6.0,
+        arrived: false,
+      });
+      this.spawnParticles(fromX, fromY, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 5, scale * 0.78);
+      for (let i = 0; i < 4; i++) this.update(0.016);
+    },
+  } : undefined;
 
   private spawnParticles(
     x: number,

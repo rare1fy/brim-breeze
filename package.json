@@ -10,6 +10,7 @@
     "test": "vitest run",
     "audit": "node tools/run-audit.mjs",
     "build": "vite build",
+    "build:gm": "vite build --mode gm",
     "wx": "node tools/build-wx.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },

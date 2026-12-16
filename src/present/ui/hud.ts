@@ -273,22 +273,49 @@ export class SalonHud {
     return [this.uiW * 0.804, Math.min(y, this.uiH * 0.296 - 43)];
   }
 
-  spawnPinnedComboDemo(cssY: number): void {
-    const [cx, cy] = this.cheerAnchor(cssY);
-    this.vfx.spawnPinnedComboDemo(cx, cy, this.uiW);
-    this.dirty = true;
-  }
-
-  spawnPinnedFlyArcDemo(fromCssX: number, fromCssY: number, toCssX: number, toCssY: number): void {
-    this.vfx.spawnPinnedFlyArcDemo(
-      fromCssX / this.uiScale,
-      fromCssY / this.uiScale,
-      toCssX / this.uiScale,
-      toCssY / this.uiScale,
-      this.uiW,
-    );
-    this.dirty = true;
-  }
+  readonly capture = __DEV__ ? {
+    spawnPinnedComboDemo: (cssY: number): void => {
+      const [cx, cy] = this.cheerAnchor(cssY);
+      this.vfx.capture!.spawnPinnedComboDemo(cx, cy, this.uiW);
+      this.dirty = true;
+    },
+    spawnPinnedFlyArcDemo: (fromCssX: number, fromCssY: number, toCssX: number, toCssY: number): void => {
+      this.vfx.capture!.spawnPinnedFlyArcDemo(
+        fromCssX / this.uiScale,
+        fromCssY / this.uiScale,
+        toCssX / this.uiScale,
+        toCssY / this.uiScale,
+        this.uiW,
+      );
+      this.dirty = true;
+    },
+    jumpIntroForQa: (stage: 'showcase' | 'fly'): void => {
+      this.intro.capture!.jumpForQa(stage, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH);
+      this.dirty = true;
+    },
+    /** Deterministically snaps a Goal Tip popover open at full scale for automated visual QA captures. */
+    snapGoalTipForQa: (kind: GoalTipKind): void => {
+      const [ax, ay] = this.resolveGoalTipAnchor(kind);
+      this.goalTip = {
+        kind,
+        anchorX: ax,
+        anchorY: ay,
+        enterT: 1,
+        exitT: 0,
+        exiting: false,
+        ageSec: 0.45,
+      };
+      this.dirty = true;
+    },
+    /** Snaps smooth overlay fade envelopes to their current target state (for deterministic QA captures!). */
+    snapOverlayEnvelopes: (hasActiveTool: boolean, hasTutorial: boolean): void => {
+      this.toolHintAlpha = hasActiveTool ? 1 : 0;
+      this.ftueArcAlpha = hasTutorial ? 1 : 0;
+      this.idleHintAlpha = 0;
+      this.lowSpaceAlpha = 0;
+      this.dirty = true;
+    },
+  } : undefined;
 
   startIntro(level: LevelDef, initialBoxes: number): void {
     this.clearGoalTipImmediate();
@@ -300,11 +327,6 @@ export class SalonHud {
     const ok = this.intro.accelerateToFly((it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH);
     if (ok) this.dirty = true;
     return ok;
-  }
-
-  jumpIntroForQa(stage: 'showcase' | 'fly'): void {
-    this.intro.jumpForQa(stage, (it) => this.resolveIntroGoalTarget(it), this.uiW, this.uiH);
-    this.dirty = true;
   }
 
   stepVfx(dt: number): void {
@@ -375,30 +397,6 @@ export class SalonHud {
 
   isGoalTipActive(): boolean {
     return this.goalTip !== null;
-  }
-
-  /** Deterministically snaps a Goal Tip popover open at full scale for automated visual QA captures. */
-  snapGoalTipForQa(kind: GoalTipKind): void {
-    const [ax, ay] = this.resolveGoalTipAnchor(kind);
-    this.goalTip = {
-      kind,
-      anchorX: ax,
-      anchorY: ay,
-      enterT: 1,
-      exitT: 0,
-      exiting: false,
-      ageSec: 0.45,
-    };
-    this.dirty = true;
-  }
-
-  /** Snaps smooth overlay fade envelopes to their current target state (for deterministic QA captures!). */
-  snapOverlayEnvelopes(hasActiveTool: boolean, hasTutorial: boolean): void {
-    this.toolHintAlpha = hasActiveTool ? 1 : 0;
-    this.ftueArcAlpha = hasTutorial ? 1 : 0;
-    this.idleHintAlpha = 0;
-    this.lowSpaceAlpha = 0;
-    this.dirty = true;
   }
 
   private canShowNarrator(st: HudRenderState): boolean {

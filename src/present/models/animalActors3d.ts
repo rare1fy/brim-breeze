@@ -851,16 +851,18 @@ export class CafeGuestActor {
     this.worried = false;
   }
 
-  /** Deterministic QA snap to inspect any reaction pose cleanly in screenshots. */
-  snapStateForQa(st: CafeGuestState, progress = 0.35): void {
-    this.enterT = 1;
-    this.worried = st === 'worry';
-    this.state = st === 'worry' ? 'idle' : st;
-    this.stateDur = st === 'combo' ? 1.8 : st === 'match' ? 1.45 : st === 'perk' ? 0.62 : 0;
-    this.stateT = this.stateDur * progress;
-    this.comboIntensity = 1.15;
-    this.applyPose(0.016, true);
-  }
+  readonly capture = __DEV__ ? {
+    /** Deterministic QA snap to inspect any reaction pose cleanly in screenshots. */
+    snapStateForQa: (st: CafeGuestState, progress = 0.35): void => {
+      this.enterT = 1;
+      this.worried = st === 'worry';
+      this.state = st === 'worry' ? 'idle' : st;
+      this.stateDur = st === 'combo' ? 1.8 : st === 'match' ? 1.45 : st === 'perk' ? 0.62 : 0;
+      this.stateT = this.stateDur * progress;
+      this.comboIntensity = 1.15;
+      this.applyPose(0.016, true);
+    },
+  } : undefined;
 
   update(dt: number, musicPlaying: boolean): void {
     const cdt = Math.min(0.05, Math.max(0.001, dt));

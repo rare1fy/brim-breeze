@@ -431,37 +431,47 @@ export class SalonBoardView {
     return id;
   }
 
-  /** Direct QA override to inspect any of the 6 non-Shiba guests behind the counter. */
-  setGuestById(id: GuestAnimalId): void {
-    this.cafeGuest.setGuestById(id, false);
-    this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
-  }
-
-  snapGuestStateForQa(st: CafeGuestState, progress = 0.35): void {
-    this.cafeGuest.snapStateForQa(st, progress);
-  }
-
-  /** Deterministic QA helper to inspect articulated beach cooler layers, rope-snap & hinged lid-open poses! */
-  previewCoolerPoseForQa(
-    row: number,
-    col: number,
-    mode: 'layers' | 'unwrap' | 'open',
-    param: number,
-  ): boolean {
-    const box = this.cells[row]?.[col]?.giftBox;
-    if (!box) return false;
-    box.resetAnimPose();
-    if (mode === 'layers') {
-      box.setLayers(Math.max(0, Math.min(3, Math.round(param))));
-    } else if (mode === 'unwrap') {
-      box.setLayers(2);
-      box.animateUnwrapLayer(1, param);
-    } else {
-      box.setLayers(1);
-      box.animateOpen(param);
-    }
-    return true;
-  }
+  readonly capture = __DEV__ ? {
+    /** Direct QA override to inspect any of the 6 non-Shiba guests behind the counter. */
+    setGuestById: (id: GuestAnimalId): void => {
+      this.cafeGuest.setGuestById(id, false);
+      this.cafeGuest.positionBehindCounter(this.boardW, this.boardD);
+    },
+    snapGuestStateForQa: (st: CafeGuestState, progress = 0.35): void => {
+      this.cafeGuest.capture!.snapStateForQa(st, progress);
+    },
+    /** Deterministic QA helper to inspect articulated beach cooler layers, rope-snap & hinged lid-open poses! */
+    previewCoolerPoseForQa: (
+      row: number,
+      col: number,
+      mode: 'layers' | 'unwrap' | 'open',
+      param: number,
+    ): boolean => {
+      const box = this.cells[row]?.[col]?.giftBox;
+      if (!box) return false;
+      box.resetAnimPose();
+      if (mode === 'layers') {
+        box.setLayers(Math.max(0, Math.min(3, Math.round(param))));
+      } else if (mode === 'unwrap') {
+        box.setLayers(2);
+        box.animateUnwrapLayer(1, param);
+      } else {
+        box.setLayers(1);
+        box.animateOpen(param);
+      }
+      return true;
+    },
+    getCrabScreenPos: (): [number, number] => {
+      return this.beachLobby.capture!.getCrabScreenPos();
+    },
+    /** Current screen position of the actively dragged tray (for QA verification & feedback). */
+    getDraggedTrayScreenPos: (): [number, number] | null => {
+      if (this.dragIndex < 0) return null;
+      const hv = this.handVisuals[this.dragIndex];
+      if (!hv || !hv.root.visible) return null;
+      return this.worldToScreen(hv.root.position.clone().add(new THREE.Vector3(0, 0.18, 0)));
+    },
+  } : undefined;
 
   getGuestInfo(): { id: GuestAnimalId; state: CafeGuestState; screenPos: [number, number] } {
     return {
@@ -499,10 +509,6 @@ export class SalonBoardView {
 
   pokeBeachCrab(): void {
     this.beachLobby.pokeCrab();
-  }
-
-  getCrabScreenPos(): [number, number] {
-    return this.beachLobby.getCrabScreenPos();
   }
 
   /** Triggers an instant crisp tap-wiggle bounce the moment a hand tray is touched/picked up! */
@@ -1345,14 +1351,6 @@ export class SalonBoardView {
   /** Project the front lip as well: the apron below the trays can host the tutor. */
   getHandDockFrontY(): number {
     return this.worldToScreen(new THREE.Vector3(0, .05, this.dockZ + .60))[1];
-  }
-
-  /** Current screen position of the actively dragged tray (for QA verification & feedback). */
-  getDraggedTrayScreenPos(): [number, number] | null {
-    if (this.dragIndex < 0) return null;
-    const hv = this.handVisuals[this.dragIndex];
-    if (!hv || !hv.root.visible) return null;
-    return this.worldToScreen(hv.root.position.clone().add(new THREE.Vector3(0, 0.18, 0)));
   }
 
   getCellScreenPos(row: number, col: number): [number, number] | null {

@@ -60,7 +60,7 @@ import type { CafeGuestState, GuestAnimalId } from './present/models/animalActor
 import { clearOpticalMiddleCache } from './present/ui/spriteKit';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
-const SAVE_KEY = IS_DEV_BUILD ? 'brim_breeze_dev' : 'brim_breeze_v1';
+const SAVE_KEY = __DEV__ && IS_DEV_BUILD ? 'brim_breeze_dev' : 'brim_breeze_v1';
 
 interface SaveData {
   shop: ShopSave;
@@ -90,7 +90,7 @@ interface SaveData {
   trackIdx: number;
   unreadUnlock: number;
   tutorialDone: boolean;
-  tuning: DifficultyTuning;
+  tuning?: DifficultyTuning;
 }
 
 function defaultSkuCounts(): Record<SkuId, number> {
@@ -131,7 +131,6 @@ function loadSave(plat: ReturnType<typeof initPlatform>, preview = false): SaveD
     trackIdx: 0,
     unreadUnlock: 0,
     tutorialDone: false,
-    tuning: { ...DEFAULT_TUNING },
   };
   // Preview shops must neither resume an old board nor inherit a skipped tutorial.
   if (preview) return defaults;
@@ -184,7 +183,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>, preview = false): SaveD
       trackIdx: Number.isInteger(p.trackIdx) ? p.trackIdx : 0,
       unreadUnlock: completed.includes(p.unreadUnlock) && collectionReward(p.unreadUnlock) ? p.unreadUnlock : 0,
       tutorialDone: Boolean(p.tutorialDone),
-      tuning: IS_DEV_BUILD && p.tuning ? { ...DEFAULT_TUNING, ...p.tuning } : { ...DEFAULT_TUNING },
+      ...(__DEV__ && IS_DEV_BUILD && p.tuning && { tuning: { ...DEFAULT_TUNING, ...p.tuning } }),
     };
   } catch {
     return defaults;
@@ -221,7 +220,9 @@ function bootstrap(): void {
   let justUnlocked: string | null = null;
   let unreadLabel = unlockedLabel(save.unreadUnlock);
   const levelStars: Record<number, number> = { ...save.levelStars };
-  let curTuning: DifficultyTuning = { ...save.tuning };
+  let curTuning = save.tuning;
+  const playableLevel = (level: LevelDef) => __DEV__ && IS_DEV_BUILD && curTuning
+    ? applyDifficultyTuning(level, curTuning) : level;
 
   const computeTotalStars = (): number => {
     let sum = 0;
@@ -243,7 +244,7 @@ function bootstrap(): void {
   let replayOpening = false;
   let holdOpening = false;
 
-  if (qs) {
+  if (__DEV__ && qs) {
     if (previewShop === 'intro') {
       initialScreen = 'lobby';
       panel.page = 'intro';
@@ -453,7 +454,7 @@ function bootstrap(): void {
 
   let curLevelIdx = startLevelIdx;
   let curBaseLevel: LevelDef = customBaseLevel ?? LEVELS[curLevelIdx];
-  const initialLevel = applyDifficultyTuning(curBaseLevel, curTuning);
+  const initialLevel = playableLevel(curBaseLevel);
   // The board behind the splash or lobby is only a preview.
   let round = new RoundSession(initialLevel, '', initialScreen === 'gameplay' ? save : undefined);
   let { engine, ledger, rewards } = round;
@@ -559,7 +560,7 @@ function bootstrap(): void {
     save.bgmVolume = audio.bgmVolume;
     save.sfxVolume = audio.sfxVolume;
     save.trackIdx = audio.trackIdx;
-    save.tuning = { ...curTuning };
+    if (__DEV__ && IS_DEV_BUILD && curTuning) save.tuning = { ...curTuning };
     if (plat.writeStore(SAVE_KEY, JSON.stringify(save))) warnedStorage = false;
     else if (!warnedStorage) {
       showToast('无法保存进度，请检查本机存储空间');
@@ -613,7 +614,7 @@ function bootstrap(): void {
 
   const tuningPanel = __DEV__ && IS_DEV_BUILD
     ? new DifficultyTuningPanel({
-        getTuning: () => curTuning,
+        getTuning: () => curTuning ?? DEFAULT_TUNING,
         getBaseLevel: () => curBaseLevel,
         getEffectiveLevel: () => engine.getLevel(),
         getTimeCycleSpeed: () => boardView.getTimeCycleSpeed(),
@@ -649,7 +650,7 @@ function bootstrap(): void {
     isDailyRun = dailyMode;
     stampedVisit = false;
     justUnlocked = null;
-    const base = applyDifficultyTuning(curBaseLevel, curTuning);
+    const base = playableLevel(curBaseLevel);
     const date = dailyMode ? todayKey() : '';
     const journal = resume ? save.rounds[base.id] : undefined;
     const restored = journal && RoundSession.resume(base, journal, date);
@@ -724,7 +725,7 @@ function bootstrap(): void {
     boardView.setTimeCycleSpeed(0);
     applyWeatherMood(save.weather, true);
   }
-  if (previewShop === '5') {
+  if (__DEV__ && previewShop === '5') {
     boardView.setTimeCycleSpeed(0);
     applyWeatherMood('starry_breeze', true);
   }
@@ -2638,8 +2639,10 @@ function bootstrap(): void {
     // Three normally clears its counters after shadows and again at every pass.
     // Accumulate the whole frame, including the vista, bloom, grade and HUD.
     const autoReset = renderer.info.autoReset;
-    renderer.info.autoReset = false;
-    renderer.info.reset();
+    if (__DEV__ && IS_DEV_BUILD) {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+    }
     // A fully opaque tide can animate without drawing or blurring the scene behind it.
     if (!hud.tide.covered) postfx.render();
 
@@ -2649,9 +2652,11 @@ function bootstrap(): void {
     renderer.clearDepth();
     renderer.render(hud.scene, hud.camera);
     if (ad?.phase === 'promo' && ad.elapsed >= IAA_RULES.promoSeconds) finishAd(ad, 'completed');
-    lastBoardCalls = renderer.info.render.calls;
-    lastBoardTris = renderer.info.render.triangles;
-    renderer.info.autoReset = autoReset;
+    if (__DEV__ && IS_DEV_BUILD) {
+      lastBoardCalls = renderer.info.render.calls;
+      lastBoardTris = renderer.info.render.triangles;
+      renderer.info.autoReset = autoReset;
+    }
 
     if (loader && (hud.tide.active || !loader.hidden) && hud.isReady() && fontReady) {
       if (loader.classList.contains('boot')) loader.classList.remove('boot');
@@ -2725,7 +2730,7 @@ function bootstrap(): void {
           openLevel(0, undefined, { skipIntro: true });
           applyWeatherMood('sunny', true);
           hud.narrator.syncTutorial(engine.getState());
-          hud.narrator.snapVisibleForQa();
+          hud.narrator.capture!.snapVisibleForQa();
           break;
         case 'U04':
           save.tutorialDone = true;
@@ -2748,12 +2753,12 @@ function bootstrap(): void {
             hud.getGoalHudBottomY() + (curH < 720 ? 34 : 42),
             curH * (curH < 720 ? 0.165 : 0.175),
           );
-          hud.spawnPinnedComboDemo(vistaY);
+          hud.capture!.spawnPinnedComboDemo(vistaY);
           // Also showcase a sleek Plan A fly-to-goal +100 arc zipping cleanly up toward the left goal card!
           const c00 = boardView.getCellScreenPos(0, 0) ?? [curW * 0.25, curH * 0.36];
           const gPt = hud.getGoalChipScreenPos('peach_bellini') ?? [curW * 0.28, 76];
-          hud.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1]);
-          boardView.snapGuestStateForQa('combo', 0.35);
+          hud.capture!.spawnPinnedFlyArcDemo(c00[0], c00[1], gPt[0], gPt[1]);
+          boardView.capture!.snapGuestStateForQa('combo', 0.35);
           break;
         }
         case 'U07':
@@ -2841,8 +2846,8 @@ function bootstrap(): void {
       const lvDef = engine.getLevel();
       const gNeed = Math.max(1, packTarget(lvDef));
       const gDone = packsDone(lvDef, stSnap);
-      hud.motion.snapAll(screen, Math.min(1, gDone / gNeed), dailyProgress(daysThisMonth(save.dailyCheckedDays, save.dailyLastDate, todayKey()).length, daysInMonth(new Date())));
-      hud.snapOverlayEnvelopes(activeTool === 'smash' || activeTool === 'clearCol', code === 'U03A');
+      hud.motion.capture!.snapAll(screen, Math.min(1, gDone / gNeed), dailyProgress(daysThisMonth(save.dailyCheckedDays, save.dailyLastDate, todayKey()).length, daysInMonth(new Date())));
+      hud.capture!.snapOverlayEnvelopes(activeTool === 'smash' || activeTool === 'clearCol', code === 'U03A');
       hud.markDirty();
       return screen;
     },
@@ -2863,7 +2868,7 @@ function bootstrap(): void {
       save.tutorialDone = true;
       openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)));
       applyWeatherMood('sunny', true);
-      hud.jumpIntroForQa(stage);
+      hud.capture!.jumpIntroForQa(stage);
       hud.markDirty();
       return { level: engine.getLevel().id, tier: hud.intro.tier, phase: hud.intro.phase, blur: hud.intro.getBackdropState().blur01 };
     },
@@ -2873,7 +2878,7 @@ function bootstrap(): void {
       postfx.setBackdropFocus(0);
       hud.clearGoalTipImmediate();
       hud.narrator.show({ id: `qa_${mood}`, mood, theme, text, canSkip });
-      hud.narrator.snapVisibleForQa();
+      hud.narrator.capture!.snapVisibleForQa();
       hud.markDirty();
       return { mood, theme };
     },
@@ -2882,7 +2887,7 @@ function bootstrap(): void {
       hud.intro.skipToDone();
       postfx.setBackdropFocus(0);
       hud.narrator.clearImmediate();
-      if (kind) hud.snapGoalTipForQa(kind);
+      if (kind) hud.capture!.snapGoalTipForQa(kind);
       else hud.clearGoalTipImmediate();
       hud.markDirty();
       return { kind };
@@ -2990,19 +2995,19 @@ function bootstrap(): void {
       return res;
     },
     guest: (id?: GuestAnimalId) => {
-      if (id) boardView.setGuestById(id);
+      if (id) boardView.capture!.setGuestById(id);
       return boardView.getGuestInfo();
     },
     guestReact: (st: CafeGuestState, progress = 0.35) => {
-      boardView.snapGuestStateForQa(st, progress);
+      boardView.capture!.snapGuestStateForQa(st, progress);
       return boardView.getGuestInfo();
     },
     previewCooler: (row: number, col: number, mode: 'layers' | 'unwrap' | 'open', param: number) =>
-      boardView.previewCoolerPoseForQa(row, col, mode, param),
-    crabPos: () => boardView.getCrabScreenPos(),
+      boardView.capture!.previewCoolerPoseForQa(row, col, mode, param),
+    crabPos: () => boardView.capture!.getCrabScreenPos(),
     pokeCrab: () => {
       boardView.pokeBeachCrab();
-      return boardView.getCrabScreenPos();
+      return boardView.capture!.getCrabScreenPos();
     },
     stats: () => ({
       calls: lastBoardCalls,

@@ -182,25 +182,27 @@ export class UiMotionController {
     this.sparkles.length = 0;
   }
 
-  /** Instantly finishes modal/bar springs (used by deterministic QA screen jumps so screenshots are settled!). */
-  snapAll(screen: UiScreenId, goalFrac?: number, dailyFrac?: number): void {
-    this.lastScreen = screen;
-    this.modalOpenT = 1;
-    this.pendingPackHold = 0;
-    this.pendingCoolerHold = 0;
-    this.pendingSkuHold = {};
-    if (goalFrac !== undefined) {
-      this.goalFrac.snap(goalFrac);
-      this.goalTrailFrac = goalFrac;
-      for (let i = 0; i < 3; i++) {
-        this.prevStarLit[i] = goalFrac >= this.starThresholds[i] - 0.01;
-        this.starPopT[i] = 1;
+  readonly capture = __DEV__ ? {
+    /** Instantly finishes modal/bar springs (used by deterministic QA screen jumps so screenshots are settled!). */
+    snapAll: (screen: UiScreenId, goalFrac?: number, dailyFrac?: number): void => {
+      this.lastScreen = screen;
+      this.modalOpenT = 1;
+      this.pendingPackHold = 0;
+      this.pendingCoolerHold = 0;
+      this.pendingSkuHold = {};
+      if (goalFrac !== undefined) {
+        this.goalFrac.snap(goalFrac);
+        this.goalTrailFrac = goalFrac;
+        for (let i = 0; i < 3; i++) {
+          this.prevStarLit[i] = goalFrac >= this.starThresholds[i] - 0.01;
+          this.starPopT[i] = 1;
+        }
       }
-    }
-    if (dailyFrac !== undefined) {
-      this.dailyBar.snap(dailyFrac);
-    }
-  }
+      if (dailyFrac !== undefined) {
+        this.dailyBar.snap(dailyFrac);
+      }
+    },
+  } : undefined;
 
   /** Called right when a move produces packs/coolers so HUD holds visual increment until flying pills land! */
   holdIncomingGoal(packsCount: number, skus: readonly SkuId[], coolersOpened: number): void {

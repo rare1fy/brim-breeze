@@ -347,55 +347,57 @@ export class LevelIntroController {
     }
   }
 
-  /** Deterministic QA preview jumper: jumps directly to a specific intro moment for visual inspection! */
-  jumpForQa(
-    stage: 'showcase' | 'fly',
-    resolveTarget: (item: IntroGoalItem) => [number, number],
-    viewW: number,
-    viewH: number,
-  ): void {
-    if (this.items.length === 0) return;
-    if (stage === 'showcase') {
-      this.phase = 'hold';
-      this.totalT = this.getEnterEndSec() + 0.26;
-      this.phaseT = 0.26;
-      this.blurEnv = 1.0;
-      this.bannerExitT = 0;
-      this.stampFired = true;
-      this.ripples.length = 0;
-      if (this.tier === 'super_hard') {
-        this.ripples.push({
-          x: viewW * 0.5,
-          y: viewH * 0.30,
-          r0: 36,
-          r1: 112,
-          color: 'rgba(255, 253, 245, 0.72)',
-          lineW: 3.5,
-          t: 0.16,
-          dur: 0.65,
-        });
+  readonly capture = __DEV__ ? {
+    /** Deterministic QA preview jumper: jumps directly to a specific intro moment for visual inspection! */
+    jumpForQa: (
+      stage: 'showcase' | 'fly',
+      resolveTarget: (item: IntroGoalItem) => [number, number],
+      viewW: number,
+      viewH: number,
+    ): void => {
+      if (this.items.length === 0) return;
+      if (stage === 'showcase') {
+        this.phase = 'hold';
+        this.totalT = this.getEnterEndSec() + 0.26;
+        this.phaseT = 0.26;
+        this.blurEnv = 1.0;
+        this.bannerExitT = 0;
+        this.stampFired = true;
+        this.ripples.length = 0;
+        if (this.tier === 'super_hard') {
+          this.ripples.push({
+            x: viewW * 0.5,
+            y: viewH * 0.30,
+            r0: 36,
+            r1: 112,
+            color: 'rgba(255, 253, 245, 0.72)',
+            lineW: 3.5,
+            t: 0.16,
+            dur: 0.65,
+          });
+        }
+        for (const item of this.items) {
+          item.launched = false;
+          item.landed = false;
+          item.flightT = 0;
+          this.slotReveal.set(item.key, 0);
+        }
+        this.slotLanded.clear();
+      } else {
+        this.beginFlyPhase(resolveTarget, viewW, viewH);
+        this.phaseT = 0.28;
+        this.blurEnv = 0.20;
+        this.bannerExitT = 1;
+        for (let i = 0; i < this.items.length; i++) {
+          const it = this.items[i];
+          it.launched = true;
+          it.landed = false;
+          it.flightT = clamp01(0.56 - i * 0.14);
+          this.slotReveal.set(it.key, 0.12);
+        }
       }
-      for (const item of this.items) {
-        item.launched = false;
-        item.landed = false;
-        item.flightT = 0;
-        this.slotReveal.set(item.key, 0);
-      }
-      this.slotLanded.clear();
-    } else {
-      this.beginFlyPhase(resolveTarget, viewW, viewH);
-      this.phaseT = 0.28;
-      this.blurEnv = 0.20;
-      this.bannerExitT = 1;
-      for (let i = 0; i < this.items.length; i++) {
-        const it = this.items[i];
-        it.launched = true;
-        it.landed = false;
-        it.flightT = clamp01(0.56 - i * 0.14);
-        this.slotReveal.set(it.key, 0.12);
-      }
-    }
-  }
+    },
+  } : undefined;
 
   private spawnInitialEntranceParticles(W: number, H: number): void {
     const cx = W * 0.5;

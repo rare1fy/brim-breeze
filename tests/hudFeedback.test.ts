@@ -89,7 +89,7 @@ describe('difficulty preview', () => {
     }, { get: (target, key) => Reflect.get(target, key) ?? noop }) as unknown as CanvasRenderingContext2D;
     const kit = { aspect: () => 1, draw: noop, drawContain: noop, drawPill: noop, get: noop } as unknown as BrimSpriteKit;
     intro.start(level, 0, 375, 667);
-    intro.jumpForQa('showcase', () => [0, 0], 375, 667);
+    intro.capture!.jumpForQa('showcase', () => [0, 0], 375, 667);
     intro.draw(ctx, 375, 667, kit, null);
     expect(intro.tier).toBe('normal');
     expect(labels).toContain('难度暴涨？');

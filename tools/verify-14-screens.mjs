@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const releaseDir = path.join(root, 'dist');
 const release = fs.readFileSync(path.join(releaseDir, 'index.html'), 'utf8');
-for (const marker of ['__dh', 'open_gm', 'GM 调试', 'pp-tune-panel', 'pp-tune-fab']) {
+for (const marker of ['__dh', 'open_gm', 'GM 调试', 'pp-tune-panel', 'pp-tune-fab', 'GM Debug', 'ForQa', 'spawnPinned', 'brim_breeze_dev', 'assistPercent', 'tg_sim']) {
   if (release.includes(marker)) throw new Error(`Release dist contains a development marker: ${marker}`);
 }
 const tmp = fs.realpathSync.native(os.tmpdir());
