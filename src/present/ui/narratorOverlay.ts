@@ -132,6 +132,11 @@ export class NarratorOverlayController {
     return this.state !== 'hidden' && this.activeMsg !== null;
   }
 
+  /** Keep the entire tutorial, including its exit animation, anchored to the HUD. */
+  isTeaching(): boolean {
+    return !!this.activeMsg?.id.startsWith('ftue_');
+  }
+
   getCurrentId(): string | null {
     return this.state === 'hidden' || this.state === 'exiting' ? null : (this.activeMsg?.id ?? null);
   }
@@ -166,7 +171,7 @@ export class NarratorOverlayController {
       this.show({
         id: packed ? 'ftue_step3' : 'ftue_free', mood: 'wink', theme: 'mint', autoHideSec: 4.2,
         text: packed
-          ? '两盒都好啦！看上方的{teal:订单}，把剩下的饮品和蛋糕也{amber:打包}吧！'
+          ? '两盒都好啦！继续凑满{amber:6 份}打包，饮品、蛋糕{teal:都算}哦！'
           : '把同款放在{teal:上下左右}，凑满{amber:6 份}打包。放错了可以点{coral:撤回}哦！',
       });
     } else if (this.getCurrentId()?.startsWith('ftue_')) {

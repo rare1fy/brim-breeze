@@ -1,7 +1,8 @@
 import { PuzzleEngine } from '../src/core/engine';
-import { buildRandomChallengeLevel, LEVELS } from '../src/core/levels';
+import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, LEVELS, packsDone, usesPackTotal } from '../src/core/levels';
 import { getTutorialStep, NarratorOverlayController } from '../src/present/ui/narratorOverlay';
 import { LevelIntroController } from '../src/present/ui/levelIntro';
+import { orderGoals } from '../src/present/ui/orderGoals';
 import type { BrimSpriteKit } from '../src/present/ui/spriteKit';
 import { BrimVfxOverlay } from '../src/present/ui/vfxOverlay';
 import { UiMotionController } from '../src/present/ui/uiMotion';
@@ -52,16 +53,24 @@ describe('live tutorial and introductions', () => {
     }
   });
 
-  it('shows each real win condition once, in the same order as the recipe list', () => {
+  it('keeps pack and cooler stamps stable, with one detail strip for specific recipes only', () => {
     const intro = new LevelIntroController();
-    for (const level of [...LEVELS, buildRandomChallengeLevel(101)]) {
+    const sideOrders = [
+      buildRandomChallengeLevel(101),
+      buildTastingLevel('nori_onigiri'),
+      buildVisitLevel({ guest: 'fox', number: 1 }),
+      buildVisitLevel({ guest: 'red_panda', number: 5 }),
+    ];
+    for (const level of [...LEVELS, ...sideOrders]) {
       const snap = new PuzzleEngine(level).getState();
       intro.start(level, snap.boxesLeft, 375, 667);
-      expect(intro.items.map(it => [it.sku ?? it.kind, it.count])).toEqual([
-        ...level.quotas.map(q => [q.sku, q.need]),
+      expect(intro.items.map(it => [it.key, it.count])).toEqual([
+        ['primary', level.quotas.reduce((n, q) => n + q.need, 0)],
         ...(level.clearAllBoxes && snap.boxesLeft ? [['cooler', snap.boxesLeft]] : []),
-        ...(level.clearBoard ? [['board', 1]] : []),
       ]);
+      expect(intro.orderDetails).toEqual(usesPackTotal(level) ? [] : level.quotas);
+      if (sideOrders.includes(level)) expect(intro.orderDetails).toEqual(level.quotas);
+      expect(intro.clearBoard).toBe(!!level.clearBoard);
       if (level.strictScript) expect(intro.moveLimitTotal).toBeGreaterThan(0);
       else expect(intro.moveLimitTotal).toBeNull();
     }
@@ -78,7 +87,7 @@ describe('difficulty preview', () => {
       measureText: (text: string) => ({ width: text.length * 14 }),
       fillText: (text: string) => labels.push(text),
     }, { get: (target, key) => Reflect.get(target, key) ?? noop }) as unknown as CanvasRenderingContext2D;
-    const kit = { aspect: () => 1, draw: noop, drawPill: noop, get: noop } as unknown as BrimSpriteKit;
+    const kit = { aspect: () => 1, draw: noop, drawContain: noop, drawPill: noop, get: noop } as unknown as BrimSpriteKit;
     intro.start(level, 0, 375, 667);
     intro.jumpForQa('showcase', () => [0, 0], 375, 667);
     intro.draw(ctx, 375, 667, kit, null);
@@ -105,40 +114,43 @@ describe('delivery feedback', () => {
     overlay.clear();
     expect(overlay.hasCheer()).toBe(false);
   });
-  it('includes hidden orders and updates the last two boxes only when deliveries land', () => {
+  it('counts every pack on the main route and releases each count on arrival, even for repeated dishes', () => {
     const motion = new UiMotionController();
-    const level = LEVELS[1];
-    const snap = { ...new PuzzleEngine(level).getState(), moves: 9 };
-    const [a, b, hidden] = level.quotas;
-    snap.quotaDone = { [a.sku]: a.need, [b.sku]: b.need, [hidden.sku]: hidden.need - 1 };
-    motion.holdIncomingGoal(2, [a.sku, b.sku], 0);
-    expect(motion.getClosingGoals(level, snap)).toBeNull();
-    motion.onGoalPillArrive('pack', a.sku);
-    expect(motion.getClosingGoals(level, snap)).toEqual([b.sku, hidden.sku]);
-    motion.onGoalPillArrive('pack', b.sku);
-    expect(motion.getClosingGoals(level, snap)).toEqual([hidden.sku]);
-    expect(motion.getClosingGoals(level, { ...snap, status: 'lost' })).toBeNull();
-    expect(motion.getClosingGoals(level, { ...snap, status: 'won' })).toBeNull();
-    expect(motion.getClosingGoals({ ...level, clearBoard: true }, snap)).toBeNull();
-    snap.quotaDone[hidden.sku]--;
-    expect(motion.getClosingGoals(level, snap)).toEqual([hidden.sku, hidden.sku]);
+    const level = LEVELS[0];
+    const snap = { ...new PuzzleEngine(level).getState(), moves: 5, totalPacks: 5 };
+    const sku = level.quotas[0].sku;
+    snap.quotaDone[sku] = level.quotas[0].need;
+    const done = packsDone(level, snap);
+    expect(done).toBe(5);
+    expect(packsDone(level, { ...snap, totalPacks: 6 })).toBe(5);
+    expect(orderGoals(level, 0).details).toEqual([]);
+    motion.holdIncomingGoal(2, [sku, sku], 0);
+    expect(motion.getDisplayedGoalDone(done)).toBe(3);
+    motion.onGoalPillArrive('pack', sku);
+    expect(motion.getDisplayedGoalDone(done)).toBe(4);
+    expect(motion.goalCardBounceT).toBe(0);
+    motion.onGoalPillArrive('pack', sku);
+    expect(motion.getDisplayedGoalDone(done)).toBe(5);
+    expect(motion.goalNumberPopT).toBe(0);
   });
 
-  it('never calls a pack the final goal while a required cooler remains', () => {
+  it('keeps every specified recipe and the required cooler visible through the last delivery', () => {
     const motion = new UiMotionController();
-    const level = LEVELS[2];
-    const snap = { ...new PuzzleEngine(level).getState(), moves: 20, boxesLeft: 1 };
-    for (const q of level.quotas) snap.quotaDone[q.sku] = q.need;
-    const sku = level.quotas[0].sku;
-    expect(motion.getClosingGoals(level, snap)).toEqual(['cooler']);
+    const level = LEVELS[86];
+    const snap = { ...new PuzzleEngine(level).getState() };
+    const { details, coolers, total } = orderGoals(level, snap.boxesLeft);
+    expect(details).toEqual(level.quotas);
+    expect(coolers).toBeGreaterThan(0);
+    const sku = details[0].sku;
+    snap.totalPacks = total + 10;
+    for (const q of details) snap.quotaDone[q.sku] = q.need;
     snap.quotaDone[sku]--;
-    expect(motion.getClosingGoals(level, snap)).toEqual([sku, 'cooler']);
-    expect(motion.getClosingGoals({ ...level, clearAllBoxes: false }, snap)).toEqual([sku]);
-    snap.boxesLeft = 0;
+    expect(packsDone(level, snap)).toBe(total - 1);
     motion.holdIncomingGoal(0, [], 1);
-    expect(motion.getClosingGoals(level, snap)).toEqual([sku, 'cooler']);
+    expect(motion.getDisplayedCoolersOpened(coolers)).toBe(coolers - 1);
     motion.onGoalPillArrive('cooler');
-    expect(motion.getClosingGoals(level, snap)).toEqual([sku]);
+    expect(motion.getDisplayedCoolersOpened(coolers)).toBe(coolers);
+    expect(orderGoals({ ...level, clearAllBoxes: false }, coolers).coolers).toBe(0);
   });
 
   it('counts a delivery only once, aligned with the gift box, even alongside a bonus', () => {

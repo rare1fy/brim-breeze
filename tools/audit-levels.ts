@@ -10,7 +10,7 @@
 //          Star calibration, Free Buffer F vs K, and Sawtooth inversion flags.
 
 import { PuzzleEngine } from '../src/core/engine';
-import { computeLevelStars, LEVELS } from '../src/core/levels';
+import { computeLevelStars, LEVELS, packsDone, packTarget, usesPackTotal } from '../src/core/levels';
 import { Rng } from '../src/core/rng';
 import { AD_LOCK } from '../src/core/types';
 import type { BoardCell, DifficultyTier, GameSnapshot, LevelDef } from '../src/core/types';
@@ -24,12 +24,8 @@ const DIRS: readonly [number, number][] = [
 ];
 
 function computeGoalProgress(lvl: LevelDef, s: Readonly<GameSnapshot>): { ratio: number; remBoxes: number; remQuotas: number } {
-  let needSum = 0;
-  let doneSum = 0;
-  for (const q of lvl.quotas) {
-    needSum += q.need;
-    doneSum += Math.min(q.need, s.quotaDone[q.sku] ?? 0);
-  }
+  const needSum = packTarget(lvl);
+  const doneSum = packsDone(lvl, s);
   const remQuotas = Math.max(0, needSum - doneSum);
   const initBoxes = lvl.layout.flat().filter((v) => v <= -2 && v >= -4).length;
   const remBoxes = lvl.clearAllBoxes ? s.boxesLeft : 0;
@@ -127,7 +123,7 @@ function pickCasualMove(eng: PuzzleEngine, choices?: Rng): { trayIndex: number; 
 }
 
 /** Unified board-state evaluator used identically across quiet and interactive moves. */
-function evalBoardPurity(s: Readonly<GameSnapshot>, unmetSkus: Set<string>): number {
+function evalBoardPurity(s: Readonly<GameSnapshot>, packWeight: (sku: string) => number): number {
   let score = 0;
   for (let rr = 0; rr < s.rows; rr++) {
     for (let cc = 0; cc < s.cols; cc++) {
@@ -137,7 +133,7 @@ function evalBoardPurity(s: Readonly<GameSnapshot>, unmetSkus: Set<string>): num
       for (const u of cell.slots) if (u) counts.set(u.sku, (counts.get(u.sku) ?? 0) + 1);
       if (counts.size === 1) {
         const [[sku, cnt]] = [...counts.entries()];
-        score += cnt * cnt * (unmetSkus.has(sku) ? 8 : 5);
+        score += cnt * cnt * packWeight(sku);
       } else {
         score -= counts.size * 14;
       }
@@ -152,13 +148,14 @@ function pickTacticalMove(eng: PuzzleEngine): { trayIndex: number; row: number; 
   const lvl = eng.getLevel();
   if (s.status !== 'playing') return null;
 
-  const unmetSkus = new Set<string>();
-  for (const q of lvl.quotas) {
-    if ((s.quotaDone[q.sku] ?? 0) < q.need) unmetSkus.add(q.sku);
-  }
+  // Score all candidate stacks against the same pre-move order.
+  const anyDish = usesPackTotal(lvl);
+  const boxesNeeded = s.totalPacks < packTarget(lvl);
+  const unmet = new Set<string>(lvl.quotas.filter(q => (s.quotaDone[q.sku] ?? 0) < q.need).map(q => q.sku));
+  const packWeight = (sku: string) => (anyDish ? boxesNeeded : unmet.has(sku)) ? 8 : 5;
 
   const baseEmpty = eng.countEmptySlots();
-  const basePurity = evalBoardPurity(s, unmetSkus);
+  const basePurity = evalBoardPurity(s, packWeight);
   const rows = s.rows;
   const cols = s.cols;
   const handLen = s.hand.length;
@@ -187,7 +184,7 @@ function pickTacticalMove(eng: PuzzleEngine): { trayIndex: number; row: number; 
           else if (emptyAfter === 2) score -= 80;
 
           if (distinctInTray === 1) {
-            score += trayLen * trayLen * (unmetSkus.has(firstSku) ? 8 : 5);
+            score += trayLen * trayLen * packWeight(firstSku);
           } else {
             score -= distinctInTray * 14;
           }
@@ -213,7 +210,7 @@ function pickTacticalMove(eng: PuzzleEngine): { trayIndex: number; row: number; 
         if (!res) continue;
         const nextS = eng.getState();
 
-        let score = evalBoardPurity(nextS, unmetSkus);
+        let score = evalBoardPurity(nextS, packWeight);
         if (res.status === 'won') score += 200000;
         if (res.status === 'lost') score -= 100000;
 
@@ -528,7 +525,7 @@ function main(): void {
     const presetCount = lvl.presets?.length ?? 0;
     const F = Math.max(0, openCount - presetCount);
     const K = lvl.waves?.[0]?.skus.length ?? new Set(lvl.quotas.map((q) => q.sku)).size;
-    const targetBoxes = lvl.quotas.reduce((acc, q) => acc + q.need, 0);
+    const targetBoxes = packTarget(lvl);
     const adLocks = lvl.layout.flat().filter(v => v === AD_LOCK).length;
     const variedChoices = lvl.id <= 20 ? auditDefaultSeed(lvl, seedsPerLevel) : undefined;
     const hint = playToOutcome(new PuzzleEngine(lvl), 'hint');

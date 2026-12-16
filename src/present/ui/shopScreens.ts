@@ -2,7 +2,7 @@
 // above the bottom sheet, including on short phones with a system home bar.
 import { campaignTarget, milestones } from '../../core/career';
 import { starChest } from '../../core/lobbyRewards';
-import { CHAPTER_THEMES, TOTAL_LEVELS, LEVELS } from '../../core/levels';
+import { CHAPTER_THEMES, TOTAL_LEVELS, LEVELS, packTarget } from '../../core/levels';
 import { OPENING } from '../../core/opening';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { FACILITIES, SHOP_NAMES, mastery, prerequisite, slotOpen, type Facility } from '../../core/shop';
@@ -47,33 +47,8 @@ function ivory(ctx: Ctx, x: number, y: number, w: number, h: number, selected = 
   ctx.restore();
 }
 
-// A fluted, pearly scallop. Shared by the account, purchase and receipt views.
-export function drawShell(ctx: Ctx, x: number, y: number, w: number) {
-  ctx.save();
-  ctx.translate(x, y + w * .31);
-  ctx.scale(w, w);
-  ctx.shadowColor = '#a55b3d55';
-  ctx.shadowOffsetY = 2;
-  ctx.shadowBlur = 2;
-  for (let i = -4; i <= 4; i++) {
-    ctx.save();
-    ctx.rotate(i * .256);
-    const height = .76 - .013 * i * i;
-    const rib = ctx.createLinearGradient(-.105, 0, .105, 0);
-    rib.addColorStop(0, '#e35272');
-    rib.addColorStop(.4, '#ffe4d8');
-    rib.addColorStop(1, '#fa7792');
-    ctx.beginPath();
-    ctx.moveTo(-.035, .01);
-    ctx.bezierCurveTo(-.04, -.18, -.22, -height, 0, -height);
-    ctx.bezierCurveTo(.22, -height, .04, -.18, .035, .01);
-    ctx.quadraticCurveTo(0, .07, -.035, .01);
-    ctx.fillStyle = rib;
-    ctx.fill();
-    ctx.restore();
-  }
-  slab(ctx, -.13, -.04, .26, .09, .045, paint(ctx, -.04, .09, '#ffe5cf', '#ec8a7c'));
-  ctx.restore();
+export function drawShell(ctx: Ctx, kit: BrimSpriteKit, x: number, y: number, w: number) {
+  kit.drawContain(ctx,'shop_shell',x,y,w,w,-.13);
 }
 
 function arrow(ctx: Ctx, x: number, y: number, size: number, right = false, color = brown) {
@@ -91,31 +66,6 @@ function arrow(ctx: Ctx, x: number, y: number, size: number, right = false, colo
   ctx.restore();
 }
 
-function letter(ctx: Ctx, x: number, y: number, size: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-.16);
-  ctx.scale(size, size);
-  ctx.shadowColor = '#77402266';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 2;
-  slab(ctx, -.46, -.32, .92, .64, .08, paint(ctx, -.32, .64, '#ffc467', '#ffdf9c'));
-  ctx.beginPath();
-  ctx.moveTo(-.43, -.28);
-  ctx.lineTo(.43, -.28);
-  ctx.quadraticCurveTo(0, .43, -.43, -.28);
-  ctx.fillStyle = '#ffe8b5';
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  for (const [px, py, r] of [[0, .09, .095], [-.105, -.034, .04], [0, -.09, .047], [.105, -.034, .04]]) {
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#dc831d';
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function heart(ctx: Ctx, x: number, y: number, size: number) {
   ctx.save();
   ctx.translate(x, y);
@@ -129,31 +79,7 @@ function heart(ctx: Ctx, x: number, y: number, size: number) {
   ctx.restore();
 }
 
-function canopy(ctx: Ctx, x: number, y: number, side: number, color: string) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(side / 100, side / 100);
-  ctx.rotate(.12);
-  ctx.shadowColor = '#82441e54';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 2;
-  slab(ctx, -4, -42, 8, 88, 4, paint(ctx, -38, 80, '#ffbe5c', '#ae5b24'));
-  slab(ctx, -6, 14, 12, 8, 4, '#ffe2a9');
-  for (let j = -3; j <= 3; j++) {
-    const x0 = j * 14 - 7;
-    const y0 = -8 - j * j * .78;
-    ctx.beginPath();
-    ctx.moveTo(0, -39);
-    ctx.quadraticCurveTo(x0 * .92, -35, x0, y0);
-    ctx.bezierCurveTo(x0 - .5, y0 + 15, x0 + 14.5, y0 + 15, x0 + 14, y0);
-    ctx.quadraticCurveTo((x0 + 14) * .92, -35, 0, -39);
-    ctx.fillStyle = j % 2 ? paint(ctx, -39, 41, '#fffaf2', '#ffe1a6') : paint(ctx, -39, 38, '#fff5df', color);
-    ctx.fill();
-  }
-  slab(ctx, -5, -46, 10, 10, 5, paint(ctx, -46, 10, '#ffe569', '#ef8719'));
-  ctx.restore();
-}
-
+const goalProgress = new SpringScalar(0);
 const progress = new SpringScalar(0);
 let lastDraw = 0;
 
@@ -189,12 +115,12 @@ export function drawShop(
   }
   function account(x: number, y: number, w: number, h: number) {
     ivory(ctx, x, y - h / 2, w, h);
-    drawShell(ctx, x + w * .22, y, Math.min(h * .83, w * .34));
-    text(n(shop.shells), x + w * .663, y, h * .50, w * .495);
+    drawShell(ctx, kit, x + w * .19, y, Math.min(h * 1.06, w * .43));
+    text(n(shop.shells), x + w * .67, y, h * .51, w * .54);
   }
   function action(id: string, y: number, h: number, copy: string, sub?: string, price?: number, disabled = false) {
     const w = Math.min(370, W * .85);
-    button(id, cx, y, w, h, () => {
+    const draw = () => {
       ivory(ctx, cx - w / 2, y - h / 2, w, h);
       const rim = Math.max(3, h * .048);
       if (disabled) kit.drawPill(ctx, 'pill_setting_value_beige', cx - w / 2 + rim, y - h / 2 + rim, w - 2 * rim, h - 2 * rim);
@@ -211,81 +137,61 @@ export function drawShop(
       text(copy, cx, y - h * (dual ? .15 : .026), Math.min(33 * s, h * (dual ? .341 : .40)), w * .79, color);
       if (dual) {
         const dy = y + h * .193;
-        if (price != null) drawShell(ctx, cx - h * (price > 999 ? .418 : .35), dy, h * .33);
+        if (price != null) drawShell(ctx, kit, cx - h * (price > 999 ? .418 : .35), dy, h * .33);
         text(sub ?? n(price!), cx + (price != null ? h * .17 : 0), dy, h * (price != null ? .25 : .199), w * .65, color);
       }
-    });
+    };
+    if (disabled) draw();
+    else button(id, cx, y, w, h, draw);
   }
 
   function home() {
-    // Keep the name, shell balance and gear to the left of the WeChat capsule.
-    const h = Math.min(W * .08, 33);
+    const h = Math.min(W * .081, 34);
     const y = top + h / 2;
-    const barW = W * .345;
+    const barW = W * .346;
     const star = starChest(st.totalStars, st.starChestTier);
     const ready = milestones({ ...st, career: st.progress.career }).some(m => m.ready);
-    button('open_leaderboard', pad + barW / 2, y, barW, h + 8, () => {
-      ivory(ctx, pad, top, barW, h);
-      const ax = pad + h * .47;
-      ivory(ctx, ax - h * .645, y - h * .645, h * 1.29, h * 1.29, false, h);
-      kit.drawContain(ctx, 'icon_player_avatar_hat', ax, y, h * 1.43, h * 1.43, -.08);
-      text(SHOP_NAMES[shop.tier - 1], pad + barW * .526, y, h * .455, barW * .46);
-      slab(ctx, pad + barW * .766, y - h * .312, barW * .213, h * .624, h / 2, '#ffdd95');
-      text('Lv.' + shop.tier, pad + barW * .87, y, h * .39, barW * .188);
-      if (ready) badge(ax + h * .51, y - h * .48, '领');
-    });
-    account(W * .395, y, W * .173, h);
+    const active = shop.canBuild;
+    const reveal = shop.reveal;
+    const entrance = reveal ? Math.min(1, reveal.elapsed / .36) : 1;
+    const fade = reveal ? Math.min(1, (2.8-reveal.elapsed) / .32) : 0;
+
+    // A static nameplate, a balance with a help tip, and settings. All operable
+    // controls end before the system menu on the right.
+    ivory(ctx, pad, top, barW, h);
+    const ax = pad + h * .47;
+    ivory(ctx, ax - h * .645, y - h * .645, h * 1.29, h * 1.29, false, h);
+    kit.drawContain(ctx, 'icon_player_avatar_hat', ax, y, h * 1.43, h * 1.43, -.08);
+    text(SHOP_NAMES[shop.tier - 1], pad + barW * .528, y, h * .46, barW * .45);
+    slab(ctx, pad + barW * .766, y - h * .312, barW * .213, h * .624, h / 2, '#ffdf96');
+    text('Lv.' + shop.tier, pad + barW * .87, y, h * .39, barW * .19);
+    button('shop_balance', W*.476, y, W*.184, h+7, () => account(W*.386, y, W*.18, h));
     const gearX = W * .622;
     button('open_pause', gearX, y, h + 7, h + 8, () => {
       kit.drawContain(ctx, 'btn_gear_circle_base', gearX, y, h * 1.14, h * 1.14);
       kit.drawContain(ctx, 'icon_gear_settings', gearX, y, h * .68, h * .68);
     });
 
-    const wing = Math.min(W * .163, H * .081, 70);
-    const first = Math.max(Math.max(H * .117, top + h + 16) + wing / 2,
-      H * .115 + wing * .185 + (h + 7) * .5 + 3);
-    const second = first + wing * 1.16;
+    const wing = Math.min(W * .147, H * .069, 63);
+    const first = Math.max(H * .12, top + h + 14) + wing / 2;
     const left = pad + wing / 2;
     const right = W - left;
-    function side(id: string, x: number, cy: number, copy: string, icon?: BrimSpriteId, tag?: string) {
-      const y = cy + 1.5 * Math.sin(st.clock * 2.2 + x + cy);
-      button(id, x, y, wing + 6, wing + 6, () => {
-        kit.drawContain(ctx, 'wing_circle_base', x, y, wing * 1.06, wing * 1.06);
-        const iy = y - wing * .142;
-        if (icon) kit.drawContain(ctx, icon, x, iy, wing * .69, wing * .535);
-        else if (id === 'shop_build') drawLobbyMotif(ctx, kit, 'stall', x, iy, wing * .62, -.058);
-        else letter(ctx, x, iy, wing * .66);
-        text(copy, x, y + wing * .262, wing * .215, wing * .80);
-        if (tag) badge(x + wing * .32, y - wing * .326, tag);
-      }, id === 'open_book' && st.bookTab === 'guests' ? 'skus' : undefined);
+    function side(id: string, x: number, row: number, copy: string, icon: BrimSpriteId, tag?: string) {
+      const cy = first + row * (wing + 10);
+      button(id, x, cy, wing + 6, wing + 6, () => {
+        kit.drawContain(ctx, 'wing_circle_base', x, cy, wing * 1.08, wing * 1.08);
+        const iy = cy - wing * .16;
+        kit.drawContain(ctx, icon, x, iy, wing * .77, wing * .63, row === 0 ? -.055 : 0);
+        text(copy, x, cy + wing * .263, Math.max(11, wing * .22), wing * .80);
+        if (tag) badge(x + wing * .33, cy - wing * .37, tag);
+      }, id === 'open_book' ? 'skus' : undefined);
     }
-    side('shop_build', left, first, '装修');
-    side('open_book', left, second, '图鉴', 'icon_book_leaf');
-    side('shop_guests', right, first, '常客');
-    side('open_jukebox', right, second, '唱片', 'icon_vinyl_disc_note', st.unlockedItem ? '新' : '');
-
-    // Keep reward controls compact and independent from the four main destinations.
-    const claimY = first - wing * .185;
-    const chestW = W * .267;
-    button('claim_star_chest', W * .375, claimY, chestW, h + 7, () => {
-      const x = W * .375 - chestW * .5;
-      ivory(ctx, x, claimY - h / 2, chestW, h);
-      kit.drawContain(ctx, 'icon_milestone_gift_7d', x + h * .47, claimY, h * 1.13, h * 1.13, -.14);
-      const tw = chestW - h * 1.41;
-      const tx = x + h * 1.10;
-      kit.drawContain(ctx, 'icon_star_filled', tx + 6, claimY - 5, 15, 15);
-      text(star.finished ? '已领完' : star.ready ? '领取' : star.count + '/' + star.needed,
-        tx + tw * .62, claimY - h * .148, h * .39, tw - 14, star.ready ? '#d9482c' : brown);
-      striped(ctx, kit, tx, claimY + h * .12, tw, h * .28, st.motion.chestBar.value);
-    });
-    const supplyX = W * .63;
-    button('claim_supply', supplyX, claimY, W * .19, h + 7, () => {
-      ivory(ctx, supplyX - W * .092, claimY - h / 2, W * .184, h);
-      kit.drawContain(ctx, 'icon_supply_bag', supplyX - W * .054, claimY, h * .94, h * .94, -.1);
-      text('补给', supplyX + W * .028, claimY, h * .405, W * .091);
-      if (!st.supplyClaimedToday || st.pendingToolSets) badge(supplyX + W * .075, claimY - h * .43,
-        st.supplyClaimedToday ? '+' + Math.min(99, st.pendingToolSets) : '领');
-    });
+    side('open_book', left, 0, '图鉴', 'shop_album');
+    side('shop_guests', left, 1, '常客', 'shop_mail', shop.hasGift ? '礼' : '');
+    side('shop_menu', left, 2, '招牌', 'shop_sign');
+    side('shop_rewards', right, 0, '奖励', 'shop_chest', star.ready || !st.supplyClaimedToday ? '领' : '');
+    side('open_leaderboard', right, 1, '战绩', 'icon_trophy_shell', ready ? '领' : '');
+    side('open_jukebox', right, 2, '唱片', 'icon_vinyl_disc_note', st.unlockedItem ? '新' : '');
 
     const foot = Math.min(W * .128, H * .064);
     const dockW = W * .88;
@@ -308,18 +214,120 @@ export function drawShop(
       : mode === 'perfect' ? '挑战三星' : '开始营业';
     const chapter = CHAPTER_THEMES[Math.floor((id - 1) / 5)];
     const sub = mode === 'finished' ? '百关三星 · 圆满收官' : '第 ' + id + ' 关 · ' + (journal ? '已走 ' + journal.moves + ' 步' : chapter);
-    const ctaH = Math.min(98, W * .24, H * .116);
-    const ctaTop = bottom - foot - ctaH - 12;
+    const ctaH = Math.min(86, W * .211, H * .103);
+    const ctaTop = bottom - foot - ctaH - 10*s;
     action('start_play', ctaTop + ctaH / 2, ctaH, title, sub);
     if (st.streak) {
-      kit.drawPill(ctx, 'tag_streak_coral', cx + W * .202, ctaTop - 5, 82, 31);
-      text(st.streak + '连胜', cx + W * .202 + 48, ctaTop + 9, 13, 50, '#fff');
+      const x = cx+W*.301;
+      kit.drawPill(ctx,'tag_streak_coral',x-36*s,ctaTop+2,74*s,26*s);
+      text(st.streak+'连胜',x+4*s,ctaTop+14*s,12*s,49*s,'#fff');
     }
-    if (shop.notice && !st.bannerToast) {
-      const w = Math.min(W * .72, shop.notice.length * 14 + 38);
-      ivory(ctx, cx - w / 2, ctaTop - 42, w, 31);
-      text(shop.notice, cx, ctaTop - 27, 13.5, w - 23);
+    const goal = shop.goal;
+    const goalH = Math.min(W*.151,H*.071,65);
+    const goalW = Math.min(373, W*.864);
+    const gx = (W-goalW)/2;
+    const gy = ctaTop - goalH*.5 - 11*s;
+    const pulse = .5+.5*Math.sin(st.clock*4.3);
+    const art: BrimSpriteId = goal ? `shop_${goal.id}` : 'shop_tools';
+    button('shop_build', cx, gy, goalW, goalH, () => {
+      ctx.save();
+      if (active) {
+        ctx.shadowColor='#ffd962'; ctx.shadowBlur=10+pulse*11;
+        slab(ctx, gx-2, gy-goalH*.5-2, goalW+4, goalH+4, goalH*.52, '#ffd267');
+        ctx.shadowColor='transparent';
+      }
+      ivory(ctx, gx, gy-goalH*.5,goalW,goalH);
+      const picX=gx+goalH*.56;
+      kit.drawContain(ctx, art, picX, gy-(active ? pulse*3 : 0),goalH*.99,goalH*.99,active ? -.05+.08*pulse : -.045);
+      const tx=gx+goalH*1.12, tw=goalW*.70-goalH*1.12;
+      const head=goal ? (active ? goal.name+'可以装修啦！' : '下一件 · '+goal.name) : '全部装修完成';
+      const stat=goal ? st.completedIds.size < goal.level ? '通关 '+st.completedIds.size+' / '+goal.level+' 关'
+        : n(shop.shells)+' / '+n(goal.price)+' 贝壳' : '更换喜欢的风格';
+      const label=active ? '去装修' : goal ? '预览' : '装修';
+      drawRoundedText(ctx,head,tx,gy-goalH*.17,{weight:900,size:goalH*.282,maxWidth:tw,align:'left',color:active?'#b04c24':brown});
+      const lineY=gy+goalH*.165;
+      if (goal && !active) {
+        const fraction = st.completedIds.size < goal.level ? st.completedIds.size / goal.level : shop.shells / goal.price;
+        goalProgress.setTarget(fraction);
+        goalProgress.step(st.clock-lastDraw);
+        lastDraw=st.clock;
+        striped(ctx,kit,tx,lineY-goalH*.09,tw*.43,goalH*.185,goalProgress.value);
+        text(stat,tx+tw*.728,lineY,goalH*.213,tw*.53,'#287968');
+      } else {
+        if (goal) kit.drawContain(ctx,'shop_shell',tx+goalH*.14,lineY,goalH*.327,goalH*.327);
+        drawRoundedText(ctx,goal ? '花费 '+n(goal.price)+' 贝壳' : stat,
+          tx+(goal ? goalH*.35 : 0),lineY,{weight:800,size:goalH*.224,maxWidth:tw-goalH*.35,color:'#7c5d41',align:'left'});
+      }
+      const bw=goalW*.255, bh=goalH*.708, bx=gx+goalW-bw-goalH*.15;
+      kit.drawPill(ctx,active?'btn_cta_yellow_stripe':'pill_setting_value_beige',bx,gy-bh*.5,bw,bh,.32);
+      text(label,bx+bw*.5,gy-1,goalH*.268,bw*.78);
+      if(active) {
+        kit.drawContain(ctx,'vfx_pt_star_gold',gx+goalH*.81,gy-goalH*.34,12+pulse*6,12+pulse*6);
+        kit.drawContain(ctx,'vfx_pt_star_gold',bx+bw-2,gy-bh*.43,18-pulse*5,18-pulse*5);
+      }
+      ctx.restore();
+    });
+    if (reveal && !shop.rewardsOpen) {
+      // Let the player see the new object in the live shop, with a brief
+      // celebration above the counter. No input-blocking confirmation page.
+      const t = reveal.elapsed;
+      ctx.save();
+      ctx.globalAlpha *= Math.max(0, fade);
+      for (let i=0;i<32;i++) {
+        const u = Math.max(0, (t-(i%5)*.05)/1.85);
+        if (u<=0 || u>=1) continue;
+        const x = cx + Math.sin(i*2.4)*W*.57*(1-(1-u)**3);
+        const y = H*(.438 - (.76+(i%6)*.1)*u + 1.32*u*u);
+        const size = (9+5*(i%3))*s*(1-u**3);
+        const symbol = i%3===0?'icon_leaf_mint':i%3===1?'vfx_pt_star_gold':'shop_shell';
+        kit.drawContain(ctx,symbol,x,y,size,size,i+u*8);
+      }
+      const bannerW = Math.min(W*.56,246), bannerH=66*s;
+      ctx.translate(cx,H*.19);
+      const scale=.54+.46*easeOutBack(entrance,1.55);
+      ctx.scale(scale,scale);
+      ivory(ctx,-bannerW/2,-bannerH/2,bannerW,bannerH,false,bannerH*.36);
+      kit.drawContain(ctx,`shop_${reveal.project.id}`,-bannerW*.35,-5,bannerH*.84,bannerH*.84,-.1);
+      text(reveal.project.name+'装好啦！',bannerW*.112,-bannerH*.15,bannerH*.28,bannerW*.65,'#15816f');
+      text(reveal.upgraded ? SHOP_NAMES[shop.tier-1]+'  Lv.'+shop.tier : reveal.project.note,bannerW*.112,bannerH*.17,bannerH*.195,bannerW*.66);
+      ctx.restore();
     }
+    if (shop.rewardsOpen) rewards(star);
+  }
+
+  function rewards(star: ReturnType<typeof starChest>) {
+    hits.length = 0;
+    ctx.fillStyle='#17425c65';
+    ctx.fillRect(0,0,W,H);
+    hits.push({id:'dismiss_rewards',x:0,y:0,w:W,h:H});
+    const w=Math.min(W*.89,390), h=306*s, x=cx-w/2, y=(H-h)/2;
+    ivory(ctx,x,y,w,h,false,34*s);
+    hits.push({id:'shop_panel',x,y,w,h});
+    text('小店奖励',cx,y+34*s,22*s,w*.62);
+    button('shop_back',x+w-31*s,y+31*s,42*s,42*s,()=>{
+      kit.drawContain(ctx,'btn_close_x',x+w-31*s,y+31*s,32*s,32*s);
+    });
+    const row=(starRow:boolean,cy:number)=>{
+      const claimed=starRow?star.finished:st.supplyClaimedToday;
+      const can=starRow?star.ready:!claimed;
+      const a=x+w*.05;
+      slab(ctx,a,cy-43*s,w*.9,86*s,22*s,'#fffaf0');
+      kit.drawContain(ctx,starRow?'shop_chest':'icon_supply_bag',a+w*.102,cy,50*s,50*s);
+      const tx=a+w*.197;
+      drawRoundedText(ctx,starRow?'星星礼盒':'每日补给',tx,cy-13*s,{weight:900,size:16*s,color:brown,align:'left'});
+      const info=starRow?star.finished?'已领完':star.count+' / '+star.needed+' 颗星':claimed?'明天再来吧':'每天可领一次';
+      drawRoundedText(ctx,info,tx,cy+12*s,{weight:800,size:13*s,color:'#287968',align:'left',maxWidth:w*.353});
+      const bx=x+w*.787,bw=w*.245,bh=39*s;
+      const draw=()=>{
+        kit.drawPill(ctx,can?'btn_cta_yellow_stripe':'pill_setting_value_beige',bx-bw/2,cy-bh/2,bw,bh,.34);
+        text(can?'领取':claimed?'已领取':'未集齐',bx,cy-1,15*s,bw*.85);
+      };
+      if(can) button(starRow?'claim_star_chest':'claim_supply',bx,cy,bw+4,bh+6,draw);
+      else draw();
+    };
+    row(false,y+110*s); row(true,y+205*s);
+    text(st.pendingToolSets ? '下个主线普通关道具各 +'+st.pendingToolSets : '领取后，下个主线普通关自动带上道具',
+      cx,y+275*s,14*s,w*.86,'#935a35');
   }
 
   function header() {
@@ -355,60 +363,30 @@ export function drawShop(
   const cellW = (W - pad * 2 - 2 * gap) / 3;
   const column = (i: number) => pad + cellW * .5 + i * (cellW + gap);
   function styleIcon(id: Facility, i: number, x: number, y: number, size: number) {
-    const wood = ['#ce7d39', '#8f5940', '#e3c6a2'][i];
-    const tone = ['#20bd9a', '#fc534b', '#ffbd2d'][i];
-    const light = ['#ffba31', '#ff8162', '#54d4b3'][i];
-    if (id === 'umbrella') return canopy(ctx, x, y, size, tone);
+    const wood = ['stool', 'counter', 'pier', 'shelf'].includes(id);
+    const light = id === 'lantern' || id === 'lights';
+    const tones = wood ? ['#e7aa68', '#975635', '#f0dfbc'] : light ? ['#ffbb49', '#ff9885', '#77d9b3']
+      : ['#44c7a9', '#fa7462', '#ffcf56'];
+    // A swatch identifies the finish. The actual model above shows the preview.
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(size / 100, size / 100);
-    ctx.shadowColor = '#7f472939';
-    ctx.shadowBlur = 3;
-    ctx.shadowOffsetY = 2;
-    const plank = (x: number, y: number, w: number, h: number, base = wood) =>
-      slab(ctx, x, y, w, h, 5, paint(ctx, y, h, '#ffe9bf', base));
-    if (id === 'lights' || id === 'lantern') {
+    ctx.rotate(-.095);
+    const d = size * .84;
+    ivory(ctx, -d/2-3, -d/2-3, d+6, d+6, false, d*.38);
+    slab(ctx,-d/2,-d/2,d,d,d*.32,tones[i]);
+    ctx.clip();
+    ctx.strokeStyle = '#fff5df65';
+    ctx.lineWidth = d * (wood ? .048 : .115);
+    for (let j = -2; j <= 2; j++) {
       ctx.beginPath();
-      ctx.moveTo(-46, -32);
-      ctx.quadraticCurveTo(0, 4, 46, -32);
-      ctx.strokeStyle = '#a26635';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      const swing = id === 'lights' ? 1 : 0;
-      for (let k = -swing; k <= swing; k++) {
-        const w = swing ? 25 : 47;
-        const cy = -6 - 10 * k * k;
-        plank(k * 33 - 7, cy - 12, 14, 15, '#bf642c');
-        slab(ctx, k * 33 - w * .5, cy, w, w, w * .5, paint(ctx, cy, w, '#fff9bf', light));
-        kit.drawContain(ctx, 'vfx_pt_star_gold', k * 33 + w * .25, cy + 7, 16, 16);
+      if (wood) {
+        ctx.moveTo(-d, j*d*.23);
+        ctx.bezierCurveTo(-d*.2,j*d*.22-d*.21,0,j*d*.22+d*.22,d,j*d*.22-d*.1);
+      } else {
+        ctx.moveTo(d*(j*.32+.36), -d*.56);
+        ctx.lineTo(d*(j*.32-.36), d*.56);
       }
-    } else if (id === 'sign') {
-      plank(-5, -45, 10, 90);
-      plank(-42, -35, 84, 55, tone);
-      slab(ctx, -35, -29, 70, 42, 5, tone);
-      kit.drawContain(ctx, 'icon_leaf_mint', -16, -7, 30, 32);
-      for (let l = 0; l < 3; l++) slab(ctx, 4, -19 + l * 9, 22, 4, 2, '#fff2cc');
-    } else if (id === 'planter' || id === 'garden') {
-      for (let d = -1; d <= 1; d++) kit.drawContain(ctx, 'icon_leaf_mint', d * 20, -18 + d * d * 7, 35, 48, d * .68);
-      plank(-30, 4, 60, 35, tone);
-      plank(-36, -4, 72, 13, tone);
-      drawShell(ctx, 0, 21, 20);
-    } else if (id === 'vinyl' || id === 'stage' || id === 'roof') {
-      plank(-40, 20, 80, 16, tone);
-      if (id === 'roof') drawLobbyMotif(ctx, kit, 'stall', 0, -8, 72, 0);
-      else kit.drawContain(ctx, 'icon_vinyl_disc_note', 0, -8, 71, 65);
-    } else if (id === 'shelf' || id === 'case') {
-      const base = id === 'case' ? tone : wood;
-      for (const dx of [-40, 32]) plank(dx, -30, 8, 64, base);
-      for (const dy of [-38, 22]) plank(-45, dy, 90, 13, base);
-      kit.drawContain(ctx, id === 'case' ? 'sku_berry_cake' : 'sku_blue_mojito', 0, -1, 55, 47);
-    } else {
-      const w = id === 'stool' ? 50 : 86;
-      for (const dx of [-w * .41, w * .26]) plank(dx, -12, 11, 48);
-      plank(-w * .44, 12, w * .88, 9);
-      plank(-w * .5, -22, w, 16, id === 'seats' ? tone : wood);
-      if (id === 'seats') kit.drawContain(ctx, 'sku_berry_cake', 0, -30, 30, 24);
-      if (id === 'pier') for (const dx of [-34, 23]) plank(dx, -38, 11, 21);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -427,11 +405,16 @@ export function drawShop(
         const locked = st.completedIds.size < item.level;
         button('shop_build', x, y, cellW, rh - 3, () => {
           ivory(ctx, x - cellW / 2, y - rh / 2 + 2, cellW, rh - 5, item.id === f.id, 14);
-          text(item.name, x, y - rh * .14, 14 * s, cellW - 11);
-          if (placed) kit.drawContain(ctx, 'icon_check_green', x - 22, y + rh * .185, 13, 13);
-          else if (!locked) drawShell(ctx, x - 20, y + rh * .175, 15);
-          text(locked ? '通过' + item.level + '关' : placed ? '已装' : n(item.price), x + (locked ? 0 : 7), y + rh * .184,
-            Math.min(12 * s, rh * .24), cellW - 18, locked ? '#996d4d' : '#13856e');
+          const tx = x + cellW*.16;
+          const need = prerequisite(item.id, shop.built);
+          const label = placed ? '已装' : locked ? '通关' + item.level + '关' : need ? '先装' + need.name : n(item.price);
+          const price = !placed && !locked && !need;
+          const sz = Math.min(cellW*.36,rh*.8);
+          kit.drawContain(ctx, `shop_${item.id}`, x-cellW*.294,y,sz,sz,-.046);
+          text(item.name,tx,y-rh*.15,Math.min(14*s,rh*.3),cellW*.58);
+          if (placed || price) kit.drawContain(ctx, placed ? 'icon_check_green' : 'shop_shell', tx-cellW*.18, y+rh*.176, rh*.29,rh*.29);
+          const ink = placed || (price && item.price <= shop.shells) ? '#13856e' : '#996d4d';
+          text(label,tx+(placed || price ? cellW*.08 : 0),y+rh*.176,Math.min(12*s,rh*.24),cellW*(placed || price ? .4 : .56),ink);
         }, item.id);
       });
       return;
@@ -444,10 +427,14 @@ export function drawShop(
         arrow(ctx, x, titleY, 10 * s, direction > 0);
       }, FACILITIES[(idx + direction + count) % count].id);
     }
-    button('shop_catalog', cx, titleY, W * .60, inside * .17, () => {
-      text(f.name, cx, titleY - 2, 26 * s, W * .34);
-      for (const d of [-1, 1]) kit.drawContain(ctx, 'icon_leaf_mint', cx + d * W * .204, titleY - 1, 24 * s, 24 * s, d * .58);
-      text('全部装修  ' + (idx + 1) + ' / ' + count, cx, titleY + inside * .072, 12 * s, W * .48, '#9e653c');
+    const icon = Math.min(inside*.16, 55*s);
+    kit.drawContain(ctx,`shop_${f.id}`,W*.228,titleY+1,icon,icon,-.05);
+    text(f.name, W*.41, titleY, 23*s, W*.235);
+    const bw = W*.264, bh = Math.min(inside*.127,38*s);
+    button('shop_catalog', W*.704, titleY, bw+4, bh+7, () => {
+      ivory(ctx, W*.704-bw/2,titleY-bh/2,bw,bh);
+      text('全部装修', W*.68, titleY, 14*s, bw*.7, '#147d6d');
+      arrow(ctx,W*.794,titleY,7*s,true,'#147d6d');
     });
     const owned = shop.built[f.id];
     const cardH = inside * .395;
@@ -465,9 +452,9 @@ export function drawShop(
     const need = !locked && prerequisite(f.id, shop.built);
     const short = !need && owned == null && shop.shells < f.price;
     const placed = owned === shop.style;
-    text(f.note, cx, sheetY + inside * .715, 13.8 * s, W * .86, '#91552d');
-    const copy = locked ? '通过 ' + f.level + ' 关后解锁' : need ? '先建' + need.name : short ? '还差 ' + n(f.price - shop.shells) + ' 贝壳'
-      : placed ? '已换上' : owned != null ? '免费换上' : '购买并换上';
+    text((placed ? '使用中' : '预览') + ' · ' + f.note, cx, sheetY + inside * .715, 14 * s, W * .86, '#91552d');
+    const copy = locked ? '通关 ' + f.level + ' 关后解锁' : need ? '去装' + need.name : short ? '还差 ' + n(f.price - shop.shells) + ' 贝壳'
+      : placed ? '已换上' : owned != null ? '免费换上' : '确认装修';
     action('shop_buy', sheetY + inside * .88, inside * .24, copy, undefined, !need && owned == null ? f.price : undefined, locked || short || placed);
   }
 
@@ -533,9 +520,11 @@ export function drawShop(
         }, i);
       });
     }
-    const message = !available ? '先解锁展示位' : picking ? sold ? '确定换上' : '打包后可展示'
-      : shop.dishes[shop.slot] ? '更换招牌' : '选择招牌';
-    action(picking ? 'shop_equip' : 'shop_pick', y(.904), inside * .19, message, undefined, undefined, !available || (picking && !sold));
+    const current = picking && shop.dishes[shop.slot] === sku;
+    const message = !available ? '先解锁展示位' : picking ? !sold ? '打包后可展示' : current ? '已在这个位置'
+      : '换到第 ' + (shop.slot + 1) + ' 个展示位' : shop.dishes[shop.slot] ? '更换招牌' : '选择招牌';
+    action(picking ? 'shop_equip' : 'shop_pick', y(.904), inside * .19, message, undefined, undefined,
+      !available || current || (picking && !sold));
   }
 
   function opening() {
@@ -552,12 +541,11 @@ export function drawShop(
     const w = Math.min(390, W * .906);
     const h = Math.min(82 * s, H * .109);
     const y = bottom - h - H * .038;
+    if (t < start || t >= end) return;
     button('intro_next', cx, y + .5*h, w, h + 25, () => {
-      if (t < start || t >= end) return;
       const enter = Math.min(1, (t - start)/.31);
       const exit = Math.min(1, (end - t)/.17);
-      const [drink, cake] = LEVELS[0].quotas;
-      const copy = guest ? '请打包 ' + drink.need + ' 盒特调和 ' + cake.need + ' 盒草莓蛋糕！'
+      const copy = guest ? '请帮我打包 ' + packTarget(LEVELS[0]) + ' 盒，口味你来选！'
         : t < OPENING.arrival ? '小螃蟹，帮我看看挂正了吗？' : '第一单来啦！一起打包吧！';
       const speaker = guest ? GUESTS.cat.name : '阿柴';
       ctx.save();

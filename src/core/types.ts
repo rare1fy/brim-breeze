@@ -115,7 +115,9 @@ export interface LevelDef {
   layout: number[][];
   /** Optional pre-placed trays on the board (for tutorials & handcrafted set-piece puzzles) */
   presets?: PresetTray[];
-  /** Goal: required packed boxes per SKU (empty if pure box-clear or board-clear puzzle) */
+  /** Hand-authored and special orders use the exact recipe unless explicitly marked. */
+  goalMode?: 'total' | 'recipe';
+  /** Distribution for dealing. A total goal needs the sum, a recipe needs each SKU. */
   quotas: QuotaTarget[];
   /** Goal: if true, all gift boxes on the board must also be unwrapped to win */
   clearAllBoxes?: boolean;
@@ -140,6 +142,7 @@ export interface GameSnapshot {
   cols: number;
   grid: BoardCell[][];
   hand: HandTray[];
+  /** Per-SKU progress stays capped for deterministic dealing, even for total goals. */
   quotaDone: Record<string, number>;
   totalPacks: number;
   boxesLeft: number;
@@ -170,6 +173,7 @@ export interface PackEvent {
   col: number;
   sku: SkuId;
   itemUids: number[];
+  /** True only for the packs that advance this order, including in a cascade. */
   matchedQuota: boolean;
 }
 

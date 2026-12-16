@@ -12,7 +12,7 @@ import { starChest } from '../../core/lobbyRewards';
 import { drawShop, drawShell } from './shopScreens';
 import type { ShopPanel } from '../../core/shop';
 import { dailyMilestones, dailyProgress, daysInMonth } from './dailyCalendar';
-import { CHAPTER_THEMES, getStarTargets, TOTAL_LEVELS } from '../../core/levels';
+import { CHAPTER_THEMES, getStarTargets, packsDone, packTarget, TOTAL_LEVELS } from '../../core/levels';
 import { DIFFICULTY_META } from '../../core/tuning';
 import { CLASSIC_MENU, NEW_MENU, SKU_BY_ID, SKU_LIST, type NewDish, type SkuId } from '../../core/skus';
 import type { DifficultyTier, GameSnapshot, LevelDef } from '../../core/types';
@@ -360,6 +360,7 @@ export function drawMetaScreen(
 
   if (isCloudModal) {
     const ent = st.motion.getModalEntrance();
+    const firstHit = hits.length;
     drawModalScrim(ctx, W, H, 0.28 * ent.alpha);
     ctx.save();
     ctx.globalAlpha = ent.alpha;
@@ -372,6 +373,17 @@ export function drawMetaScreen(
     else if (st.screen === 'leaderboard') drawU10Records(ctx, W, H, safe, kit, st, hits);
     else if (st.screen === 'jukebox') drawU11Jukebox(ctx, W, H, safe, kit, st, hits);
     ctx.restore();
+    // Only expose visible controls, at the same position as the springing card.
+    if (ent.alpha < 1) hits.length = firstHit;
+    else if (ent.scaleX !== 1 || ent.scaleY !== 1 || ent.offsetY !== 0) {
+      for (let i = firstHit; i < hits.length; i++) {
+        const r = hits[i];
+        r.x = W/2 + (r.x - W/2) * ent.scaleX;
+        r.y = H/2 + (r.y - H/2) * ent.scaleY + ent.offsetY;
+        r.w *= ent.scaleX;
+        r.h *= ent.scaleY;
+      }
+    }
   } else {
     switch (st.screen) {
       case 'splash':
@@ -395,9 +407,10 @@ export function drawMetaScreen(
   }
 
   const atHome = st.screen === 'lobby' && st.progress.shop.page === 'lobby';
-  const toastY = atHome ? H * .715 - safe.bottom - 42
+  const toastY = atHome ? Math.max(safe.top + 52, H * .128)
     : st.screen === 'lobby' ? Math.max(H * .12, safe.top + 56) : safe.top + 56;
-  drawBannerToast(ctx, kit, st, W, toastY, Math.min(W * .82, 310));
+  const betweenWings = atHome && !st.progress.shop.rewardsOpen;
+  drawBannerToast(ctx, kit, st, W, toastY, Math.min(W * (betweenWings ? .6 : .82), 310));
 }
 
 function drawBannerToast(
@@ -800,7 +813,8 @@ function drawGuestBook(
   drawRoundedText(ctx, profile.gift, labelX, cy - stripH * .14, {
     weight: 900, size: Math.min(14.5, stripH * .22), color: '#5b3929', align: 'left',
   });
-  const status = unlocked ? (book.display === chosen ? '已摆上吧台' : '已收藏') : '集满五颗星星领取';
+  const pending = unlocked && !st.progress.shop.gifts.includes(chosen);
+  const status = pending ? '待收下' : unlocked ? (book.display === chosen ? '已摆上吧台' : '已收藏') : '集满五颗星星领取';
   drawRoundedText(ctx, status, labelX, cy + stripH * .16, {
     weight: 700, size: Math.min(12, stripH * .18), color: '#486f64', align: 'left',
   });
@@ -815,11 +829,11 @@ function drawGuestBook(
         weight: 900, size: Math.min(16, btnH * .4), color: '#5d3d29',
       });
     });
-    hits.push({ id, x: bx, y: by, w: btnW, h: btnH });
+    hits.push({ id, x: bx, y: by, w: btnW, h: btnH, payload: chosen });
   }
   const hasVisit = st.progress.rounds[1100 + REGULARS.indexOf(chosen) * STAMPS_PER_GIFT + visit.number];
   action('visit_guest', hasVisit ? '继续' : unlocked ? '重温' : '接单', x + w - 10, !unlocked);
-  if (unlocked) action('display_gift', book.display === chosen ? '收起' : '摆上', x + w - 14 - btnW, true);
+  if (unlocked) action('display_gift', pending ? '收下' : book.display === chosen ? '收起' : '摆上', x + w - 14 - btnW, true);
 }
 
 // Same navy clapboard as the sculpted locks, also used on exhausted tool badges.
@@ -2587,7 +2601,7 @@ function drawU14VictoryCard(
     const rw = cW * .718;
     const rh = cH * .105;
     kit.drawPill(ctx, 'pill_secondary_cream', (W - rw) / 2, receiptY - rh / 2, rw, rh);
-    drawShell(ctx, W / 2 - rw * .382, receiptY, rh * .83);
+    drawShell(ctx, kit, W / 2 - rw * .382, receiptY, rh * .83);
     drawRoundedText(ctx, '+' + fmtNum(shop.income), W / 2 - rw * .164, receiptY, {
       weight: 900, size: rh * .65, maxWidth: rw * .304, color: '#aa531d',
     });
@@ -2612,16 +2626,46 @@ function drawU14VictoryCard(
   const resultCopy = visitCopy ?? (st.level.tasting ? '新品试做 ' + st.progress.career.tasted.length + ' / 8 · 练习不计分'
     : !daily && best && !st.scoreAdded ? credit + ' · 本关最高 ' + fmtNum(best)
     : credit + ' · ' + reward);
-  const gift = giftEarned && st.guestArt?.gifts[visit.guest];
-  if (gift) ctx.drawImage(gift, stripX + 2, stripCy - 18, 36, 36);
-  else kit.drawContain(ctx, visit ? 'icon_star_filled' : 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
-  drawRoundedText(ctx, resultCopy, stripX + 38, stripCy, {
-    weight: 800,
-    size: Math.max(11.5, cW * 0.035),
-    color: '#4f3828',
-    align: 'left',
-    maxWidth: stripW - 48,
-  });
+  const project = campaign && shop.income > 0 ? shop.goal : undefined;
+  const buildNow = !!project && shop.canBuild;
+  if (project) {
+    const gate = st.completedIds.size < project.level;
+    const amount = gate ? st.completedIds.size : shop.shells;
+    const price = gate ? project.level : project.price;
+    const start = gate ? shop.winsBefore : Math.max(0, amount - shop.income);
+    const bar = st.motion.projectBar;
+    if (st.winAnimT < .84) bar.snap(Math.min(1, start / price));
+    else bar.setTarget(Math.min(1, amount / price));
+    const burst = buildNow ? Math.max(0, Math.min(1, (st.winAnimT - 1.18) / .56)) : 0;
+    const pop = Math.sin(burst * Math.PI) * (1-burst);
+    const icon = cH * .129 * (1 + pop * .43);
+    const ix = stripX + stripW * .14, iy = cY + cH * .713;
+    kit.drawContain(ctx, `shop_${project.id}`, ix, iy, icon, icon, -.095 + pop*.28);
+    if (buildNow && burst > 0) {
+      for (const dir of [-1,1]) {
+        const sz = cH * (.038 + pop * .035);
+        kit.drawContain(ctx, 'vfx_pt_star_gold', ix + dir*icon*.436, iy - dir*icon*.26, sz, sz, dir*burst);
+      }
+    }
+    const x = stripX + stripW*.266, w = stripW*.665;
+    drawRoundedText(ctx, shop.suggestion, x, cY + cH * .684, {
+      weight: 900, size: cH * .047, color: buildNow ? '#ac4e24' : '#694428', maxWidth: w, align: 'left',
+    });
+    const barH = cH*.036, by = cY + cH*.748;
+    drawStripedProgress(ctx, kit, x, by - barH/2, w*.56, barH, bar.value);
+    const shown = Math.round(start + (amount - start) * easeOutQuart(Math.min(1, Math.max(0, (st.winAnimT - .84) / .34))));
+    const label = gate ? shown + ' / ' + price + ' 关' : fmtNum(shown) + ' / ' + fmtNum(price);
+    drawRoundedText(ctx, label, x+w*.798, by, {
+      weight: 900, size: cH*.036, color: '#187a69', maxWidth: w*.39,
+    });
+  } else {
+    const gift = giftEarned && st.guestArt?.gifts[visit.guest];
+    if (gift) ctx.drawImage(gift, stripX + 2, stripCy - 18, 36, 36);
+    else kit.drawContain(ctx, visit ? 'icon_star_filled' : 'icon_trophy_shell', stripX + 20, stripCy, 22, 22);
+    drawRoundedText(ctx, resultCopy, stripX + 38, stripCy, {
+      weight: 800, size: Math.max(11.5, cW * .035), color: '#4f3828', align: 'left', maxWidth: stripW - 48,
+    });
+  }
 
   // Tell players what they can improve or collect without adding a second dialog.
   const chest = starChest(st.totalStars, st.starChestTier);
@@ -2651,7 +2695,7 @@ function drawU14VictoryCard(
   const guide = suggestion || (giftEarned ? '回店收下常客的礼物' : '');
   const showBoth = guide && (st.unlockedItem || chest.ready || st.lastEarnedStars < 3);
   const lowerText = shop.income > 0 ? (showBoth ? guide + ' · ' + detail : guide || detail) : guide;
-  drawRoundedText(ctx, lowerText, W / 2, cY + cH * .76, {
+  if (!project) drawRoundedText(ctx, lowerText, W / 2, cY + cH * .76, {
     weight: st.unlockedItem ? 900 : 800, size: Math.max(11.8, cW * .036),
     color: st.unlockedItem ? '#106e64' : '#835736', maxWidth: stripW,
     strokeColor: '#fff3dc', strokeWidth: 5,
@@ -2669,10 +2713,12 @@ function drawU14VictoryCard(
 
   ctx.save();
   ctx.globalAlpha *= ctaAlpha;
-  const secondary = campaign ? 'shop_build' : 'restart_level';
+  const secondary = buildNow ? 'next_level' : campaign ? 'shop_build' : 'restart_level';
+  const primary = buildNow ? 'shop_build' : 'next_level';
+  const secondaryLabel = buildNow ? st.level.id < TOTAL_LEVELS ? '下一关' : '海岛百关' : campaign ? '回店装修' : '重玩';
   st.motion.withButtonTransform(ctx, secondary, stripX + repW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, campaign ? 'btn_cta_yellow_stripe' : 'pill_setting_value_beige', stripX, btnY, repW, btnH, .34);
-    drawRoundedText(ctx, campaign ? '回店装修' : '重玩', stripX + repW / 2, btnY + btnH * .47, {
+    drawRoundedText(ctx, secondaryLabel, stripX + repW / 2, btnY + btnH * .47, {
       weight: 900, size: Math.max(14.5, btnH * .346), color: '#673b1b', maxWidth: repW * .82,
     });
   }, ctaSc);
@@ -2680,17 +2726,18 @@ function drawU14VictoryCard(
 
   const nextX = stripX + repW + gap;
   const nextBreath = ctaPopU >= 1 ? 1 + Math.sin(st.clock * 3.0) * 0.016 : ctaSc;
-  st.motion.withButtonTransform(ctx, 'next_level', nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
+  st.motion.withButtonTransform(ctx, primary, nextX + nextW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
     const nextLabel = giftEarned ? '收下回礼' : st.level.visit ? '返回常客手册' : st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
-    drawRoundedText(ctx, nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
+    drawRoundedText(ctx, buildNow ? '去装' + project!.name : nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),
+      maxWidth: nextW*.84,
       color: '#fffef8',
     });
   }, nextBreath);
-  if (ctaPopU >= 0.5) hits.push({ id: 'next_level', x: nextX, y: btnY, w: nextW, h: btnH });
+  if (ctaPopU >= 0.5) hits.push({ id: primary, x: nextX, y: btnY, w: nextW, h: btnH });
 
   const backW = Math.min(105, cW * .32);
   const backY = cY - 44;
@@ -2804,7 +2851,7 @@ function drawU15RescueModal(
   ctx.restore();
 
   const msgSz = Math.max(12.2, cW * 0.038);
-  const left = st.level.quotas.reduce((n, q) => n + Math.max(0, q.need - (st.snap.quotaDone[q.sku] ?? 0)), 0);
+  const left = packTarget(st.level) - packsDone(st.level, st.snap);
   const remains = [
     left ? left + '盒订单' : '',
     st.level.clearAllBoxes && st.snap.boxesLeft ? st.snap.boxesLeft + '个冰桶' : '',

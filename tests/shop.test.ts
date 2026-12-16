@@ -27,12 +27,120 @@ describe('seaside business', () => {
     ids.add(1);
     business.refresh();
     expect(shop.shells).toBe(100);
+    expect(business.panel.winsBefore).toBe(0);
     expect(business.panel.suggestion).toContain('遮阳伞');
     business.settle(LEVELS[0], 1, 3, '', 'cat');
+    expect(business.panel.winsBefore).toBe(1);
     expect(business.panel.income).toBe(30);
     business.settle(LEVELS[0], 3, 3, '', 'cat');
     expect(shop.shells).toBe(130);
     expect(shop.friendship.cat).toBe(1);
+  });
+
+  it('keeps deferred handovers separate from the keepsake on display', () => {
+    const { business, save, shop } = fixture(5);
+    save.guestBook.stamps.cat = save.guestBook.stamps.fox = 5;
+    shop.pendingGift = 'fox';
+    business.home();
+    business.home(false);
+    expect(business.panel).toMatchObject({ page: 'lobby', hasGift: true });
+    expect(save.guestBook.display).toBeNull();
+    business.home();
+    expect(business.placeGift()).toBeTruthy();
+    expect(save.guestBook.display).toBe('fox');
+    expect(shop.pendingGift).toBe('cat');
+    expect(business.panel.page).toBe('lobby');
+    business.home();
+    expect(business.placeGift()).toBeTruthy();
+    expect(shop.gifts).toEqual(['fox', 'cat']);
+    expect(business.panel.hasGift).toBe(false);
+  });
+
+  it('takes a fresh first win through a preview, one paid reveal and the next recommendation', () => {
+    const { business, shop, ids } = fixture();
+    const { panel } = business;
+    expect(panel.canBuild).toBe(false);
+    business.settle(LEVELS[0], 0, 1, '', 'cat');
+    ids.add(1);
+    business.refresh();
+    expect(panel).toMatchObject({ goal: { id: 'umbrella' }, canBuild: true, shells: 100 });
+    business.browse();
+    panel.style = 2;
+    business.refresh();
+    expect(business.frame(0)).toMatchObject({ focus: 'build', built: { umbrella: 2 } });
+    expect(shop.shells).toBe(100);
+    expect(shop.built).toEqual({});
+
+    expect(business.purchase()).toBe('');
+    expect(shop.built).toEqual({ umbrella: 2 });
+    expect(panel).toMatchObject({
+      page: 'lobby', shells: 0, goal: { id: 'sign' }, canBuild: false,
+      reveal: { project: { id: 'umbrella' }, elapsed: 0, upgraded: false },
+    });
+    expect(business.frame(2.7).party).toBe(true);
+    expect(business.frame(0.2).party).toBe(false);
+    expect(panel.reveal).toBeUndefined();
+
+    business.browse('umbrella');
+    expect(panel.style).toBe(2);
+    expect(business.purchase()).toBe('已换上');
+    panel.style = 0;
+    expect(business.purchase()).toBe('');
+    expect(shop).toMatchObject({ shells: 0, built: { umbrella: 0 } });
+    expect(panel.reveal).toBeUndefined();
+    expect(business.frame(0).party).toBe(false);
+
+    business.settle(LEVELS[1], 0, 1, '', 'cat');
+    ids.add(2);
+    business.refresh();
+    expect(panel.canBuild).toBe(true);
+    business.browse();
+    expect(panel.selection).toBe('sign');
+  });
+
+  it('keeps an unaffordable project in preview without charging or revealing it', () => {
+    const { business, shop } = fixture(1);
+    shop.shells = 50;
+    business.browse();
+    expect(business.panel).toMatchObject({ selection: 'umbrella', canBuild: false, shells: 50 });
+    expect(business.purchase()).toContain('50 贝壳');
+    expect(shop.shells).toBe(50);
+    expect(business.panel.reveal).toBeUndefined();
+    expect(business.frame(0)).toMatchObject({ focus: 'build', built: { umbrella: 0 } });
+    business.home();
+    expect(business.frame(0).built.umbrella).toBeUndefined();
+  });
+
+  it('keeps the tier upgrade party running after the project reveal ends', () => {
+    const { business } = fixture(20);
+    business.browse('counter');
+    expect(business.frame(0).tier).toBe(2);
+    expect(business.panel.tier).toBe(1);
+    expect(business.purchase()).toBe('');
+    expect(business.panel).toMatchObject({ tier: 2, reveal: { upgraded: true } });
+    expect(business.frame(3).party).toBe(true);
+    expect(business.panel.reveal).toBeUndefined();
+    expect(business.frame(3).party).toBe(false);
+  });
+
+  it('unlocks the first signature after the first win and keeps locked slots from changing it', () => {
+    const { business, save, shop, ids } = fixture();
+    business.menu('berry_cake', 'book');
+    expect(business.chooseSlot(0)).toContain('第一关');
+    expect(business.equip()).toContain('第一关');
+    business.settle(LEVELS[0], 0, 1, '', 'cat');
+    save.skuServedCounts.berry_cake = 1;
+    ids.add(1);
+    business.refresh();
+    business.menu('berry_cake', 'book');
+    expect(business.panel).toMatchObject({ slot: 0, picking: true, menuOrigin: 'book' });
+    expect(business.equip()).toBe('');
+    expect(business.chooseSlot(1)).toContain('甜品柜');
+    expect(business.chooseSlot(2)).toContain('饮品架');
+    expect(business.panel).toMatchObject({ slot: 0, picking: false, dish: 'berry_cake' });
+    expect(business.equip()).toBe('已换上');
+    expect(shop.dishes).toEqual(['berry_cake', null, null]);
+    expect(business.frame(0).dishes).toEqual(['berry_cake']);
   });
 
   it('does not pay for side orders or a second daily success', () => {

@@ -12,11 +12,11 @@ import type { JukeboxTab, MusicState } from '../../core/collection';
 import { drawAdModal, drawVideoBadge, type AdSession } from './adModal';
 import * as THREE from 'three';
 import { starChest } from '../../core/lobbyRewards';
-import { getStarTargets } from '../../core/levels';
+import { getStarTargets, packsDone } from '../../core/levels';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { SKU_BY_ID, type SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
-import { makeCanvas, type SafeArea } from '../../platform/index';
+import { HAS_DOM, makeCanvas, type SafeArea } from '../../platform/index';
 import type { TableThemeId } from '../look/materials';
 import type { VistaThemeId } from '../look/seasideVista';
 import type { WeatherId } from '../look/weather';
@@ -40,7 +40,7 @@ import { easeOutBack, easeOutCubic, jellyWave, SpringScalar, UiMotionController 
 import { LevelIntroController, type IntroGoalItem } from './levelIntro';
 import { TideTransition } from './tideTransition';
 import { NarratorOverlayController } from './narratorOverlay';
-import { drawDish, drawOrderCard, drawOrderIcon, orderGoals, orderIconY, remainingTrays } from './orderGoals';
+import { drawDish, drawOrderStrip, orderGoals, remainingTrays } from './orderGoals';
 
 export type { HitRegion, UiScreenId };
 export type GoalTipKind = 'pack' | 'cooler' | 'board' | 'moves' | 'stars' | `sku:${SkuId}`;
@@ -155,9 +155,9 @@ export class SalonHud {
   private goalChipCenters: Partial<Record<SkuId, [number, number]>> = {};
   private primaryGoalCenter: [number, number] = [206, 92];
   private coolerGoalCenter: [number, number] | null = null;
-  private boardGoalCenter: [number, number] | null = null;
   private moveLimitCenter: [number, number] | null = null;
   private goalHudBottomY = 122;
+  private lastStarTrackGeom: { x: number; y: number; w: number } | null = null;
   private toolsTopY = 0;
   private goalTip: {
     kind: GoalTipKind;
@@ -319,14 +319,13 @@ export class SalonHud {
 
   /** Resolves the exact live top-HUD destination coordinate (in UI logical space) for an opening goal comet token! */
   resolveIntroGoalTarget(item: IntroGoalItem): [number, number] {
-    if (item.kind === 'board') return this.boardGoalCenter ?? this.primaryGoalCenter;
     if (item.kind === 'cooler') return this.coolerGoalCenter ?? this.primaryGoalCenter;
     return item.sku && this.goalChipCenters[item.sku] || this.primaryGoalCenter;
   }
 
   private resolveGoalTipAnchor(kind: GoalTipKind): [number, number] {
     if (kind === 'board' || kind === 'cooler') {
-      const p = (kind === 'board' ? this.boardGoalCenter : this.coolerGoalCenter) ?? this.primaryGoalCenter;
+      const p = (kind === 'board' ? this.moveLimitCenter : this.coolerGoalCenter) ?? this.primaryGoalCenter;
       return [p[0], this.goalHudBottomY];
     }
     if (kind === 'moves' || kind === 'stars') {
@@ -511,12 +510,8 @@ export class SalonHud {
   }
 
   stepMotion(dt: number, st: HudRenderState): void {
-    const totalGoalNeed = Math.max(1, st.level.quotas.reduce((s, q) => s + q.need, 0));
-    const totalGoalDone = Math.min(
-      totalGoalNeed,
-      st.level.quotas.reduce((s, q) => s + Math.min(q.need, st.snap.quotaDone[q.sku] ?? 0), 0),
-    );
-    const totalCoolers = Math.max(0, st.initialBoxes);
+    const { total: totalGoalNeed, coolers: totalCoolers } = orderGoals(st.level, st.initialBoxes);
+    const totalGoalDone = packsDone(st.level, st.snap);
     const openedCoolers = totalCoolers > 0 ? Math.max(0, totalCoolers - st.snap.boxesLeft) : 0;
 
     const moved = this.motion.step(dt, {
@@ -537,6 +532,7 @@ export class SalonHud {
       hapticsOn: st.hapticsOn,
       chestFraction: starChest(st.totalStars, st.starChestTier).fraction,
       dailyCheckedCount: st.dailyCheckedDays.length,
+      starTrackGeom: this.lastStarTrackGeom,
     });
     if (moved) this.dirty = true;
   }
@@ -595,8 +591,8 @@ export class SalonHud {
   }
 
   getGoalChipScreenPos(sku: SkuId): [number, number] | null {
-    const pt = this.goalChipCenters[sku];
-    return pt ? [pt[0] * this.uiScale, pt[1] * this.uiScale] : null;
+    const pt = this.goalChipCenters[sku] ?? this.primaryGoalCenter;
+    return [pt[0] * this.uiScale, pt[1] * this.uiScale];
   }
 
   getCoolerGoalScreenPos(): [number, number] | null {
@@ -725,7 +721,8 @@ export class SalonHud {
         // The projected hand position changes with the number of board rows.
         const front = (st.handFrontY ?? this.height) / this.uiScale;
         const space = this.toolsTopY - front;
-        const below = space >= (st.tutorial?.active ? 60 : 38);
+        const teaching = st.tutorial?.active || this.narrator.isTeaching();
+        const below = !teaching && space >= 38;
         this.narrator.draw(ctx, W, H, below ? front : this.goalHudBottomY + 6, padX, this.kit,
           gameplayHits, below ? space : undefined);
       }
@@ -846,15 +843,53 @@ export class SalonHud {
     hideInteractiveChrome: boolean,
   ): void {
     const padX = Math.max(10, Math.min(14, W * 0.028));
-    this.coolerGoalCenter = this.boardGoalCenter = this.moveLimitCenter = null;
-    const rowY = Math.max(5, this.uiSafe.top + 4);
+    this.coolerGoalCenter = this.moveLimitCenter = this.lastStarTrackGeom = null;
+    const { total, coolers, details } = orderGoals(st.level, st.initialBoxes);
+    const isFtue = !!st.tutorial?.active;
+    const rowY = Math.max(HAS_DOM ? 8 : H * .115 + 4, this.uiSafe.top + 6);
     const maxBarW = Math.min(W - padX * 2, 412);
-    const barLeft = (W - maxBarW) / 2;
+    const barLeft = (W - maxBarW) * 0.5;
     const visit = st.level.visit;
-    const lvText = visit ? GUESTS[visit.guest].name + ' ' + visit.number + '/' + STAMPS_PER_GIFT
-      : st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : '第' + st.level.id + '关';
+    const lvText = visit ? GUESTS[visit.guest].name + ' ' + visit.number + '/' + STAMPS_PER_GIFT : st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
+
+    this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {
-      this.drawOrderHeader(ctx, barLeft, maxBarW, rowY, lvText, st, hits);
+      const done = packsDone(st.level, st.snap);
+      this.drawOrderHeader(ctx, barLeft, maxBarW, rowY, lvText, done, total, coolers > 0, st, hits);
+
+      // One stable position per order. Stars are a soft move target, never a loss condition.
+      const moveLimit = this.computeMoveLimit(st.level, st.snap);
+      const sc = Math.max(.88, Math.min(1.04, maxBarW / 368));
+      const pillY = rowY + Math.round(56 * sc);
+      const rowHeight = 30 * sc;
+      const rowX = barLeft + (moveLimit ? 107 : 131) * sc;
+      if (moveLimit) {
+        this.drawMoveLimitPill(ctx, barLeft, pillY, sc, moveLimit.remaining, st.clock, hits);
+        this.moveLimitCenter = [barLeft + 48 * sc, pillY + 15 * sc];
+      } else if (!isFtue && !this.intro.isBlockingBoardInput()) {
+        this.drawStarTarget(ctx, st, barLeft, pillY, sc, done < total, hits);
+      }
+      if (!isFtue && !this.intro.isBlockingBoardInput()) {
+        const space = barLeft + maxBarW - rowX;
+        if (details.length) {
+          const reveal = this.intro.getHudSlotReveal('primary');
+          const w = Math.min(space, (details.length * 66 + 10) * sc);
+          const x = rowX + (space - w) * .5;
+          ctx.save();
+          ctx.globalAlpha *= reveal;
+          drawOrderStrip(ctx, this.kit, this.skuIcons, details, x, pillY, w, rowHeight, {
+            done: sku => this.motion.getDisplayedSkuDone(sku, st.snap.quotaDone[sku] ?? 0),
+            bounce: sku => this.motion.getButtonScale('goal_tip:sku:' + sku)[0] *
+              (1 + .16 * jellyWave(this.motion.getSkuCardBounce(sku), 2.3, 4.4)),
+            onSlot: (sku, cx, width) => {
+              this.goalChipCenters[sku] = [cx, pillY + rowHeight / 2];
+              if (reveal > .5) hits.push({ id: 'goal_tip', payload: `sku:${sku}`, x: cx - width / 2, y: pillY - 2, w: width, h: rowHeight + 6 });
+            },
+          });
+          ctx.restore();
+        }
+        this.goalHudBottomY = pillY + rowHeight;
+      }
     }
 
     // FTUE On-Board Glow & Drag Arc cleanly faded (NEVER hard-blinks!)
@@ -998,8 +1033,13 @@ export class SalonHud {
       ctx.save();
       ctx.globalAlpha *= 1 - dockSoften * .5;
       this.kit.drawPill(ctx, 'pill_secondary_cream', x, cy - btnH * .41, w, btnH * .82, .32);
-      drawRoundedText(ctx, '托盘固定，可自由撤回', x + w * .5, cy, {
-        weight: 900, size: 15, color: '#5a3d29', maxWidth: w * .9,
+      if (st.level.clearBoard) {
+        drawRoundedText(ctx, `清空桌面 · 桌上 ${remainingTrays(st.snap)} 盘`, x + w * .5, cy - btnH * .15, {
+          weight: 900, size: 15, color: '#5a3d29', maxWidth: w * .9,
+        });
+      }
+      drawRoundedText(ctx, '托盘固定，可自由撤回', x + w * .5, cy + (st.level.clearBoard ? btnH * .13 : 0), {
+        weight: 800, size: 12, color: '#17695d', maxWidth: w * .9,
       });
       ctx.restore();
     }
@@ -1207,11 +1247,10 @@ export class SalonHud {
     hits.push({ id: 'goal_tip', x: x - 4, y: y - 4, w: w + 8, h: h + 8, payload: 'moves' });
   }
 
-  private drawStarTarget(ctx: CanvasRenderingContext2D, st: HudRenderState, x: number, y: number, s: number, hits: HitRegion[]): void {
+  private drawStarTarget(ctx: CanvasRenderingContext2D, st: HudRenderState, x: number, y: number, s: number, needTray: boolean, hits: HitRegion[]): void {
     const { par3, par2 } = getStarTargets(st.level);
     const moves = st.snap.moves;
     // A hammer or wand can finish the last cooler without another placement.
-    const needTray = st.level.quotas.some(q => (st.snap.quotaDone[q.sku] ?? 0) < q.need);
     const nextMove = moves + (needTray ? 1 : 0);
     const stars = nextMove <= par3 ? 3 : nextMove <= par2 ? 2 : 1;
     // Unlimited orders show steps taken, never a countdown that sounds like a loss condition.
@@ -1238,16 +1277,104 @@ export class SalonHud {
     drawDish(ctx, this.kit, this.skuIcons, sku, cx, cy, sz);
   }
 
+  /** Hand-painted NB3 recessed toasted-sand clay groove + mathematically concentric spring-animated tiled striped fill! */
+  private drawNb3ProgressTrack(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frac: number,
+    trailFrac?: number,
+  ): void {
+    this.kit.drawProgressTrack(ctx, x, y, w, h);
+    const { ix, iy, iw, ih } = this.kit.getProgressInnerRect(x, y, w, h);
+
+    const clamped = Math.max(0, Math.min(1, frac));
+    const trail = Math.max(0, Math.min(1, trailFrac ?? clamped));
+
+    // Luminous sunlit honey-mint catch-up trail when bar is actively springing forward or back!
+    if (trail > clamped + 0.012 && trail > 0.02) {
+      const tw = Math.min(iw, Math.max(ih, iw * trail));
+      ctx.save();
+      roundRectPath(ctx, ix, iy, tw, ih, ih * 0.5);
+      ctx.fillStyle = 'rgba(255, 232, 134, 0.78)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (clamped > 0.012) {
+      const fillW = Math.min(iw, Math.max(ih, iw * clamped));
+      this.kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', ix, iy, fillW, ih);
+
+      // Soft glossy pearl highlight at the leading tip while moving or near full
+      if (Math.abs(trail - clamped) > 0.008 || clamped > 0.96) {
+        ctx.save();
+        const tipX = ix + fillW - ih * 0.45;
+        const tipY = iy + ih * 0.5;
+        const g = ctx.createRadialGradient(tipX, tipY, 0.5, tipX, tipY, ih * 0.95);
+        g.addColorStop(0, 'rgba(255, 254, 240, 0.92)');
+        g.addColorStop(1, 'rgba(255, 254, 240, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, ih * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  /** Hand-painted NB3 recessed sand stamp wells (`hud_bplus_dot_empty`) & Q-bouncy emerald check seals (`icon_check_green`). */
+  private drawNb3StampDots(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    y: number,
+    total: number,
+    done: number,
+    dotSz: number,
+    gap: number,
+    popTimers?: readonly number[],
+  ): void {
+    const show = Math.min(5, total);
+    const totalW = show * dotSz + Math.max(0, show - 1) * gap;
+    const startX = centerX - totalW * 0.5 + dotSz * 0.5;
+    for (let i = 0; i < show; i++) {
+      const dx = startX + i * (dotSz + gap);
+      if (i < done) {
+        const pt = popTimers?.[i] ?? 1;
+        const popSc = pt < 1 ? 1 + jellyWave(pt, 2.2, 4.0) * 0.52 : 1;
+        const sz = (dotSz + 1.8) * popSc;
+        this.kit.drawContain(ctx, 'icon_check_green', dx, y, sz, sz);
+      } else {
+        this.kit.drawContain(ctx, 'hud_bplus_dot_empty', dx, y, dotSz, dotSz);
+      }
+    }
+  }
+
+  // ── Production Open-Sky Floating Island Top HUD (Bespoke NB3 Scheme B+, 100% Locked Native Aspect Ratios) ──
   private drawOrderHeader(
-    ctx: CanvasRenderingContext2D, barLeft: number, barW: number, rowY: number, lvText: string,
-    st: HudRenderState, hits: HitRegion[],
+    ctx: CanvasRenderingContext2D,
+    barLeft: number,
+    barW: number,
+    rowY: number,
+    lvText: string,
+    doneAll: number,
+    needAll: number,
+    hasCoolers: boolean,
+    st: HudRenderState,
+    hits: HitRegion[],
   ): void {
     const t = st.clock;
-    const bob0 = Math.sin(t * 1.75) * .75;
-    const bob1 = Math.sin(t * 1.75 + 1.35) * .75;
-    const s = Math.min(1.06, barW / 354);
-    const rowH = 34 * s;
-    const cy = rowY + rowH / 2;
+    const bob0 = Math.sin(t * 1.75) * 1.05;
+    const bob1 = Math.sin(t * 1.75 + 1.35) * 1.15;
+    const bob2 = Math.sin(t * 1.75 + 2.7) * 1.15;
+    const bob3 = Math.sin(t * 1.75 + 4.0) * 1.05;
+    const iconSway = Math.sin(t * 2.15) * 0.04;
+    const sparklePulse = 0.72 + 0.28 * Math.sin(t * 3.6);
+
+    const s = Math.max(0.88, Math.min(1.08, barW / 354));
+    const rowH = 48 * s;
+    const cy = rowY + rowH * 0.5;
 
     // 1. Hand-painted plump beach-pebble Pause button (locked native 162x127 ratio, playful -2.5° tilt + Q-bounce press!)
     const pauseH = 30 * s;
@@ -1312,63 +1439,166 @@ export class SalonHud {
     );
     ctx.restore();
 
-    const statusX = lvX + lvW + 9 * s;
-    const statusY = cy - 15 * s;
-    const limit = this.computeMoveLimit(st.level, st.snap);
-    if (limit) {
-      this.drawMoveLimitPill(ctx, statusX, statusY, s, limit.remaining, t, hits);
-      this.moveLimitCenter = [statusX + 48 * s, cy];
-    } else if (st.level.id !== 1 && !st.tutorial?.active && !this.intro.isBlockingBoardInput()) {
-      this.drawStarTarget(ctx, st, statusX, statusY, s, hits);
+    const goalsStartX = lvX + lvW + 10 * s;
+    const availW = Math.max(120, barLeft + barW - goalsStartX);
+    const cardGap = 11 * s;
+
+    const mintAsp = this.kit.aspect('hud_bplus_goal_mint');
+    const yellowAsp = hasCoolers ? this.kit.aspect('hud_bplus_goal_yellow') : 0;
+    const cardH = hasCoolers ? Math.min(48.5 * s, (availW - cardGap) / (mintAsp + yellowAsp))
+      : Math.min(50 * s, (availW - 8) / mintAsp);
+    const leftW = cardH * mintAsp;
+    const rightW = cardH * yellowAsp;
+    const lx = goalsStartX + (availW - leftW - (hasCoolers ? rightW + cardGap : 0)) * .5;
+    // ── Left Card: Bespoke Hand-Painted Mint Wave Cup Goal (Smooth Spring Bar + Star Milestone Pops!) ──
+    const lCx = lx + leftW * 0.5;
+    const lCy = cy - 0.5 + bob2;
+    const dispDone = this.motion.getDisplayedGoalDone(doneAll);
+    const smoothFrac = Math.max(0, Math.min(1, this.motion.goalFrac.value));
+    const trailFrac = Math.max(0, Math.min(1, this.motion.goalTrailFrac));
+    const gWave = this.motion.goalCardBounceT < 1 ? jellyWave(this.motion.goalCardBounceT, 2.3, 4.4) : 0;
+    const numPop = this.motion.goalNumberPopT < 1 ? 1 + Math.max(0, jellyWave(this.motion.goalNumberPopT, 2.0, 4.2)) * 0.24 : 1;
+
+    const primReveal = this.intro.getHudSlotReveal('primary');
+    ctx.save();
+    ctx.translate(lCx, lCy);
+    ctx.scale(...this.motion.getButtonScale('goal_tip:pack'));
+    ctx.rotate(-0.018);
+    ctx.scale(1 + gWave * 0.11, 1 - gWave * 0.13);
+    ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+    this.kit.draw(ctx, 'hud_bplus_goal_mint', -leftW * 0.5, -cardH * 0.5, leftW, cardH);
+    ctx.shadowColor = 'transparent';
+
+    if (primReveal < 0.99) {
+      this.drawWaitingGoalDashedInset(ctx, leftW, cardH, 1 - primReveal, t);
     }
 
-    const orders = orderGoals(st.level, st.initialBoxes);
-    const y = rowY + rowH + 6 * s;
-    // Keep every tap target outside the WeChat capsule, even on a 320 px screen.
-    const aboveCapsule = y < this.uiH * .115;
-    const span = aboveCapsule ? this.uiW * .675 - barLeft : barW;
-    const pitch = Math.min(61 * s, span / Math.max(1, orders.length));
-    const gap = Math.min(5 * s, pitch * .08);
-    const h = Math.max(46, Math.min(56 * s, this.uiH * .14 - y));
-    const startX = aboveCapsule ? barLeft : barLeft + (span - pitch * orders.length) / 2;
-    const centerY = y + h / 2;
-    this.goalHudBottomY = y + h;
-    orders.forEach((item, index) => {
-      const x = startX + pitch * (index + .5);
-      const anchor: [number, number] = [x, orderIconY(centerY, h)];
-      const sku = item.sku;
-      if (!index) this.primaryGoalCenter = anchor;
-      let done: number;
-      let bounce: number;
-      if (sku) {
-        this.goalChipCenters[sku] = anchor;
-        done = this.motion.getDisplayedSkuDone(sku, Math.min(item.count, st.snap.quotaDone[sku] ?? 0));
-        bounce = this.motion.getSkuCardBounce(sku);
-      } else if (item.kind === 'cooler') {
-        this.coolerGoalCenter = anchor;
-        done = this.motion.getDisplayedCoolersOpened(Math.max(0, st.initialBoxes - st.snap.boxesLeft));
-        bounce = this.motion.coolerCardBounceT;
-      } else {
-        this.boardGoalCenter = anchor;
-        done = Number(!remainingTrays(st.snap));
-        bounce = this.motion.boardCardBounceT;
+    const pX = -leftW * 0.5 + 34 * s;
+    const pW = leftW - 44 * s;
+    const progY = 4.5 * s;
+    const progH = 11.5 * s;
+    this.lastStarTrackGeom = { x: lCx + pX, y: lCy + progY + progH * 0.5, w: pW };
+
+    if (primReveal > 0.01) {
+      const revScale = 0.84 + 0.16 * easeOutBack(primReveal, 1.3);
+      ctx.save();
+      ctx.globalAlpha *= primReveal;
+      ctx.scale(revScale, revScale);
+
+      drawRoundedText(ctx, `${hasCoolers ? '' : '打包  '}${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+        weight: 900,
+        size: (hasCoolers ? 16 : 14.8) * s * numPop, maxWidth: pW + 6 * s,
+        color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
+        strokeColor: '#fffdf4',
+        strokeWidth: 2.2,
+      });
+
+      this.drawNb3ProgressTrack(ctx, pX, progY, pW, progH, smoothFrac, trailFrac);
+      for (let i = 0; i < this.motion.starPopT.length; i++) {
+        const u = this.motion.starPopT[i];
+        if (u >= 1) continue;
+        const size = s * (10 + 7 * Math.sin(Math.PI * u));
+        ctx.save();
+        ctx.globalAlpha *= 1 - u * u;
+        this.kit.drawContain(ctx, 'vfx_pt_star_gold', pX + pW * this.motion.starThresholds[i], progY + progH * .5, size, size);
+        ctx.restore();
       }
-      // Only the large row is visible before launch. Each smaller ticket appears
-      // independently when the matching emblem lands, and never changes position.
-      const reveal = this.intro.getHudSlotReveal(item.key);
-      if (reveal > .001) {
-        const pop = 1 + .12 * jellyWave(bounce, 2.3, 4.4);
-        this.motion.withButtonTransform(ctx, 'goal_tip:' + item.key, x, centerY, () => {
-          ctx.save();
-          ctx.globalAlpha *= reveal;
-          drawOrderCard(ctx, this.kit, this.skuIcons, item, x, centerY, pitch - gap, h, done);
-          ctx.restore();
-        }, pop);
-      }
-      if (reveal > .5 && !this.intro.isBlockingBoardInput()) {
-        hits.push({ id: 'goal_tip', payload: item.key, x: x - pitch / 2, y, w: pitch, h });
-      }
+
+      ctx.save();
+      ctx.translate(-leftW * 0.5 + (hasCoolers ? 14.5 : 12) * s, -2 * s);
+      ctx.rotate(-0.07 + iconSway + gWave * 0.22);
+      ctx.scale(1 + Math.max(0, gWave) * 0.22, 1 + Math.max(0, gWave) * 0.22);
+      ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      this.kit.drawContain(ctx, 'icon_goal_cocktail', 0, 0, (hasCoolers ? 46 : 52) * s, (hasCoolers ? 38 : 42) * s);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha *= sparklePulse;
+      this.kit.drawContain(ctx, 'vfx_pt_star_gold', -leftW * 0.5 + 27 * s, -cardH * 0.40, 10 * s, 10 * s);
+      ctx.restore();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    this.primaryGoalCenter = [lCx, lCy];
+    if (primReveal > .5) hits.push({
+      id: 'goal_tip', payload: 'pack', x: lx - 4, y: rowY - 3, w: leftW + 8, h: rowH + 4,
     });
+
+    if (hasCoolers) {
+      // ── Right Card: Bespoke Hand-Painted Golden Sand Wave Cooler Goal (Q-bouncy Arrival + Check Slam!) ──
+      const rx = lx + leftW + cardGap;
+      const rCx = rx + rightW * 0.5;
+      const rCy = cy + 1.0 + bob3;
+      const totalCoolers = Math.max(1, st.initialBoxes);
+      const realOpened = Math.max(0, totalCoolers - st.snap.boxesLeft);
+      const openedCoolers = this.motion.getDisplayedCoolersOpened(realOpened);
+      const cWave = this.motion.coolerCardBounceT < 1 ? jellyWave(this.motion.coolerCardBounceT, 2.3, 4.4) : 0;
+      const coolerReveal = this.intro.getHudSlotReveal('cooler');
+      this.coolerGoalCenter = [rCx, rCy];
+
+      ctx.save();
+      ctx.translate(rCx, rCy);
+      ctx.scale(...this.motion.getButtonScale('goal_tip:cooler'));
+      ctx.rotate(0.024 + cWave * 0.08);
+      ctx.scale(1 + cWave * 0.12, 1 - cWave * 0.14);
+      ctx.shadowColor = 'rgba(38, 92, 128, 0.20)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      this.kit.draw(ctx, 'hud_bplus_goal_yellow', -rightW * 0.5, -cardH * 0.5, rightW, cardH);
+      ctx.shadowColor = 'transparent';
+
+      if (coolerReveal < 0.99) {
+        this.drawWaitingGoalDashedInset(ctx, rightW, cardH, 1 - coolerReveal, t + 1.2);
+      }
+
+      if (coolerReveal > 0.01) {
+        const revScale = 0.84 + 0.16 * easeOutBack(coolerReveal, 1.3);
+        ctx.save();
+        ctx.globalAlpha *= coolerReveal;
+        ctx.scale(revScale, revScale);
+
+        const rTx = 12 * s;
+        drawRoundedText(ctx, `${openedCoolers} / ${totalCoolers}`, rTx, -7.5 * s, {
+          weight: 900,
+          size: 16 * s * (1 + Math.max(0, cWave) * 0.18),
+          color: openedCoolers >= totalCoolers ? '#1d9680' : '#5a3d29',
+          strokeColor: '#fffdf4',
+          strokeWidth: 2.2,
+        });
+
+        this.drawNb3StampDots(
+          ctx,
+          rTx,
+          10.5 * s,
+          Math.min(4, totalCoolers),
+          openedCoolers,
+          12.2 * s,
+          4.4 * s,
+          this.motion.coolerDotPopT,
+        );
+
+        // Generous 38x32px Beach Cooler POPPING OUT past the left shoulder with playful tilt!
+        ctx.save();
+        ctx.translate(-rightW * 0.5 + 9 * s, -4 * s);
+        ctx.rotate(0.095 - iconSway - cWave * 0.26);
+        ctx.scale(1 + Math.max(0, cWave) * 0.22, 1 + Math.max(0, cWave) * 0.22);
+        ctx.shadowColor = 'rgba(72, 46, 26, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        this.kit.drawContain(ctx, 'icon_goal_cooler', 0, 0, 42 * s, 32 * s);
+        ctx.restore();
+        ctx.restore();
+      }
+      ctx.restore();
+      if (coolerReveal > .5) hits.push({
+        id: 'goal_tip', payload: 'cooler', x: rx - 4, y: rowY - 3, w: rightW + 8, h: rowH + 4,
+      });
+    }
   }
 
   /** Renders a concise, ACNH-styled interactive Goal Tips popover with colored & gently Q-bouncing rich-text keywords! */
@@ -1409,7 +1639,7 @@ export class SalonHud {
     let borderCol = '#7fd2c0';
     let badgeBg = '#24b49f';
     let wellBg = '#e4f8f3';
-    let iconMode: { type: 'sprite'; id: BrimSpriteId } | { type: 'sku'; sku: SkuId } | { type: 'hourglass' | 'board' } = { type: 'board' };
+    let iconMode: { type: 'sprite'; id: BrimSpriteId } | { type: 'sku'; sku: SkuId } | { type: 'hourglass' } = { type: 'sprite', id: 'icon_goal_cocktail' };
 
     if (tip.kind === 'cooler') {
       title = '绑带海滩冰桶';
@@ -1438,8 +1668,16 @@ export class SalonHud {
       badgeBg = '#e45848';
       wellBg = '#fde8e2';
       iconMode = { type: 'hourglass' };
-    } else if (tip.kind.startsWith('sku:') || (tip.kind === 'pack' && st.level.quotas.length)) {
-      const sku = tip.kind === 'pack' ? st.level.quotas[0].sku : tip.kind.slice(4) as SkuId;
+    } else if (tip.kind === 'pack') {
+      const { total, details } = orderGoals(st.level, st.initialBoxes);
+      const done = this.motion.getDisplayedGoalDone(packsDone(st.level, st.snap));
+      title = '打包餐盒';
+      badgeText = `${done}/${total} 盒`;
+      richCopy = details.length
+        ? '同款上下左右相邻，{amber:6 份}装一盒。\n只统计订单还需要的餐盒。'
+        : '上下左右相邻的同款凑满{amber:6 份}。\n{teal:任意品种}装满一盒都算！';
+    } else if (tip.kind.startsWith('sku:')) {
+      const sku = tip.kind.slice(4) as SkuId;
       const meta = SKU_BY_ID[sku];
       const q = st.level.quotas.find((it) => it.sku === sku);
       const need = q?.need ?? 1;
@@ -1531,8 +1769,6 @@ export class SalonHud {
 
     if (iconMode.type === 'sprite') {
       this.kit.drawContain(ctx, iconMode.id, wellCx, wellCy, 36 * s, 32 * s);
-    } else if (iconMode.type === 'board') {
-      drawOrderIcon(ctx, this.kit, this.skuIcons, { kind: 'board' }, wellCx, wellCy, 36 * s);
     } else if (iconMode.type === 'sku') {
       this.drawSkuPortrait(ctx, iconMode.sku, wellCx, wellCy, 36 * s);
     } else {
@@ -1607,6 +1843,32 @@ export class SalonHud {
         h: cardH + ptrH,
       });
     }
+  }
+
+  /** Renders the crisp ACNH dashed waiting-socket state inside top goal islands while opening tokens are en route! */
+  private drawWaitingGoalDashedInset(
+    ctx: CanvasRenderingContext2D,
+    cardW: number,
+    cardH: number,
+    alpha: number,
+    clock: number,
+  ): void {
+    if (alpha <= 0.01) return;
+    const padX = Math.max(7, cardW * 0.075);
+    const padY = Math.max(6, cardH * 0.14);
+    const iw = cardW - padX * 2;
+    const ih = cardH - padY * 2 - 4;
+    const pulse = 0.65 + 0.35 * Math.sin(clock * 4.8);
+    ctx.save();
+    ctx.globalAlpha *= alpha * (0.68 + 0.28 * pulse);
+    ctx.strokeStyle = '#c8aa80';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -clock * 10;
+    roundRectPath(ctx, -iw * 0.5, -ih * 0.5 - 2, iw, ih, ih * 0.46);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   // ── U03A: On-Board FTUE Glowing Target Slot + Animated Dashed Drag Arc (faded smoothly, narrator is in NarratorOverlay!) ──

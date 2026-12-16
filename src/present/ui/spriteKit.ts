@@ -1,16 +1,19 @@
 // 《满杯海风》 (Brim & Breeze) NB3 Reusable Sprite Kit & Real Rounded Typography Helpers
-// Loads all 106 Google AI Studio Nano Banana 3 native RGBA sprites (inline @2x WebP)
+// Loads the shared and shop RGBA sprite sets (inline @2x WebP)
 // and provides crisp 3-slice, 9-slice, horizontal tiling, and live BrimBreezeRounded text rendering.
 
 import {
   BRIM_SPRITE_META,
   BRIM_SPRITE_URIS,
-  type BrimSpriteId,
+  type BrimSpriteId as BaseSpriteId,
 } from '../../assets/brimBreezeSprites';
+import { SHOP_SPRITE_META, SHOP_SPRITE_URIS, type ShopSpriteId } from '../../assets/shopSprites';
 import type { SkuId } from '../../core/skus';
 import { G } from '../../platform/index';
 
-export type { BrimSpriteId };
+export type BrimSpriteId = BaseSpriteId | ShopSpriteId;
+const spriteMeta = { ...BRIM_SPRITE_META, ...SHOP_SPRITE_META };
+const spriteUris = { ...BRIM_SPRITE_URIS, ...SHOP_SPRITE_URIS };
 
 export const SKU_NB3_SPRITE: Partial<Record<SkuId, BrimSpriteId>> = {
   rose_martini: 'sku_rose_martini',
@@ -275,7 +278,7 @@ export class BrimSpriteKit {
 
   constructor(onDirty: () => void) {
     this.onDirty = onDirty;
-    const entries = Object.entries(BRIM_SPRITE_URIS) as Array<[BrimSpriteId, string]>;
+    const entries = Object.entries(spriteUris) as Array<[BrimSpriteId, string]>;
     this.total = entries.length;
     const ImgCtor = G.Image || Image;
 
@@ -311,7 +314,7 @@ export class BrimSpriteKit {
   }
 
   aspect(id: BrimSpriteId): number {
-    const meta = BRIM_SPRITE_META[id];
+    const meta = spriteMeta[id];
     return meta ? meta.w / Math.max(1, meta.h) : 1;
   }
 

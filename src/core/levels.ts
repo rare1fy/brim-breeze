@@ -13,9 +13,24 @@ import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type NewDish } from './skus';
 import { GUESTS, REGULARS, STAMPS_PER_GIFT, visitMenu, type Visit } from './regulars';
 import { Rng } from './rng';
 import { AD_LOCK } from './types';
-import type { DifficultyTier, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
+import type { DifficultyTier, GameSnapshot, LevelArchetype, LevelDef, LevelWave, PresetTray, QuotaTarget, ToolId } from './types';
 
 export const TOTAL_LEVELS = 100;
+
+/** Side orders reuse campaign layouts, and custom boards can reuse their IDs. */
+export function usesPackTotal(level: LevelDef): boolean {
+  return level.goalMode === 'total' && level.id >= 1 && level.id <= TOTAL_LEVELS &&
+    !level.strictScript && !level.clearBoard && !level.visit && !level.tasting;
+}
+
+export function packTarget(level: LevelDef): number {
+  return level.quotas.reduce((n, q) => n + q.need, 0);
+}
+
+export function packsDone(level: LevelDef, snap: Pick<GameSnapshot, 'quotaDone' | 'totalPacks'>): number {
+  if (usesPackTotal(level)) return Math.min(packTarget(level), snap.totalPacks);
+  return level.quotas.reduce((n, q) => n + Math.min(q.need, snap.quotaDone[q.sku] ?? 0), 0);
+}
 
 /** Keep the pilot confined to the first 20 levels. Chapters are still five levels long. */
 export function getDifficultyForLevel(id: number): DifficultyTier {
@@ -84,7 +99,7 @@ const ARCHETYPE_TIPS: Record<LevelArchetype, readonly string[]> = {
 
 /** Shared by the live move counter and settlement. */
 export function getStarTargets(level: LevelDef): { par2: number; par3: number } {
-  const totalBoxes = Math.max(4, level.quotas.reduce((s, q) => s + q.need, 0));
+  const totalBoxes = Math.max(4, packTarget(level));
   const par3 = level.parMoves ?? Math.round(totalBoxes * 2.1 + 3);
   const par2 = Math.max(par3 + 3, Math.round(par3 * 1.32));
   return { par2, par3 };
@@ -1860,7 +1875,9 @@ function buildAll100Levels(): LevelDef[] {
       list[i] = { ...list[i], parMoves: cal };
     }
   }
-  return list.map(rotateMenu);
+  return list.map(rotateMenu).map(level =>
+    level.strictScript || level.clearBoard ? level : { ...level, goalMode: 'total' },
+  );
 }
 
 export const LEVELS: readonly LevelDef[] = buildAll100Levels();
@@ -1870,6 +1887,7 @@ function sideOrderTemplate(id: 1 | 2 | 6): LevelDef {
   const base = LEVELS[id - 1];
   return {
     ...base,
+    goalMode: 'recipe',
     quotas: base.quotas.map((q, i) => ({ ...q, need: id === 6 && i === 0 ? 3 : 2 })),
     parMoves: { 1: 7, 2: 11, 6: 14 }[id],
   };

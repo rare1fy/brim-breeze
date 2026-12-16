@@ -81,8 +81,14 @@ export interface ShopPanel extends Pick<ShopSave, 'shells' | 'built' | 'dishes' 
   party: boolean;
   income: number;
   incomeNote: string;
+  winsBefore: number;
   suggestion: string;
-  notice: string;
+  goal?: Project;
+  canBuild: boolean;
+  hasGift: boolean;
+  rewardsOpen: boolean;
+  reveal?: { project: Project; elapsed: number; upgraded: boolean };
+  menuOrigin?: 'book' | 'build' | 'catalog';
   bonds: Record<GuestAnimalId, string>;
 }
 

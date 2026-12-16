@@ -43,7 +43,7 @@ it('rotates through six daily boards with a free three-star route on every deal'
 }, 20000);
 
 const tightBoard: LevelDef = {
-  ...LEVELS[0], seed: 1, rows: 1, cols: 2, layout: [[0, 0]], assistBias: 0,
+  ...LEVELS[0], goalMode: 'recipe', seed: 1, rows: 1, cols: 2, layout: [[0, 0]], assistBias: 0,
   presets: [{ row: 0, col: 0, items: Array(5).fill('rose_martini') }],
   scriptedDeals: [[['berry_cake'], ['berry_cake'], ['berry_cake']]],
   waves: [{ ...LEVELS[0].waves![0], outputMax: 1, outputNum: [3, 3] }],

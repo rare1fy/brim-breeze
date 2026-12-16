@@ -3,7 +3,7 @@ import { GUESTS, REGULARS, STAMPS_PER_GIFT } from './core/regulars';
 import { SKU_BY_ID, SKU_LIST, type SkuId } from './core/skus';
 import type { LevelDef } from './core/types';
 import {
-  buyProject, equipDish, FACILITIES, mastery, prerequisite, SHOP_NAMES, shopIncome, slotOpen,
+  buyProject, equipDish, FACILITIES, mastery, prerequisite, shopIncome, slotOpen,
   type Facility, type ShopPanel, type ShopProgress, type ShopSave, type ShopView,
 } from './core/shop';
 
@@ -32,7 +32,8 @@ export class SeasideBusiness {
     this.panel = {
       page: 'lobby', tier: 1, shells, built, dishes, gifts, selection: 'umbrella', style: 0, slot: 0,
       dish: 'berry_cake', guest: 'red_panda', intro: 0, picking: false, catalog: false,
-      party: false, income: 0, incomeNote: '', suggestion: '', notice: '', bonds: {} as ShopPanel['bonds'],
+      party: false, income: 0, incomeNote: '', winsBefore: completed.size, suggestion: '', canBuild: false,
+      hasGift: false, rewardsOpen: false, bonds: {} as ShopPanel['bonds'],
     };
     this.view = this.compose();
   }
@@ -49,15 +50,15 @@ export class SeasideBusiness {
     const s = this.store;
     const wins = this.orderCount();
     p.shells = s.shells;
+    p.hasGift = !!s.pendingGift;
     p.tier = shopTier(s.built, wins);
     const next = this.recommended();
-    const goal = next && wins >= next.level && next.price <= s.shells;
-    p.suggestion = goal ? '可以添置' + next.name + '啦！' : next && wins >= next.level
-      ? next.name + '还差 ' + (next.price - s.shells) + ' 贝壳' : '';
-    p.notice = this.partyTime > 0 ? SHOP_NAMES[p.tier - 1] + ' · 开店庆典'
-      : wins === 5 && !this.player.guestBook.stamps.red_panda ? '阿栗来信了，去常客手册接单吧'
-      : goal ? p.suggestion : '';
-    p.party = this.partyTime > 0;
+    p.goal = next;
+    p.canBuild = !!next && wins >= next.level && next.price <= s.shells;
+    p.suggestion = !next ? '全部装修完成' : p.canBuild ? '可以装修' + next.name + '啦！'
+      : wins < next.level ? '再通关 ' + (next.level - wins) + ' 关解锁' + next.name
+      : next.name + '还差 ' + (next.price - s.shells) + ' 贝壳';
+    p.party = p.page === 'lobby' && (this.partyTime > 0 || !!p.reveal);
     const built = p.page === 'intro' ? {} : { ...s.built };
     if (p.page === 'build') {
       built[p.selection] = p.style;
@@ -86,6 +87,11 @@ export class SeasideBusiness {
   refresh() { this.view = this.compose(); }
 
   frame(dt: number) {
+    const p = this.panel;
+    if (p.reveal && p.page === 'lobby' && (p.reveal.elapsed += dt) >= 2.8) {
+      p.reveal = undefined;
+      this.refresh();
+    }
     if (this.partyTime > 0 && this.panel.page === 'lobby') {
       this.partyTime -= dt;
       if (this.partyTime <= 0) this.refresh();
@@ -104,6 +110,7 @@ export class SeasideBusiness {
     const s = this.store;
     p.income = 0;
     p.incomeNote = '';
+    p.winsBefore = this.orderCount();
     if (level.visit || level.tasting) return;
     if (level.id === 999) {
       if (date !== this.player.dailyLastDate) {
@@ -125,10 +132,12 @@ export class SeasideBusiness {
   }
 
   /** Returning from a fifth order shows one keepsake handover, even after a restart. */
-  home() {
+  home(showGift = true) {
     const p = this.panel;
-    p.picking = p.catalog = false;
-    if (this.store.pendingGift) {
+    p.picking = p.catalog = p.rewardsOpen = false;
+    p.menuOrigin = undefined;
+    p.reveal = undefined;
+    if (showGift && this.store.pendingGift) {
       p.guest = this.store.pendingGift;
       p.page = 'guest';
     } else p.page = 'lobby';
@@ -142,13 +151,16 @@ export class SeasideBusiness {
     if (!s.gifts.includes(id)) s.gifts.push(id);
     if (id === 'red_panda') s.giftDay = this.orderCount();
     this.player.guestBook.display = id;
-    s.pendingGift = undefined;
-    this.home();
+    s.pendingGift = REGULARS.find(other =>
+      this.player.guestBook.stamps[other] === STAMPS_PER_GIFT && !s.gifts.includes(other));
+    this.home(false);
     return GUESTS[id].thanks;
   }
 
   browse(id?: Facility) {
     const p = this.panel;
+    p.reveal = undefined;
+    p.menuOrigin = undefined;
     p.page = 'build';
     p.picking = p.catalog = false;
     p.selection = id ?? this.recommended()?.id ?? 'umbrella';
@@ -159,6 +171,7 @@ export class SeasideBusiness {
   purchase() {
     const p = this.panel;
     const f = project(p.selection);
+    if (p.built[f.id] === p.style) return '已换上';
     if (this.orderCount() < f.level) return '通关 ' + f.level + ' 关后解锁';
     const need = prerequisite(f.id, p.built);
     if (need) {
@@ -168,19 +181,27 @@ export class SeasideBusiness {
     const first = p.built[f.id] == null;
     const before = p.tier;
     if (!buyProject(this.store, f, p.style, this.orderCount())) return '还差 ' + (f.price - p.shells) + ' 贝壳';
-    if (first && shopTier(p.built, this.orderCount()) > before) this.celebrate();
-    this.home();
+    const upgraded = first && shopTier(p.built, this.orderCount()) > before;
+    if (upgraded) this.celebrate();
+    this.home(false);
+    if (first) {
+      p.reveal = { project: f, elapsed: 0, upgraded };
+      this.refresh();
+    }
     return '';
   }
 
-  menu(id?: SkuId) {
+  menu(id?: SkuId, origin?: ShopPanel['menuOrigin']) {
     const p = this.panel;
+    p.reveal = undefined;
+    p.menuOrigin = origin;
     p.page = 'menu';
     p.picking = p.catalog = false;
     const occupied = id ? p.dishes.indexOf(id) : -1;
-    p.slot = occupied < 0 ? 0 : occupied;
+    const free = p.dishes.findIndex((item,i) => !item && slotOpen(i, p.built, this.orderCount()));
+    p.slot = occupied >= 0 ? occupied : Math.max(0, free);
     p.dish = id ?? p.dishes[p.slot] ?? SKU_LIST.find(s => this.player.skuServedCounts[s.id] > 0)?.id ?? 'berry_cake';
-    p.picking = !!id && occupied < 0;
+    p.picking = !!id && occupied < 0 && slotOpen(p.slot, p.built, this.orderCount());
     this.refresh();
   }
 
@@ -197,6 +218,7 @@ export class SeasideBusiness {
   equip() {
     const p = this.panel;
     if (!this.orderCount()) return '先完成第一关';
+    if (p.dishes[p.slot] === p.dish) return '已换上';
     if (!equipDish(this.store, p.slot, p.dish, this.orderCount(), this.player.skuServedCounts)) return '在主线或每日挑战中打包这道美食';
     p.picking = false;
     this.refresh();

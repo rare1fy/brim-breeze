@@ -14,12 +14,18 @@ import {
   type BrimSpriteKit,
 } from './spriteKit';
 import { easeOutBack, easeOutCubic, easeOutQuart, jellyWave } from './uiMotion';
-import { drawOrderCard, drawOrderIcon, orderGoals, orderIconY, type OrderGoal } from './orderGoals';
+import { drawOrderStrip, orderGoals } from './orderGoals';
 
 export type IntroTier = 'normal' | 'hard' | 'super_hard';
 export type IntroPhase = 'idle' | 'enter' | 'hold' | 'fly' | 'done';
 
-export interface IntroGoalItem extends OrderGoal {
+export interface IntroGoalItem {
+  key: 'primary' | 'cooler';
+  kind: 'pack' | 'cooler';
+  sku?: SkuId;
+  count: number;
+  label: string;
+  horizonTheme: 'sky_mint' | 'sand_gold';
   trailColorA: string;
   trailColorB: string;
   // Screen-space card center recorded during draw so flight launches from the EXACT pixel of the card!
@@ -126,6 +132,8 @@ export class LevelIntroController {
   chapter = 1;
   subtitle = '';
   moveLimitTotal: number | null = null;
+  orderDetails: LevelDef['quotas'] = [];
+  clearBoard = false;
   clock = 0;
   phaseT = 0;
   totalT = 0;
@@ -138,7 +146,7 @@ export class LevelIntroController {
   private blurEnv = 0;
   private bannerExitT = 0; // 0 = visible, 1 = gracefully dissolved
   private stampFired = false;
-  private readonly slotReveal = new Map<string, number>(); // 0 = hidden, 1 = full active HUD card
+  private readonly slotReveal = new Map<string, number>(); // 0 = waiting dashed slot, 1 = full active HUD card
   private readonly slotLanded = new Set<string>();
 
   callbacks: LevelIntroCallbacks = {};
@@ -165,7 +173,7 @@ export class LevelIntroController {
     return false;
   }
 
-  /** Returns 0..1 smooth reveal factor for a top HUD goal slot (0 = hidden, 1 = active). */
+  /** Returns 0..1 smooth reveal factor for a top HUD goal slot (0 = dashed waiting state, 1 = active). */
   getHudSlotReveal(key: string): number {
     if (this.phase === 'done' || this.phase === 'idle') {
       return this.slotReveal.get(key) ?? 1;
@@ -236,19 +244,57 @@ export class LevelIntroController {
     this.slotReveal.clear();
     this.slotLanded.clear();
 
-    const goals = orderGoals(level, initialBoxes);
-    goals.forEach((goal, i) => {
-      const x = viewW * ((i + .5) / goals.length);
-      this.slotReveal.set(goal.key, 0);
-      this.items.push({
-        ...goal,
-        trailColorA: '#35c7b5', trailColorB: '#ffe26d',
-        cardX: x, cardY: viewH * .50, launchX: x, launchY: viewH * .50,
-        ctrlX: x, ctrlY: viewH * .25, toX: x, toY: 56,
-        flightDelay: i * Math.min(.10, .18 / Math.max(1, goals.length - 1)),
-        flightT: 0, launched: false, landed: false,
-      });
+    const { total, coolers, details, clearBoard } = orderGoals(level, initialBoxes);
+    this.orderDetails = details;
+    this.clearBoard = clearBoard;
+    const primaryX = viewW * (coolers ? .34 : .5);
+    const primaryY = viewH * (coolers ? .52 : .46);
+    this.slotReveal.set('primary', 0);
+    this.items.push({
+      key: 'primary',
+      kind: 'pack',
+      count: total,
+      label: details.length ? '打包餐盒' : '任意同款打包',
+      horizonTheme: 'sky_mint',
+      trailColorA: '#35c7b5',
+      trailColorB: '#ffe26d',
+      cardX: primaryX,
+      cardY: primaryY,
+      launchX: primaryX,
+      launchY: primaryY,
+      ctrlX: viewW * .42,
+      ctrlY: viewH * .28,
+      toX: viewW * .52,
+      toY: 56,
+      flightDelay: 0,
+      flightT: 0,
+      launched: false,
+      landed: false,
     });
+    if (coolers > 0) {
+      this.slotReveal.set('cooler', 0);
+      this.items.push({
+        key: 'cooler',
+        kind: 'cooler',
+        count: coolers,
+        label: '开冰桶',
+        horizonTheme: 'sand_gold',
+        trailColorA: '#f6c93b',
+        trailColorB: '#6be5d5',
+        cardX: viewW * 0.66,
+        cardY: viewH * 0.52,
+        launchX: viewW * 0.66,
+        launchY: viewH * 0.52,
+        ctrlX: viewW * 0.72,
+        ctrlY: viewH * 0.28,
+        toX: viewW * 0.82,
+        toY: 56,
+        flightDelay: 0.12,
+        flightT: 0,
+        launched: false,
+        landed: false,
+      });
+    }
 
     this.spawnInitialEntranceParticles(viewW, viewH);
   }
@@ -345,7 +391,7 @@ export class LevelIntroController {
         const it = this.items[i];
         it.launched = true;
         it.landed = false;
-        it.flightT = clamp01(.56 - it.flightDelay / .62);
+        it.flightT = clamp01(0.56 - i * 0.14);
         this.slotReveal.set(it.key, 0.12);
       }
     }
@@ -702,18 +748,29 @@ export class LevelIntroController {
     if (this.phase === 'enter' || this.phase === 'hold' || (this.phase === 'fly' && this.bannerExitT < 0.995)) {
       const exitE = this.phase === 'fly' ? easeOutCubic(this.bannerExitT) : 0;
       const masterAlpha = 1 - exitE;
-      const exitLiftY = -exitE * 20 * s;
+      // On very short screens, keep the final order row above the continue button.
+      const clearance = this.orderDetails.length && (this.tier !== 'normal' || this.isDifficultyPreview)
+        ? Math.max(0, 440 * s - H * .575) : 0;
+      const exitLiftY = -exitE * 20 * s - clearance;
       const exitScale = 1 - exitE * 0.14;
 
       ctx.save();
       ctx.globalAlpha = masterAlpha;
       let promptAnchorY = H * 0.72;
       if (this.tier === 'super_hard') {
-        promptAnchorY = this.drawSuperHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawSuperHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit);
       } else if (this.tier === 'hard' || this.isDifficultyPreview) {
-        promptAnchorY = this.drawHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawHardShowcase(ctx, W, H, s, exitLiftY, exitScale, kit);
       } else {
-        promptAnchorY = this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit, skuIcons);
+        promptAnchorY = this.drawNormalShowcase(ctx, W, H, s, exitLiftY, exitScale, kit);
+      }
+      if (this.orderDetails.length) {
+        const w = Math.min(W - 24 * s, (this.orderDetails.length * 72 + 14) * s);
+        ctx.save();
+        ctx.globalAlpha *= easeOutCubic(clamp01((this.totalT - .22) / .24));
+        drawOrderStrip(ctx, kit, skuIcons, this.orderDetails, (W - w) / 2, promptAnchorY - 16 * s, w, 38 * s);
+        ctx.restore();
+        promptAnchorY += 52 * s;
       }
       this.drawTapToContinuePrompt(ctx, W, H, s, promptAnchorY, -exitE * 20 * s);
       ctx.restore();
@@ -721,7 +778,7 @@ export class LevelIntroController {
 
     // 3. Flying Goal Tokens with Smooth Tapered Glowing Comet Ribbons (during fly phase!)
     if (this.phase === 'fly') {
-      this.drawFlyingGoalTokens(ctx, s, kit, skuIcons);
+      this.drawFlyingGoalTokens(ctx, s, kit);
     }
 
     // 4. Flight-trail & HUD-arrival Sparkles/Bubbles cleanly on top during fly/done!
@@ -791,31 +848,157 @@ export class LevelIntroController {
     ctx.restore();
   }
 
-  /** Every difficulty uses one row and one completion rule. Only the banner changes. */
-  private drawOrderRow(
-    ctx: CanvasRenderingContext2D, W: number, s: number, top: number, exitScale: number,
-    kit: BrimSpriteKit, icons: Record<SkuId, HTMLCanvasElement> | null, delay: number,
-  ): number {
-    const n = this.items.length;
-    const gap = (n > 4 ? 5 : 9) * s;
-    const w = Math.min(98 * s, (W * .935 - (n - 1) * gap) / Math.max(1, n));
-    const h = w * 1.31;
-    const cy = top + h / 2;
-    this.items.forEach((it, i) => {
-      const cx = W / 2 + (i - (n - 1) / 2) * (w + gap);
-      const dissolve = it.launched ? clamp01(it.flightT / .22) : 0;
-      const pop = clamp01((this.totalT - delay - i * .04) / .29);
-      const scale = (.46 + .54 * easeOutBack(pop, 1.55)) * exitScale * (1 - .38 * dissolve);
-      if (this.phase !== 'fly') {
-        it.cardX = cx;
-        it.cardY = orderIconY(cy, h * scale);
-      }
-      ctx.save();
-      ctx.globalAlpha *= Math.min(1, pop * 4) * (1 - dissolve);
-      drawOrderCard(ctx, kit, icons, it, cx, cy, w * scale, h * scale, 0);
-      ctx.restore();
+  /** Draws one pure-ACNH Nook Miles+ Goal Card — 100% rigid grouped ratios of (cardW, cardH)! */
+  private drawGoalStampCard(
+    ctx: CanvasRenderingContext2D,
+    it: IntroGoalItem,
+    cx: number,
+    cy: number,
+    cardW: number,
+    cardH: number,
+    tiltRad: number,
+    popProgress: number,
+    cardSprite: 'intro_card_pebble_cream' | 'intro_card_pebble_yellow',
+    kit: BrimSpriteKit,
+  ): void {
+    // Record live card center so flying comet launches from the EXACT screen pixel of this card!
+    if (this.phase === 'enter' || this.phase === 'hold') {
+      it.cardX = cx;
+      it.cardY = cy;
+    }
+
+    // While flying, shrink card smoothly right as its token launches!
+    let flyCardScale = 1;
+    let flyCardAlpha = 1;
+    if (this.phase === 'fly' && it.launched) {
+      const k = clamp01(it.flightT / 0.22);
+      flyCardScale = 1 - k * 0.45;
+      flyCardAlpha = 1 - k;
+      if (flyCardAlpha <= 0.01) return;
+    }
+
+    const u = clamp01(popProgress);
+    const pop = easeOutBack(u, 1.75);
+    const jw = jellyWave(u, 2.2, 4.8);
+    const bob = this.phase === 'hold' ? Math.sin(this.clock * 2.8 + (it.key.length % 3)) * cardH * 0.014 : 0;
+    const sx = (0.35 + 0.65 * pop) * (1 + jw * 0.08) * flyCardScale;
+    const sy = (0.35 + 0.65 * pop) * (1 - jw * 0.09) * flyCardScale;
+
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, u / 0.25) * flyCardAlpha;
+    ctx.translate(cx, cy + bob);
+    ctx.rotate(tiltRad);
+    ctx.scale(sx, sy);
+
+    // Soft warm paper shadow
+    ctx.shadowColor = 'rgba(72, 50, 32, 0.16)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 5;
+    kit.draw(ctx, cardSprite, -cardW * 0.5, -cardH * 0.5, cardW, cardH);
+    ctx.shadowColor = 'transparent';
+
+    // Inner Nook Miles+ Circular Horizon Window (strict ratios of cardW/cardH!)
+    const circR = Math.min(cardW * 0.385, cardH * 0.275);
+    const circY = -cardH * 0.15;
+    this.drawHorizonCircle(ctx, 0, circY, circR, it.horizonTheme, cardSprite === 'intro_card_pebble_yellow');
+
+    // Crisp oversized goal emblem centered cleanly inside the horizon circle
+    const iconSz = circR * 1.46;
+    this.drawGoalEmblem(ctx, it, 0, circY, iconSz, kit);
+
+    // Pure flat solid sepia-brown rounded count & label strictly scaled to cardH (100% locked to card!)
+    drawRoundedText(ctx, `×${it.count}`, 0, cardH * 0.205, {
+      weight: 900,
+      size: cardH * 0.142,
+      color: '#5a3d29',
+      strokeColor: cardSprite === 'intro_card_pebble_yellow' ? '#fffdf5' : undefined,
+      strokeWidth: cardSprite === 'intro_card_pebble_yellow' ? 3.2 : 0,
     });
-    return top + h + 34 * s;
+    drawRoundedText(ctx, it.label, 0, cardH * 0.362, {
+      weight: 800,
+      size: Math.max(11.5, cardH * 0.080),
+      color: '#6b4d38',
+      maxWidth: cardW * 0.84,
+    });
+
+    ctx.restore();
+  }
+
+  private drawHorizonCircle(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    theme: 'sky_mint' | 'sand_gold',
+    withCreamRim: boolean,
+  ): void {
+    const pal =
+      theme === 'sand_gold'
+        ? { sky: '#dff4fb', wave1: '#f8e3a8', wave2: '#f6d57d' }
+        : { sky: '#ddf5f7', wave1: '#a6e5dc', wave2: '#7bd8cb' };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Pastel sky backdrop
+    ctx.fillStyle = pal.sky;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    // Soft cute ACNH little sky clouds
+    ctx.fillStyle = 'rgba(255, 254, 248, 0.78)';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.42, cy - r * 0.22, r * 0.24, 0, Math.PI * 2);
+    ctx.arc(cx - r * 0.16, cy - r * 0.28, r * 0.28, 0, Math.PI * 2);
+    ctx.arc(cx + r * 0.48, cy - r * 0.18, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rolling pastel sea / sand horizon wave
+    ctx.fillStyle = pal.wave1;
+    ctx.beginPath();
+    ctx.moveTo(cx - r - 2, cy + r * 0.22);
+    ctx.quadraticCurveTo(cx - r * 0.28, cy + r * 0.04, cx + r * 0.12, cy + r * 0.22);
+    ctx.quadraticCurveTo(cx + r * 0.58, cy + r * 0.36, cx + r + 2, cy + r * 0.16);
+    ctx.lineTo(cx + r + 2, cy + r + 2);
+    ctx.lineTo(cx - r - 2, cy + r + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = pal.wave2;
+    ctx.beginPath();
+    ctx.moveTo(cx - r - 2, cy + r * 0.44);
+    ctx.quadraticCurveTo(cx, cy + r * 0.26, cx + r + 2, cy + r * 0.42);
+    ctx.lineTo(cx + r + 2, cy + r + 2);
+    ctx.lineTo(cx - r - 2, cy + r + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    if (withCreamRim) {
+      ctx.save();
+      ctx.strokeStyle = '#fffdf5';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawGoalEmblem(
+    ctx: CanvasRenderingContext2D,
+    it: IntroGoalItem,
+    cx: number,
+    cy: number,
+    sz: number,
+    kit: BrimSpriteKit,
+  ): void {
+    if (it.kind === 'pack') {
+      kit.drawContain(ctx, 'icon_goal_cocktail', cx, cy, sz * 1.18, sz * 0.96);
+    } else {
+      kit.drawContain(ctx, 'icon_goal_cooler', cx, cy, sz * 1.04, sz * 0.90);
+    }
   }
 
   /** Draws a cozy, gently pulsing ACNH "点击空白处继续" pill cleanly below the goal cards. */
@@ -882,7 +1065,6 @@ export class LevelIntroController {
     exitLiftY: number,
     exitScale: number,
     kit: BrimSpriteKit,
-    skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): number {
     const cx = W * 0.5;
     const ribbonY = H * 0.30 + exitLiftY;
@@ -953,7 +1135,7 @@ export class LevelIntroController {
       ctx.closePath();
       ctx.fill();
 
-      drawRoundedText(ctx, `限 ${this.moveLimitTotal} 步`, 10 * s, 0.5 * s, {
+      drawRoundedText(ctx, `限 ${this.moveLimitTotal} 步${this.clearBoard ? ' · 清空桌面' : ''}`, 10 * s, 0.5 * s, {
         weight: 900,
         size: 13.8 * s,
         color: '#784218',
@@ -961,7 +1143,39 @@ export class LevelIntroController {
       ctx.restore();
     }
 
-    return this.drawOrderRow(ctx, W, s, ribbonY + ribH * .42 + extraCardShift + 14 * s, exitScale, kit, skuIcons, .1);
+    // 2. Twin (or Single) Organic Cream Nook Miles+ Peanut-Pebble Goal Cards
+    const n = this.items.length;
+    const gap = Math.min(18 * s, W * 0.045);
+    const cardW = Math.min(n === 1 ? 148 * s : 134 * s, W * (n === 1 ? 0.41 : 0.36), (W * .945 - (n - 1) * gap) / n);
+    const cardH = cardW / kit.aspect('intro_card_pebble_cream');
+    const cardY = ribbonY + ribH * 0.42 + extraCardShift + cardH * 0.5 + 14 * s;
+
+    for (let i = 0; i < n; i++) {
+      const it = this.items[i];
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .052;
+      const cardU = clamp01((this.totalT - (0.10 + i * 0.08)) / 0.30);
+      this.drawGoalStampCard(
+        ctx,
+        it,
+        cx + offsetX,
+        cardY + (i === 1 ? 6 * s : 0),
+        cardW * exitScale,
+        cardH * exitScale,
+        tilt,
+        cardU,
+        'intro_card_pebble_cream',
+        kit,
+      );
+    }
+
+    // 3. Minimal crisp ACNH 4-point diamond sparkles anchored relative to card group
+    const tw = 0.68 + 0.32 * Math.sin(this.clock * 5.4);
+    const edge = cardW * .96;
+    drawFourPointDiamond(ctx, cx - edge, cardY + cardH * 0.32, 10.5 * s * tw, '#fffdf5', 0, 0.92);
+    drawFourPointDiamond(ctx, cx + edge, cardY - cardH * 0.34, 11.5 * s * (1.2 - tw * 0.3), '#fffdf5', 0, 0.95);
+    drawFourPointDiamond(ctx, cx + edge + 8 * s, cardY - cardH * 0.14, 7.2 * s * tw, '#f6c93b', 0, 0.90);
+    return cardY + cardH * 0.5 * exitScale + 36 * s;
   }
 
   // ── TIER 2: Hard Level Opening (100% Unified Component Group — Band + Seal + Tag + Headline + Sub-Pill!) ──
@@ -973,7 +1187,6 @@ export class LevelIntroController {
     exitLiftY: number,
     exitScale: number,
     kit: BrimSpriteKit,
-    skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): number {
     const cx = W * 0.5;
     const bandCy = H * 0.425 + exitLiftY;
@@ -1069,7 +1282,32 @@ export class LevelIntroController {
 
     ctx.restore();
 
-    return this.drawOrderRow(ctx, W, s, bandCy + bandH * .5 * exitScale + 14 * s, exitScale, kit, skuIcons, .18);
+    // 2. Twin Cream Nook Miles+ Goal Stamp Cards popping cleanly beneath the coral sweep band
+    const n = this.items.length;
+    const gap = Math.min(16 * s, W * .042);
+    const cardW = Math.min(n === 1 ? 140 * s : 124 * s, W * 0.34, (W * .945 - (n - 1) * gap) / n);
+    const cardH = cardW / kit.aspect('intro_card_pebble_cream');
+    const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.40 + 8 * s;
+
+    for (let i = 0; i < n; i++) {
+      const it = this.items[i];
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .052;
+      const cardU = clamp01((this.totalT - (0.20 + i * 0.08)) / 0.30);
+      this.drawGoalStampCard(
+        ctx,
+        it,
+        cx + offsetX,
+        cardY + (i === 0 ? 5 * s : -3 * s),
+        cardW * exitScale,
+        cardH * exitScale,
+        tilt,
+        cardU,
+        'intro_card_pebble_cream',
+        kit,
+      );
+    }
+    return cardY + cardH * 0.5 * exitScale + 36 * s;
   }
 
   // ── TIER 3: Super Hard / Chapter Boss Opening (100% Unified Component Group!) ──
@@ -1081,7 +1319,6 @@ export class LevelIntroController {
     exitLiftY: number,
     exitScale: number,
     kit: BrimSpriteKit,
-    skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): number {
     const cx = W * 0.5;
     const bandCy = H * 0.405 + exitLiftY;
@@ -1206,7 +1443,32 @@ export class LevelIntroController {
 
     ctx.restore();
 
-    return this.drawOrderRow(ctx, W, s, bandCy + bandH * .5 * exitScale + 14 * s, exitScale, kit, skuIcons, .22);
+    // 2. Two Prominent Butter-Yellow Diagonal-Striped Nook Miles+ Goal Cards!
+    const n = this.items.length;
+    const gap = Math.min(18 * s, W * .045);
+    const cardW = Math.min(n === 1 ? 142 * s : 128 * s, W * 0.35, (W * .945 - (n - 1) * gap) / n);
+    const cardH = cardW / kit.aspect('intro_card_pebble_yellow');
+    const cardY = bandCy + bandH * 0.5 * exitScale + cardH * 0.46 + 12 * s;
+
+    for (let i = 0; i < n; i++) {
+      const it = this.items[i];
+      const offsetX = (i - (n - 1) / 2) * (cardW + gap);
+      const tilt = n === 1 ? -0.025 : (i * 2 / (n - 1) - 1) * .056;
+      const cardU = clamp01((this.totalT - (0.24 + i * 0.08)) / 0.30);
+      this.drawGoalStampCard(
+        ctx,
+        it,
+        cx + offsetX,
+        cardY + (i === 0 ? 4 * s : 9 * s),
+        cardW * exitScale,
+        cardH * exitScale,
+        tilt,
+        cardU,
+        'intro_card_pebble_yellow',
+        kit,
+      );
+    }
+    return cardY + cardH * 0.5 * exitScale + 38 * s;
   }
 
   /** Renders silky smooth curved comet ribbons + glowing flying goal tokens locking into the top HUD! */
@@ -1214,7 +1476,6 @@ export class LevelIntroController {
     ctx: CanvasRenderingContext2D,
     s: number,
     kit: BrimSpriteKit,
-    skuIcons: Record<SkuId, HTMLCanvasElement> | null,
   ): void {
     for (const it of this.items) {
       if (!it.launched || it.flightT >= 0.995) continue;
@@ -1265,7 +1526,7 @@ export class LevelIntroController {
         ctx.restore();
       }
 
-      // A single matching emblem flies from the large card into its live slot.
+      // 2. Flying Goal Emblem + Mini `×N` Cream Badge at the comet head
       const [px, py] = pts[0];
       const [pxPrev, pyPrev] = pts[1];
       const bankRot = Math.max(-0.28, Math.min(0.28, (px - pxPrev) * 0.015));
@@ -1297,7 +1558,23 @@ export class LevelIntroController {
       ctx.arc(0, 0, auraR, 0, Math.PI * 2);
       ctx.fill();
 
-      drawOrderIcon(ctx, kit, skuIcons, it, 0, 0, 46 * s);
+      this.drawGoalEmblem(ctx, it, 0, -2 * s, 46 * s, kit);
+
+      // Cute crisp butter-yellow count pill (`×14` / `×3`) riding bottom-right of the flying icon
+      const bW = 36 * s;
+      const bH = 20 * s;
+      roundRectPath(ctx, 4 * s, 8 * s, bW, bH, bH * 0.5);
+      ctx.fillStyle = '#ffe16b';
+      ctx.fill();
+      ctx.strokeStyle = '#fffdf5';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      drawRoundedText(ctx, `×${it.count}`, 4 * s + bW * 0.5, 8 * s + bH * 0.52, {
+        weight: 900,
+        size: 12 * s,
+        color: '#5a3d29',
+      });
+
       ctx.restore();
     }
   }

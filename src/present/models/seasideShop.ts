@@ -185,7 +185,7 @@ export class SeasideShop {
       }
       p.shadow([-1,.034,-.59],3.62,2.89);
     }
-    if (!menu && (built.lights !== undefined || party)) this.festoon(p,hut,bulbs[built.lights ?? 0], party);
+    if (!menu && built.lights !== undefined) this.festoon(p,hut,bulbs[built.lights], party);
     if (built.shelf !== undefined && !menu && !visit) this.shelf(p,timbers[built.shelf]);
     if (!intro && !visit) {
       if (menu || built.case !== undefined) {

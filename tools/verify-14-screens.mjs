@@ -175,27 +175,52 @@ try {
   const firstOrder = { waitFor: "__dh.stats().screen === 'gameplay' && __dh.stats().level === 1 && !__dh.travelInfo().active", ms: 15000 };
   const won = { waitFor: "__dh.stats().screen === 'victory' && !__dh.motionInfo().hasActiveArcs", ms: 15000 };
   const enterOrder = [
-    firstOrder, { waitFor: "['hold','done'].includes(__dh.introState().phase)", ms: 6000 },
-    { tap: [180, 610] },
-    { waitFor: "__dh.introState().phase === 'done'", ms: 6000 },
-    solveOrder, won, { wait: 1200 },
+    firstOrder, { waitFor: "__dh.introState().phase === 'hold'", ms: 6000 },
+    { touchPathEval: '[[180, 610]]' },
+    { waitFor: "__dh.introState().phase === 'done' && !__dh.motionInfo().boardAnimating", ms: 6000 },
   ];
+  const guideStep = step => ({
+    waitFor: `__dh.introState().narratorId === 'ftue_step${step}' && __dh.guest().id === 'cat'
+      && __dh.state().moves === ${step - 1} && __dh.state().totalPacks === ${step - 1}
+      && !__dh.motionInfo().boardAnimating && __dh.hits().some(b => b.id === 'skip_tutorial')
+      && __dh.hits().filter(b => b.id === 'goal_tip').map(b => b.payload).join() === 'pack'`.replace(/\s+/g, ' '),
+    ms: 8000,
+  });
+  const dragToCenter = tray => ({
+    touchPathEval: `[__dh.handPos(${tray}), __dh.touchFingerTarget(${tray}, 1, 1)]`, stepMs: 22, holdMs: 110,
+  });
   await runCap('seaside_shop', '390x844', 3, [
     waitForGame,
     { waitFor: "__dh.shopInfo().page === 'intro' && __dh.shopInfo().intro >= 7.5", ms: 40000 },
     { shot: 'first_arrival' },
     { waitFor: "__dh.shopInfo().intro >= 10.1", ms: 10000 }, { shot: 'counter_service' },
-    firstOrder,
-    { waitFor: "__dh.introState().phase === 'done' && __dh.guest().id === 'cat' && __dh.introState().narratorId === 'ftue_step1'", ms: 6000 },
-    { waitFor: "__dh.hits().filter(b => b.id === 'goal_tip').map(b => b.payload).join() === 'sku:rose_martini,sku:berry_cake'", ms: 4000 },
-    { shot: 'first_gesture' }, solveOrder, won, { wait: 1200 },
+    ...enterOrder, guideStep(1), { wait: 1200 }, { shot: 'first_gesture' },
+    dragToCenter(0), guideStep(2), { wait: 450 }, { shot: 'second_gesture' },
+    dragToCenter(1),
+    { waitFor: "__dh.state().moves === 2 && __dh.state().totalPacks === 2 && __dh.introState().narratorId === 'ftue_step3'", ms: 5000 },
+    { waitFor: "!__dh.motionInfo().boardAnimating && !__dh.motionInfo().hasActiveArcs", ms: 8000 },
+    solveOrder, won, { wait: 1200 },
     { waitFor: "__dh.shopInfo().income === 130 && __dh.shopInfo().shells === 130", ms: 2000 },
+    { waitFor: "__dh.shopInfo().canBuild && __dh.shopInfo().goal.id === 'umbrella' && __dh.hits().find(b => b.id === 'shop_build').w > __dh.hits().find(b => b.id === 'next_level').w", ms: 2000 },
     { shot: 'first_sale' }, ...hitButton('shop_build'),
+    ...hitButton('shop_catalog'), ...hitButton('shop_menu'), ...hitButton('shop_back'),
+    { waitFor: "__dh.shopInfo().catalog && __dh.hits().filter(b => b.id === 'shop_build').length === 15", ms: 2500 },
+    ...hitButton('shop_build', 'sign'),
+    { waitFor: "__dh.shopInfo().selection === 'sign' && !__dh.hits().some(b => b.id === 'shop_buy')", ms: 2500 },
+    ...hitButton('shop_build', 'umbrella'),
     ...hitButton('shop_style', 1), { wait: 850 }, { shot: 'try_umbrella' },
     { waitFor: "__dh.shopInfo().shells === 130 && !('umbrella' in __dh.shopInfo().built)", ms: 2000 },
+    ...hitButton('shop_menu'), ...hitButton('shop_back'),
+    { waitFor: "__dh.shopInfo().page === 'build' && __dh.shopInfo().style === 1", ms: 2500 },
     ...hitButton('shop_buy'), { wait: 900 },
-    { waitFor: "__dh.shopInfo().shells === 30 && __dh.shopInfo().built.umbrella === 1", ms: 2000 },
+    { waitFor: "__dh.shopInfo().shells === 30 && __dh.shopInfo().built.umbrella === 1 && __dh.shopInfo().reveal?.project.id === 'umbrella' && __dh.shopInfo().goal.id === 'sign' && !__dh.shopInfo().canBuild", ms: 2000 },
     { shot: 'beach_stand' },
+    ...hitButton('shop_rewards'),
+    { waitFor: "!__dh.hits().some(b => b.id === 'start_play' || b.id === 'shop_build' || b.id === 'claim_star_chest') && __dh.shopInfo().rewardsOpen", ms: 2000 },
+    ...hitButton('claim_supply'),
+    { waitFor: "__dh.shopInfo().rewardsOpen && !__dh.hits().some(b => b.id === 'claim_supply')", ms: 2000 },
+    { touchPathEval: '[[190, 780]]' },
+    { waitFor: "!__dh.shopInfo().rewardsOpen && __dh.hits().some(b => b.id === 'start_play')", ms: 2000 },
     ...hitButton('shop_build'), ...hitButton('shop_menu'), ...hitButton('shop_pick'),
     ...hitButton('shop_dish', 'berry_cake'), ...hitButton('shop_equip'), { wait: 850 }, { shot: 'special' },
     { eval: "setTimeout(() => location.reload(), 25)" }, { wait: 1300 }, waitForGame,
@@ -203,11 +228,29 @@ try {
     ...hitButton('open_pause'), ...hitButton('intro_replay'), ...hitButton('intro_skip'),
     { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.hits().some(b => b.id === 'start_play')", ms: 4000 },
     ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder,
+    { waitFor: "!__dh.introState().narratorId && !__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 2000 },
+    solveOrder, won, { wait: 1200 },
     { waitFor: "__dh.shopInfo().income === 0 && __dh.shopInfo().shells === 30", ms: 2000 },
   ]);
   await runCap('skip_opening', '375x667', 2, [
-    waitForGame, ...hitButton('intro_skip'), firstOrder,
-    { waitFor: "__dh.guest().id === 'cat' && JSON.parse(localStorage.brim_breeze_dev).shop.opened", ms: 2000 },
+    waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1),
+    { waitFor: "JSON.parse(localStorage.brim_breeze_dev).shop.opened && !JSON.parse(localStorage.brim_breeze_dev).tutorialDone", ms: 2000 },
+    ...hitButton('skip_tutorial'),
+    { waitFor: "JSON.parse(localStorage.brim_breeze_dev).tutorialDone && !__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 3000 },
+    ...hitButton('open_pause'), ...hitButton('replay_ftue'), ...enterOrder, guideStep(1),
+    dragToCenter(0), guideStep(2), ...hitButton('skip_tutorial'),
+    { waitFor: "JSON.parse(localStorage.brim_breeze_dev).tutorialDone && JSON.parse(localStorage.brim_breeze_dev).rounds[1]?.moves === 1", ms: 3000 },
+    // An intro preview should act like a new player even with an unfinished board on this origin.
+    { eval: "sessionStorage.beforeIntro = localStorage.brim_breeze_dev; setTimeout(() => location.search = '?shop=intro', 25)" },
+    { wait: 900 }, waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1),
+    { waitFor: "localStorage.brim_breeze_dev === sessionStorage.beforeIntro", ms: 2000 },
+    { eval: "setTimeout(() => location.search = '?shop=guest', 25)" },
+    { wait: 1000 }, waitForGame, ...hitButton('shop_back'),
+    { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.shopInfo().hasGift && !__dh.shopInfo().gifts.includes('red_panda')", ms: 3000 },
+    ...hitButton('open_levels'), ...hitButton('go_lobby'),
+    { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.shopInfo().hasGift && __dh.hits().some(b => b.id === 'shop_guests')", ms: 3000 },
+    ...hitButton('shop_guests'), ...hitButton('shop_gift'),
+    { waitFor: "__dh.shopInfo().page === 'lobby' && !__dh.shopInfo().hasGift && __dh.shopInfo().gifts.includes('red_panda') && localStorage.brim_breeze_dev === sessionStorage.beforeIntro", ms: 3000 },
   ]);
   // A saved tray, hand RNG, progress and undo history must survive a cold reload.
   mobileActions.push(
@@ -314,16 +357,23 @@ try {
     seActions.push({ wait: 280 });
     seActions.push({ shot: sc });
   }
-  for (const [level, count] of [[2, 3], [3, 5], [7, 3], [87, 6]]) {
+  for (const [level, detailCount, cooler, limit] of [[2, 0, false, false], [3, 0, true, false],
+    [7, 0, false, false], [12, 3, false, true], [87, 4, true, true]]) {
     seActions.push({ eval: `window.__dh.previewIntro(${level}, 'showcase')` });
     seActions.push({ wait: 150 });
     seActions.push({ shot: `L${level}_intro` });
     seActions.push({ tap: [180, 591] });
     seActions.push({ waitFor: `__dh.introState().phase === 'done' && (() => {
-      const cards = __dh.hits().filter(b => b.id === 'goal_tip' && !['stars', 'moves'].includes(b.payload));
-      return cards.length === ${count} && new Set(cards.map(b => b.payload)).size === ${count} &&
-        cards.every((b, i) => b.payload !== 'pack' && b.y === cards[0].y && b.h === cards[0].h &&
-          (i === 0 || cards[i-1].x + cards[i-1].w <= b.x + .01));
+      const tips = __dh.hits().filter(b => b.id === 'goal_tip');
+      const stamps = tips.filter(b => ['pack','cooler'].includes(b.payload));
+      const details = tips.filter(b => b.payload.startsWith('sku:'));
+      const row = [tips.find(b => b.payload === '${limit ? 'moves' : 'stars'}'), ...details];
+      const ordered = list => list.every((b, i) => b && (!i || list[i-1].x + list[i-1].w <= b.x + .01));
+      return stamps.map(b => b.payload).join() === '${cooler ? 'pack,cooler' : 'pack'}' &&
+        details.length === ${detailCount} && new Set(details.map(b => b.payload)).size === details.length &&
+        tips.length === row.length + stamps.length && ordered(stamps) && ordered(row) &&
+        stamps.every(b => b.y + b.h <= row[0].y && b.y === stamps[0].y) &&
+        details.every(b => b.y === details[0].y && b.h === details[0].h);
     })()`.replace(/\s+/g, ' '), ms: 10000 });
     seActions.push({ shot: `L${level}_orders` });
   }

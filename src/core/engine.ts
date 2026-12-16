@@ -3,6 +3,7 @@
 // pack-charge unlocking, undo stack, fair wave dealing, hover dry-run preview, and lookahead bot.
 
 import type { SkuId } from './skus';
+import { packTarget, usesPackTotal } from './levels';
 import { Rng } from './rng';
 import {
   AD_LOCK,
@@ -67,6 +68,7 @@ function cloneSnapshot(s: GameSnapshot): GameSnapshot {
 
 export class PuzzleEngine {
   private level!: LevelDef;
+  private totalTarget: number | null = null;
   private compareDishes?: (a: SkuId, b: SkuId) => number;
   private state!: GameSnapshot;
   private undoStack: GameSnapshot[] = [];
@@ -89,6 +91,7 @@ export class PuzzleEngine {
 
   loadLevel(level: LevelDef): void {
     this.level = level;
+    this.totalTarget = usesPackTotal(level) ? packTarget(level) : null;
     // Preserve the original lexicographic tray ordering, including seeded rerolls.
     const originals = new Map(Object.entries(level.menuSwaps ?? {}).map(([from, to]) => [to, from]));
     this.compareDishes = originals.size ? (a, b) => {
@@ -554,8 +557,10 @@ export class PuzzleEngine {
   }
 
   private checkGoalMet(s: GameSnapshot): boolean {
-    for (const q of this.level.quotas) {
-      if ((s.quotaDone[q.sku] ?? 0) < q.need) return false;
+    if (this.totalTarget !== null) {
+      if (s.totalPacks < this.totalTarget) return false;
+    } else if (this.level.quotas.some(q => (s.quotaDone[q.sku] ?? 0) < q.need)) {
+      return false;
     }
     if (this.level.clearAllBoxes && s.boxesLeft > 0) return false;
     if (this.level.clearBoard && this.countPlacedTrays(s) > 0) return false;
@@ -641,7 +646,10 @@ export class PuzzleEngine {
       s.totalPacks++;
 
       const quota = this.level.quotas.find((q) => q.sku === pk.sku);
-      const matchedQuota = Boolean(quota && (s.quotaDone[pk.sku] ?? 0) < quota.need);
+      const matchedQuota = this.totalTarget !== null
+        ? s.totalPacks <= this.totalTarget
+        : Boolean(quota && (s.quotaDone[pk.sku] ?? 0) < quota.need);
+      // Retain the calibrated deal weights and the replayable RNG sequence.
       if (quota) {
         s.quotaDone[pk.sku] = Math.min(quota.need, (s.quotaDone[pk.sku] ?? 0) + 1);
       }

@@ -37,7 +37,10 @@ export function readJournals(raw: unknown, today: string): JournalBook {
 }
 
 function signature(engine: PuzzleEngine): number {
-  const data = JSON.stringify([engine.getLevel(), engine.getState()]);
+  // Older journals predate goalMode. The board, valid moves and resulting state
+  // still have to match exactly before an unfinished round can be restored.
+  const { goalMode, ...level } = engine.getLevel();
+  const data = JSON.stringify([level, engine.getState()]);
   let hash = 0;
   for (let i = 0; i < data.length; i++) hash = (Math.imul(hash, 31) + data.charCodeAt(i)) | 0;
   return hash;
