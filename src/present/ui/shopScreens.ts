@@ -2,7 +2,8 @@
 // above the bottom sheet, including on short phones with a system home bar.
 import { campaignTarget, milestones } from '../../core/career';
 import { starChest } from '../../core/lobbyRewards';
-import { CHAPTER_THEMES, TOTAL_LEVELS } from '../../core/levels';
+import { CHAPTER_THEMES, TOTAL_LEVELS, LEVELS } from '../../core/levels';
+import { OPENING } from '../../core/opening';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { FACILITIES, SHOP_NAMES, mastery, prerequisite, slotOpen, type Facility } from '../../core/shop';
 import { SKU_BY_ID, SKU_LIST } from '../../core/skus';
@@ -537,64 +538,88 @@ export function drawShop(
     action(picking ? 'shop_equip' : 'shop_pick', y(.904), inside * .19, message, undefined, undefined, !available || (picking && !sold));
   }
 
-  function dialogue(opening: boolean) {
-    const guest = GUESTS[shop.guest];
+  function opening() {
     const t = shop.intro;
-    const fromGuest = t >= 5.5 && t < 7;
-    const script = t < 2 ? '就在这儿开间小店吧！' : t < 5.5 ? '招牌挂好，开张！'
-      : fromGuest ? '能帮我打包草莓蛋糕吗？' : '第一单来啦，一起帮忙吧！';
-    const line = opening ? script : guest.lines[STAMPS_PER_GIFT - 1];
-    const name = opening ? fromGuest ? '阿橘' : '阿柴' : guest.name;
+    const guest = t >= OPENING.order && t < 9.14;
+    const start = guest ? OPENING.order : t >= OPENING.invitation ? OPENING.invitation : OPENING.sign + .31;
+    const end = guest ? 9.14 : t >= OPENING.invitation ? OPENING.end + .2 : OPENING.arrival;
+    // Leave the establishing pan and the plate insert free of captions.
+    button('intro_skip', pad + 36, top + 14, 78, 42, () => {
+      slab(ctx, pad, top, 72, 28, 14, '#193b49a6');
+      text('跳过', pad + 27, top + 14, 14, 39, '#fff');
+      for (let i = 0; i < 2; i++) arrow(ctx, pad + 49 + 5 * i, top + 14, 6, true, '#fff');
+    });
+    const w = Math.min(390, W * .906);
+    const h = Math.min(82 * s, H * .109);
+    const y = bottom - h - H * .038;
+    button('intro_next', cx, y + .5*h, w, h + 25, () => {
+      if (t < start || t >= end) return;
+      const enter = Math.min(1, (t - start)/.31);
+      const exit = Math.min(1, (end - t)/.17);
+      const [drink, cake] = LEVELS[0].quotas;
+      const copy = guest ? '请打包 ' + drink.need + ' 盒特调和 ' + cake.need + ' 盒草莓蛋糕！'
+        : t < OPENING.arrival ? '小螃蟹，帮我看看挂正了吗？' : '第一单来啦！一起打包吧！';
+      const speaker = guest ? GUESTS.cat.name : '阿柴';
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, enter*1.9) * exit;
+      ctx.translate(cx, y + 22*(1-easeOutBack(enter)) + 9*(1-exit));
+      ivory(ctx, -w/2, 0, w, h, false, h*.42);
+      const badgeX = (guest ? 1 : -1)*w*.312;
+      ctx.save();
+      ctx.translate(badgeX, 0);
+      ctx.rotate(guest ? .048 : -.048);
+      const labelW = 82*s;
+      const labelH = 30*s;
+      slab(ctx, -labelW/2, -labelH/2, labelW, labelH, labelH/2, guest ? '#18a991' : '#ffbc4b');
+      const ink = guest ? '#fff' : '#71381b';
+      const paw = (x: number, y: number, r: number) => {
+        ctx.beginPath();
+        ctx.arc((x-23)*s, y*s, r*s, 0, Math.PI*2);
+        ctx.fillStyle = ink;
+        ctx.fill();
+      };
+      paw(0, 3, 4.1); paw(-5, -2, 1.95); paw(0, -5, 1.95); paw(5, -2, 1.95);
+      text(speaker, 8*s, 0, 17*s, 45*s, ink);
+      ctx.restore();
+      text(copy, 0, h*.523, 20.5*s, w*.86);
+      ctx.save();
+      ctx.translate(0, h*.822 + 1.25*Math.sin(t*7));
+      ctx.rotate(Math.PI/2);
+      arrow(ctx, 0, 0, 7*s, true, '#eb9544');
+      ctx.restore();
+      ctx.restore();
+    });
+  }
+
+  function handover() {
+    const guest = GUESTS[shop.guest];
+    const line = guest.lines[STAMPS_PER_GIFT - 1];
     const w = W * .931;
     const x = cx - w / 2;
-    const h = Math.min(H * (opening ? .124 : .162), W * (opening ? .273 : .365));
+    const h = Math.min(H * .162, W * .365);
     const ctaH = H * .09;
-    const y = bottom - h - (opening ? H * .033 : ctaH + H * .022);
+    const y = bottom - h - ctaH - H * .022;
     const nameW = W * .221;
-    if (opening) {
-      button('intro_skip', pad + 40, top + 15, 82, 41, () => {
-        slab(ctx, pad, top, 80, 32, 16, '#37251295');
-        text('跳过', pad + 29, top + 16, 15, 42, '#fff');
-        for (let i = 0; i < 2; i++) arrow(ctx, pad + 54 + 6 * i, top + 16, 6.7, true, '#fff');
-      });
-    }
-    const id = opening ? 'intro_next' : 'shop_gift';
-    const paintBubble = () => {
-      ctx.save();
-      ctx.translate(x, y);
-      ivory(ctx, 0, 0, w, h, false, h * .413);
-      const nameX = opening && fromGuest ? w * .937 - nameW : w * .063;
-      kit.drawPill(ctx, 'btn_cta_yellow_stripe', nameX, -16, nameW, 36, .30);
-      text(name, nameX + nameW / 2, 1.5, 18 * s, nameW * .76);
-      if (opening) {
-        text(line, w / 2, h * .513, 24 * s, w * .85);
-        arrow(ctx, w * .91 + Math.sin(st.clock * 5) * 2, h * .745, 8, true, '#ef9b40');
-      } else {
-        for (let i = 0; i < STAMPS_PER_GIFT; i++) heart(ctx, w * .368 + i * 22 * s, 10, 18 * s);
-        const split = line.search(/[，！]/) + 1;
-        const lines = split > 0 && split < line.length ? [line.slice(0, split), line.slice(split)] : [line];
-        lines.forEach((copy, i) => text(copy, w * .5, h * (.55 + .246 * (i - (lines.length - 1) / 2)), 24 * s, w * .818));
-        kit.drawContain(ctx, 'icon_leaf_mint', w * .901, h * .754, 28, 32, .48);
-      }
-      ctx.restore();
-    };
-    if (opening) {
-      const since = t - (t < 2 ? 0 : t < 5.5 ? 2 : fromGuest ? 5.5 : 7);
-      ctx.save();
-      ctx.translate(0, (1 - easeOutBack(Math.min(1, since / .29))) * 24);
-      button(id, cx, y + h / 2, w, h + 15, paintBubble);
-      ctx.restore();
-    } else {
-      paintBubble();
-      const label = shop.guest === 'red_panda' ? '摆在窗边' : '收下' + guest.gift;
-      action(id, bottom - ctaH / 2, ctaH, label);
-    }
+    ctx.save();
+    ctx.translate(x, y);
+    ivory(ctx, 0, 0, w, h, false, h * .413);
+    const nameX = w * .063;
+    kit.drawPill(ctx, 'btn_cta_yellow_stripe', nameX, -16, nameW, 36, .30);
+    text(guest.name, nameX + nameW / 2, 1.5, 18 * s, nameW * .76);
+    for (let i = 0; i < STAMPS_PER_GIFT; i++) heart(ctx, w * .368 + i * 22 * s, 10, 18 * s);
+    const split = line.search(/[，！]/) + 1;
+    const lines = split > 0 && split < line.length ? [line.slice(0, split), line.slice(split)] : [line];
+    lines.forEach((copy, i) => text(copy, w * .5, h * (.55 + .246 * (i - (lines.length - 1) / 2)), 24 * s, w * .818));
+    kit.drawContain(ctx, 'icon_leaf_mint', w * .901, h * .754, 28, 32, .48);
+    ctx.restore();
+    const label = shop.guest === 'red_panda' ? '摆在窗边' : '收下' + guest.gift;
+    action('shop_gift', bottom - ctaH / 2, ctaH, label);
   }
 
   if (shop.page === 'lobby') return home();
-  if (shop.page === 'intro') return dialogue(true);
+  if (shop.page === 'intro') return opening();
   header();
-  if (shop.page === 'guest') return dialogue(false);
+  if (shop.page === 'guest') return handover();
   ivory(ctx, 0, sheetY, W, sheetH + 65, false, W * .106);
   slab(ctx, cx - 20 * s, sheetY + inside * .021, 40 * s, 5, 3, '#e8a352');
   if (menu) dishes();

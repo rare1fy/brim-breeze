@@ -19,6 +19,7 @@ import { BeachCrabActor } from './animalActors3d';
 import type { ShopView } from '../../core/shop';
 import type { SkuModelFactory } from './skus3d';
 import { SeasideShop } from './seasideShop';
+import { frameOpening, OpeningGlints } from './shopOpening';
 import { buildGuestKeepsake } from './guestKeepsakes';
 import { COVE_GLSL, beachY, buildShopCoast } from './shopCoast';
 import {
@@ -73,6 +74,7 @@ uniform vec3 uSkyMid;
 uniform vec3 uSkyHorizon;
 uniform vec3 uSeaHorizon;
 uniform vec3 uCloudTop;
+uniform bool uCove;
 uniform vec3 uCloudShade;
 uniform vec3 uSunColor;
 uniform vec2 uSunPos;
@@ -86,9 +88,13 @@ float hash(vec2 p) {
 }
 
 // Crisp flat-bottomed ACNH / Pixar volumetric cumulus cloud cluster
+float splashBank(vec2 q, float d, out float shade);
 float puffCloud(vec2 p, vec2 c, float s, out float shade) {
   vec2 q = (p - c) / s;
   q.x *= 0.82;
+  shade = .5;
+  float coverage = 0.;
+  if (!uCove) {
   float d1 = length((q - vec2(0.0, 0.08)) * vec2(0.84, 1.24));
   float d2 = length((q - vec2(-0.48, -0.02)) * vec2(0.92, 1.32));
   float d3 = length((q - vec2(0.50, -0.04)) * vec2(0.90, 1.30));
@@ -96,6 +102,27 @@ float puffCloud(vec2 p, vec2 c, float s, out float shade) {
   float d5 = length((q - vec2(-0.24, 0.16)) * vec2(1.00, 1.24));
   float d6 = length((q - vec2(-0.78, -0.08)) * vec2(1.05, 1.45));
   float d = min(min(min(d1, d2), min(d3, d4)), min(d5, d6));
+  coverage = splashBank(q,d,shade);
+  } else {
+    // A rounded, sunlit wall of cumulus. Use a smooth union at the base
+    // of each turret, so the light rolls continuously between the lobes.
+    vec2 p0 = q*vec2(.91,1.19);
+    float core = length(p0-vec2(.04,.16))-.44;
+    float left = length(p0-vec2(-.36,.073))-.32;
+    float right = length(p0-vec2(.44,.01))-.27;
+    float skirt = length((p0-vec2(-.036,-.073))*vec2(.34,1.5))-.29;
+    float tuft = min(length(p0-vec2(-.67,-.04))-.185, length(p0-vec2(.25,.28))-.233);
+    float edge = min(min(core,left), min(tuft,right))+.006*sin(28.*q.x + 19.*q.y);
+    float shape = min(edge,skirt) - .068*pow(max(0.,1.-abs(edge-skirt)/.27),2.);
+    float light = smoothstep(-.17,.36,p0.y-.18*p0.x);
+    float lift = smoothstep(.0,.26,-edge)*smoothstep(-.21,.035,p0.y);
+    shade = clamp(.11+.75*light+.21*lift+.1*smoothstep(-.08,0.,shape),0.,1.);
+    coverage = 1.-smoothstep(-.025,.038,shape);
+  }
+  return coverage;
+}
+
+float splashBank(vec2 q, float d, out float shade) {
   // Break the repetitive silhouette with small sunlit turrets and a wispy underside.
   float skirt = sin(q.x * 12.0) * 0.027 + sin(q.x * 22.0 + 0.7) * 0.018;
   vec2 curl = vec2(sin(q.x*19.0+q.y*12.0),cos(q.x*31.0-q.y*13.0));
@@ -122,6 +149,12 @@ void main() {
   // Luminous airy azure sky gradient (uniforms are linear THREE.Color -> encoded cleanly via colorspace_fragment!)
   vec3 sky = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.44, t));
   sky = mix(sky, uSkyTop, smoothstep(0.36, 1.0, t));
+  if (uCove) {
+    // Warm light scatters through the marine haze towards the sun.
+    float haze = exp(-abs(pIso.x-uSunPos.x*uAspect)*5.4) * (1.-smoothstep(.25,.83,t));
+    sky = mix(sky,uSunColor,haze*uSunStrength*.47);
+    sky *= 1. - vec3(.19,.046,.0)*t*(1.-uStarStrength);
+  }
 
   float aboveHor = smoothstep(-0.008, 0.006, uv.y - hor);
 
@@ -165,17 +198,23 @@ void main() {
   float sh = 1.0;
 
   // Upper-left cozy cumulus peeking behind left palm trunk
-  float c1 = puffCloud(cp, vec2(mod(-0.28 + drift * 0.35 + 0.9, 1.8) - 0.9, 0.36), 0.145, sh);
+  float c1 = puffCloud(cp, vec2(mod(-0.28 + drift * 0.35 + 0.9, 1.8) - 0.9, uCove ? .155 : .36), 0.145, sh);
   if (c1 > cl) { cl = c1; cShade = sh; }
   // Lower-left airy puff gently above the distant green islet
   float c2 = puffCloud(cp, vec2(mod(-0.19 + drift * 0.28 + 0.9, 1.8) - 0.9, 0.058), 0.060, sh);
   if (c2 > cl) { cl = c2; cShade = sh; }
   // Right-horizon billowing cloud bank rising behind the sailboat
-  float c3 = puffCloud(cp, vec2(mod(0.22 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.053), 0.081, sh);
+  float c3 = puffCloud(cp, vec2(mod(0.22 + drift * 0.32 + 0.9, 1.8) - 0.9, 0.053), uCove ? .128 : .081, sh);
   if (c3 > cl) { cl = c3; cShade = sh; }
   // Upper-right wispy puff near top-right fronds
-  float c4 = puffCloud(cp, vec2(mod(0.34 + drift * 0.42 + 0.9, 1.8) - 0.9, 0.33), 0.100, sh);
+  float c4 = puffCloud(cp, vec2(mod(0.34 + drift * 0.42 + 0.9, 1.8) - 0.9, uCove ? .192 : .33), 0.100, sh);
   if (c4 > cl) { cl = c4; cShade = sh; }
+  if (uCove) {
+    float c5 = puffCloud(cp, vec2(mod(.014 + drift*.33 +.9,1.8)-.9,.142),.053,sh);
+    if (c5 > cl) { cl = c5; cShade = sh; }
+    float c6 = puffCloud(cp, vec2(mod(.359 + drift*.25 +.9,1.8)-.9,.043),.093,sh);
+    if (c6 > cl) { cl = c6; cShade = sh; }
+  }
 
   // The low trade-wind bank has its own silhouette and slower parallax.
   float a = cp.x * 18.0 - uTime * 0.008;
@@ -315,13 +354,18 @@ void main() {
   vec3 shallowTint = mix(uSeaShallow, vec3(0.61, 0.84, 0.62), 0.30 * (1.0 - uNightMix));
   vec3 col = mix(shallowTint, uSeaMid, midT);
   col = mix(col, uSeaDeep, farT);
-  if (uCove) col += vec3(.013,.15,.092)*(1.-farT)*(.94-.82*uNightMix);
+  if (uCove) col += vec3(.014,.085,.053)*(1.-farT)*(.94-.82*uNightMix);
 
   // Vary the scale along the viewing ray to keep short glitter strokes legible at the horizon.
   float rangeZ = max(0.1, cameraPosition.z - wz);
   vec2 uvSea = vec2((wx-cameraPosition.x)/rangeZ, 1.0/rangeZ);
   float swell = noise(vec2(wx * 0.86 + uTime * 0.06, wz * 0.78 - uTime * 0.21));
   vec2 flow = uvSea * vec2(55.0, 274.0) + vec2(uTime * 0.08, uTime * 0.46);
+  if (uCove) {
+    float scale = max(.5,cameraPosition.y/3.5);
+    flow.y = 242.*min(1.,scale)/(rangeZ+.85)+uTime*.35;
+    flow.x *= .84;
+  }
   float cap = noise(flow + vec2(swell * 0.5, swell));
   float ripple = noise(flow * vec2(2.1, 3.5) - vec2(0.1, uTime * 0.65));
   col *= 0.72 + 0.27 * swell + 0.20 * cap;
@@ -330,6 +374,16 @@ void main() {
   col *= 1.0 - .17 * ridge * (1.0-farT);
   col += uSeaShallow * smoothstep(.84,1.,ridge) * (.06+.13*cap) * (1.-farT);
   col = mix(col, uSkyHorizon, 0.12 * smoothstep(0.50, 0.88, cap) * smoothstep(0.4, 3.0, seaDist));
+  if (uCove) {
+    // The sandbar catches the light through the ripples. A deeper pool
+    // behind the bar and cloud shadows break up the even depth gradient.
+    float shoal = .5+.5*sin(seaDist*3.8 + .48*wz + swell*5.);
+    col = mix(col, uSeaShallow, .29*shoal*(1.-farT));
+    col *= .86+.29*smoothstep(.23,.73,swell)+.083*cap;
+    float sky = smoothstep(.61,.87, .54*ripple+.46*cap);
+    col = mix(col, uSkyHorizon, sky*(.42-.32*farT));
+    col += vec3(.018,.072,.095)*smoothstep(.38,.84,farT)*(1.-uNightMix)*(.5+.78*cap);
+  }
 
   // One refracted, broken caustic layer under the water, fading before the deep channel.
   float causticZone = smoothstep(0.18, 1.3, seaDist) * (1.0 - smoothstep(2.8, 9.0, seaDist));
@@ -342,16 +396,28 @@ void main() {
     }
     float edge = voronoiEdge(p, uTime * 0.62);
     float lace = (1.0 - smoothstep(0.008, 0.095, edge)) * (0.27 + 0.73*smoothstep(0.22, 0.74, ripple));
-    if (uCove) lace = (1.-smoothstep(.006,.074,edge))*smoothstep(.24,.72,ripple)*.74;
+    if (uCove) lace = (1.-smoothstep(.006,.092,edge))*smoothstep(.24,.72,ripple)*.54;
     col += vec3(0.84, 1.0, 0.76) * lace * causticZone * (1.0 - uNightMix) * 0.42;
   }
 
   float path = exp(-pow(abs(uvSea.x-uLightX) / (0.020 + uvSea.y * 0.26), 2.0));
+  if (uCove) path *= mix(.07,.69,smoothstep(1.1,3.25,cameraPosition.y));
   float glints = smoothstep(0.76,0.87, ripple * 0.71 + cap * 0.29);
   float sunTrail = noise(flow * vec2(2.5,6.2) + vec2(cap*2.0,uTime*1.21));
   float twinkle = smoothstep(.59,.81,sunTrail + .10*ripple) * smoothstep(.25,.73,cap);
   vec3 skyGlint = mix(uSunColor, vec3(0.63,0.84,1.0), uNightMix);
   col += skyGlint * (path * (0.096 + twinkle*1.35) + glints * (0.27 + path * 2.1)) * uGlitter * smoothstep(0.10, 1.65, seaDist);
+  if (uCove && seaDist > .15) {
+    // Ripples briefly align to scatter points of sunlight. Spacing and
+    // star size are projected from the sea plane, including in close-ups.
+    vec2 cell = vec2(wx, wz*.55)*3.7;
+    vec2 id = floor(cell);
+    vec2 pt = abs(fract(cell) - .21 - .58*hash22(id));
+    float pulse = smoothstep(.88,1.,sin(uTime*3.9+hash(id)*60.));
+    float flare = exp(-28.*length(pt)) + .75*exp(-8.*max(pt.x,pt.y)-50.*min(pt.x,pt.y));
+    float spark = 4.8*flare*pulse*step(.78,hash(id+.31))*(1.-farT);
+    col += skyGlint*uGlitter*(spark*.76+(.24-.21*farT)*smoothstep(.64,.88,sunTrail)*smoothstep(.55,.78,cap));
+  }
   if (uPier > .01 && wz>.3 && seaDist > .0) {
     // Trace back to the front rail through the mirrored viewing ray. A
     // capillary ripple breaks each reflected light into dancing ribbons.
@@ -377,12 +443,20 @@ void main() {
   float breaker = abs(foamWave - 0.98 + sin(wx*4.2 + uTime*0.7)*0.14);
   float foamAmt = clamp(lacyCut + (1.0 - smoothstep(0.015,0.12,breaker)) * smoothstep(0.37,0.64,laceNoise)*0.65, 0.0,1.0);
   float froth = noise(vec2(wx*33.,wz*38.+uTime*1.48)+laceNoise*3.);
+  if (uCove) {
+    // The backwash leaves detached, scalloped strings of white foam.
+    float roll = .82 + .18*sin(along*2. + uTime*1.2) + (holes-.5)*.16;
+    float back = abs(foamWave-roll);
+    float trailing = smoothstep(.23,.56,laceNoise)*smoothstep(.29,.71,froth+.16*holes);
+    foamAmt += (1.-smoothstep(.016,.155,back)) * trailing*.88;
+    foamAmt += (1.-smoothstep(.03,.29,abs(foamWave-.28)))*smoothstep(.48,.61,froth)*.48;
+  }
   float flecks = smoothstep(.63,.78,froth)*smoothstep(.35,.58,holes);
   foamAmt = clamp(foamAmt + .74*flecks*(1.-smoothstep(.24,1.08,foamWave))
        *smoothstep(-.09,.06,foamWave),0.,1.);
   // A warm, translucent film shows the bottom through the holes in the receding wave.
   float bottom = (1.-smoothstep(.02,1.24,foamWave)) * (1.-uNightMix);
-  col = mix(col, vec3(.92,.65,.41)*uFoamColor, bottom*(.66+.18*holes));
+  col = mix(col, vec3(.92,.65,.41)*uFoamColor, bottom*((uCove ? .49 : .66)+.18*holes));
   float rim = 1.-smoothstep(.015,.05,abs(foamWave-.045));
   float tuft = smoothstep(.27,.68,laceNoise+.3*froth) * (1.-smoothstep(.12,.47,foamWave));
   col = mix(col, uFoamColor*(.87 + .34*froth + .33*tuft + .17*rim), foamAmt);
@@ -728,6 +802,7 @@ export class BeachLobbyScene {
   private readonly bgUniforms: Record<string, THREE.IUniform>;
 
   private readonly keyLight: THREE.DirectionalLight;
+  private readonly rimLight = new THREE.DirectionalLight(0xffebcc, .46);
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly oceanUniforms: Record<string, THREE.IUniform>;
   private readonly moonlitSand = new THREE.Color(0x9db7e7);
@@ -736,8 +811,10 @@ export class BeachLobbyScene {
   private readonly beachScatter: THREE.Mesh;
   private readonly splashShore = new THREE.Group();
   private readonly cove: THREE.Group;
+  private readonly moveCove: (t:number, night:number) => void;
   private readonly shop: SeasideShop;
   private readonly stand = new THREE.Group();
+  private openingGlints?: OpeningGlints;
   private readonly pointer = new THREE.Vector2();
   private readonly ray = new THREE.Raycaster();
   private readonly focal = new THREE.Vector3();
@@ -789,6 +866,7 @@ export class BeachLobbyScene {
       uSkyHorizon: { value: new THREE.Color('#bdeaff') },
       uSeaHorizon: { value: new THREE.Color('#226eb6') },
       uCloudTop: { value: new THREE.Color('#ffffff') },
+      uCove: { value: false },
       uCloudShade: { value: new THREE.Color('#c8e0fb') },
       uSunColor: { value: new THREE.Color('#fff5cc') },
       uSunPos: { value: new THREE.Vector2(-0.22, 0.28) },
@@ -823,9 +901,8 @@ export class BeachLobbyScene {
     this.keyLight.shadow.camera.far = 18;
     this.scene.add(this.keyLight);
 
-    const rim = new THREE.DirectionalLight(0xffebcc, 0.46);
-    rim.position.set(2.5, 2.3, 5.0);
-    this.scene.add(rim);
+    this.rimLight.position.set(2.5, 2.3, 5.0);
+    this.scene.add(this.rimLight);
 
     this.hemiLight = new THREE.HemisphereLight(0xdcf5ff, 0xe0ba8c, 0.82);
     this.scene.add(this.hemiLight);
@@ -922,7 +999,9 @@ export class BeachLobbyScene {
     wetSand.position.set(0, 0, -0.95);
     wetSand.renderOrder = 1;
     this.splashShore.add(wetSand);
-    this.cove = buildShopCoast(sandMat, wetMat, oceanMat);
+    const coast = buildShopCoast(sandMat, wetMat, oceanMat);
+    this.cove = coast.group;
+    this.moveCove = coast.update;
     this.scene.add(this.cove);
 
     // 6. SOFT DAPPLED FEATHERED PALM-FROND SHADOW ON LOWER-LEFT FOREGROUND SAND!
@@ -931,12 +1010,12 @@ export class BeachLobbyScene {
     shadeGeo.rotateX(-Math.PI / 2);
     const shade = shadeGeo.attributes.position;
     for (let i = 0; i < shade.count; i++) {
-      shade.setY(i, beachY(shade.getX(i) - 2.17, shade.getZ(i) + 1.18) + 0.012);
+      shade.setY(i, beachY(shade.getX(i) - 1.32, shade.getZ(i) + 1.18) + 0.012);
     }
     this.palmShadowMesh = new THREE.Mesh(shadeGeo, new THREE.MeshBasicMaterial({
       map: makePalmShadowTexture(), transparent: true, depthWrite: false,
     }));
-    this.palmShadowMesh.position.set(-2.17, 0, 1.18);
+    this.palmShadowMesh.position.set(-1.32, 0, 1.18);
     this.palmShadowMesh.renderOrder = 1;
     this.scene.add(this.palmShadowMesh);
 
@@ -1673,15 +1752,19 @@ export class BeachLobbyScene {
     this.mode = mode;
     const lobby = mode === 'lobby';
     this.cove.visible = this.stand.visible = this.oceanUniforms.uCove.value = lobby;
+    this.bgUniforms.uCove.value = lobby;
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.far = lobby ? 51 : 68;
+    if (lobby) this.rimLight.position.set(-3.9, 2.85, -5.1);
+    else this.rimLight.position.set(2.5, 2.3, 5.0);
     this.splashShore.visible = !lobby;
     this.scallop.visible = this.starfish.visible = this.beachScatter.visible = lobby;
     this.palmLeft.visible = this.palmShadowMesh.visible = lobby;
     this.palmRight.visible = lobby && this.camera.aspect > .82;
     this.island.scale.setScalar(lobby ? 1.88 : .78);
     this.island.position.set(lobby ? -1.2 : -3.84, -.02, lobby ? -27 : -21.2);
-    this.sailboat.scale.setScalar(lobby ? 1.11 : .94);
-    this.sailboat.position.z = lobby ? -26.4 : -23;
-    this.keyLight.position.z = lobby ? 4.2 : -3.45;
+    this.sailboat.scale.setScalar(lobby ? 1.22 : .94);
+    this.sailboat.position.z = lobby ? -23.8 : -23;
+    this.keyLight.position.z = lobby ? 2.95 : -3.45;
     this.crab.setMode(mode);
     this.crab.root.visible = this.reflection.visible = true;
     this.crab.root.scale.setScalar(1);
@@ -1736,17 +1819,18 @@ export class BeachLobbyScene {
     const intro = v?.focus === 'intro';
     const t = v?.intro ?? 0;
     const detail = v && !intro ? this.shop.focus(v) : null;
-    this.palmLeft.visible = !detail;
-    this.palmRight.visible = !detail && this.camera.aspect > .82;
+    this.palmLeft.visible = !detail && !intro;
+    this.palmRight.visible = !detail && !intro && this.camera.aspect > .82;
     this.focal.set(0, 1.13, 0);
-    let width = 4.59, angle = .216, shift = 0;
+    let width = 4.59, angle = .216, shift = 0, yaw = 0;
+    if (this.openingGlints) this.openingGlints.visible = false;
     if (intro) {
-      const crest = THREE.MathUtils.smoothstep(t,.1,2.38);
-      const pull = THREE.MathUtils.smoothstep(t,3.35,6.42);
-      this.focal.set(.48 - crest*1.03 + pull*.55, .034 + .78*crest + .32*pull, 2.31 - 1.57*crest - .35*pull);
-      width = 1.85 + .36*crest + 1.23*pull;
-      angle = .68 - .49*crest + .025*pull;
-      shift = .052 * pull;
+      ({ width, angle, yaw, shift } = frameOpening(t, this.focal, this.stand.matrix));
+      if (!this.openingGlints) {
+        this.openingGlints = new OpeningGlints();
+        this.stand.add(this.openingGlints);
+      }
+      this.openingGlints.at(t);
     } else if (detail && v) {
       this.focal.set(detail.x, detail.y, detail.z).applyMatrix4(this.stand.matrix);
       width = detail.width * this.stand.scale.x;
@@ -1761,9 +1845,9 @@ export class BeachLobbyScene {
     const aspect = Math.min(camera.aspect, .535);
     const distance = width / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)) * aspect);
     const sway = Math.min(width*.006, .023);
-    this.eye.set(this.focal.x + Math.sin(this.clock*.42)*sway,
+    this.eye.set(this.focal.x + Math.sin(this.clock*.42)*sway + Math.sin(yaw)*Math.cos(angle)*distance,
       this.focal.y + Math.sin(angle)*distance + Math.cos(this.clock*.36)*sway*.5,
-      this.focal.z + Math.cos(angle)*distance);
+      this.focal.z + Math.cos(yaw)*Math.cos(angle)*distance);
 
     const k = this.framing && !intro ? 1-Math.exp(-dt*10.5) : 1;
     this.framing = 1;
@@ -1874,9 +1958,13 @@ export class BeachLobbyScene {
 
     this.keyLight.color.copy(w.vistaSunColor);
     this.keyLight.intensity = w.vistaSunInt * (1.08 - .28*w.starStrength);
+    const lobby = this.mode === 'lobby';
+    this.rimLight.intensity = lobby ? .56+1.14*dayBoost : .46;
+    this.rimLight.color.setHex(lobby ? 0xffdc98 : 0xffebcc);
+    if (lobby) this.rimLight.color.lerp(this.moonlitSand, w.starStrength);
     this.keyLight.position.x = this.mode === 'lobby' ? 4.85 + w.keyPos.x * .22 : w.keyPos.x * .74;
-    (this.palmShadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.69 * dayBoost;
-    this.hemiLight.intensity = w.vistaHemiInt * 0.85;
+    (this.palmShadowMesh.material as THREE.MeshBasicMaterial).opacity = .81 * dayBoost;
+    this.hemiLight.intensity = w.vistaHemiInt * (lobby ? .69 : .85);
     this.hemiLight.color.copy(w.vistaHemiSky);
     this.hemiLight.groundColor.copy(w.vistaHemiGround);
     this.sandMat.color.setHex(0xfff1dd).lerp(this.moonlitSand, w.starStrength);
@@ -1895,6 +1983,7 @@ export class BeachLobbyScene {
     // Gentle living sea-breeze camera drift with EXACT horizon alignment matching ref_3d_beach_lobby_v2!
     if (this.mode === 'lobby') {
       this.shop.update(cdt, this.clock, this.oceanUniforms.uNightMix.value);
+      this.moveCove(this.clock, this.oceanUniforms.uNightMix.value);
       this.frameShop(cdt);
     } else {
       const swayX = Math.sin(this.clock * 0.35) * 0.05;
@@ -1932,7 +2021,7 @@ export class BeachLobbyScene {
     }
 
     // Distant sailboat gently gliding & bobbing RIGHT ON the 3D ocean horizon!
-    this.sailboat.position.x = (this.mode === 'lobby' ? 6.37 : 2.48) + Math.sin(this.clock * 0.14) * 0.55;
+    this.sailboat.position.x = (this.mode === 'lobby' ? 5.48 : 2.48) + Math.sin(this.clock * 0.14) * 0.55;
     this.sailboat.position.y = -0.055 + Math.sin(this.clock * 2.1) * 0.025;
     this.sailboat.rotation.z = Math.sin(this.clock * 1.7) * 0.04;
     if (this.toyBoat.visible) {
@@ -1944,7 +2033,7 @@ export class BeachLobbyScene {
     const swayL = Math.sin(this.clock * 1.15) * 0.028;
     this.palmLeft.rotation.z = swayL;
     this.palmRight.rotation.z = Math.cos(this.clock * 1.08 + 0.5) * 0.028;
-    this.palmShadowMesh.position.x = -2.17 + swayL * 0.9;
+    this.palmShadowMesh.position.x = -1.32 + swayL * .9;
 
     // Live rigged 3D coral crab scuttling along the glossy wet tide strip & waving claws!
     this.crab.update(cdt, {

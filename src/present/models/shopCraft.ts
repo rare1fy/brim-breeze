@@ -89,7 +89,61 @@ export class Craft {
   }
 
   plank(at: Point, w: number, d: number, t: number, color: number, rot?: Point) {
-    this.add(buildSculptedDriftwoodPlankGeo(w, d, t, 3 + at[0] * 5 + at[2]).translate(0, -t/2, 0), at, color, 'wood', rot);
+    const plank = buildSculptedDriftwoodPlankGeo(w,d,t,3+at[0]*5+at[2]).translate(0,-t/2,0);
+    const { position, color: ao } = plank.attributes;
+    // End grain and the lower bevel pick up less bounce than the sunlit edge.
+    for (let i=0;i<position.count;i++) {
+      const u=Math.abs(position.getX(i)/w)*2;
+      const v=T.MathUtils.clamp(.5-position.getY(i)/t,0,1);
+      const k=(1-.24*T.MathUtils.smoothstep(u,.89,1))*(1-.19*v*v);
+      ao.setXYZ(i,ao.getX(i)*k,ao.getY(i)*k*(1-.07*v),ao.getZ(i)*k*(1-.09*v));
+    }
+    this.add(plank,at,color,'wood',rot);
+  }
+
+  /** A woven napkin. The checks follow the arc length over the
+   * lip of the wood and the flutes deepen towards the free, stitched hem. */
+  runner(x:number, z:number) {
+    const path = new T.CatmullRomCurve3([
+      new T.Vector3(0,.012,-.397), new T.Vector3(0,.022,.315), new T.Vector3(0,.018,.431),
+      new T.Vector3(0,-.018,.487), new T.Vector3(0,-.11,.493), new T.Vector3(0,-.32,.491),
+    ]);
+    const g=new T.BufferGeometry();
+    const rows=34, cols=24;
+    const pos:number[]=[], uv:number[]=[], colors:number[]=[], indices:number[]=[];
+    const white=new T.Color(0xfff8d7), teal=new T.Color(0x22aead);
+    const stitch:Point[]=[];
+    for(let j=0;j<=rows;j++) {
+      const v=j/rows, center=path.getPointAt(v), tangent=path.getTangentAt(v);
+      for(let i=0;i<=cols;i++) {
+        const u=i/cols, ripple=sin(u*PI*6+v)*(.004+.017*v*v*v);
+        const a=(u-.5)*.583, b=center.y+tangent.z*ripple, c=center.z-tangent.y*ripple;
+        pos.push(a,b,c);
+        uv.push(u*4,v*7);
+        if (j===rows-1) stitch.push([x+a,1.061+b,z+c+.003]);
+        if (j===rows || i===cols) continue;
+        for (const [di,dj] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]) {
+          const k=((i>>1)&1)+((j>>1)&1);
+          const color=white.clone().lerp(teal,[.04,.54,1][k]).multiplyScalar(.9+.09*tangent.z+.07*sin(6*u*PI));
+          colors.push(color.r,color.g,color.b);
+          indices.push((cols+1)*(j+dj)+i+di);
+        }
+      }
+    }
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    g.setAttribute('normal',new T.Float32BufferAttribute(new Float32Array(pos.length),3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    const cloth=g.toNonIndexed();
+    cloth.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    this.add(cloth,[x,1.061,z],0xffffff,'weave');
+    g.dispose();
+    this.cord(stitch,.009,ivory,'rope',24);
+    for(let i=1;i<cols;i+=3) {
+      const [sx,sy,sz]=stitch[i];
+      this.cord([[sx,sy-.017,sz],[sx+.007,sy-.073,sz+.009],[sx+.015,sy-.095,sz+.006]],.01,ivory,'rope',4);
+    }
   }
 
   // Soft rolled bevel on both ends, including the underside of each small fitting.

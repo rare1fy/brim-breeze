@@ -206,6 +206,7 @@ const SunsetGradeShader = {
     uLowTint: { value: new THREE.Vector3(0.955, 0.995, 1.045) },
     uResolution: { value: new THREE.Vector2(390, 844) },
     uFocusBlur: { value: 0.0 },
+    uMiniature: { value: 0.0 },
     uFocusTint: { value: new THREE.Vector3(1.0, 0.985, 0.94) },
     uFocusTintAmt: { value: 0.0 },
     uSpotAmt: { value: 0.0 },
@@ -229,6 +230,7 @@ const SunsetGradeShader = {
     uniform vec3 uLowTint;
     uniform vec2 uResolution;
     uniform float uFocusBlur;
+    uniform float uMiniature;
     uniform vec3 uFocusTint;
     uniform float uFocusTintAmt;
     uniform float uSpotAmt;
@@ -308,6 +310,13 @@ const SunsetGradeShader = {
       float spotMask = computeSpotMask(vUv);
       // Gentle, airy optical soft-focus outside FTUE spotlights (never muddy or over-blurred!)
       float effBlur = max(uFocusBlur, spotMask * 0.46);
+      // A miniature tilt-shift band for the seaside cutscene. Keep the active
+      // band sharp and reuse the blur pass only at the near and far edges.
+      if (uMiniature > .0) {
+        vec2 delta = (vUv - vec2(.5,.535)) * vec2(.6,1.);
+        float outside = smoothstep(.21, .49, length(delta));
+        effBlur = uMiniature * outside * clamp(uResolution.y / 1500., .55, 1.65);
+      }
       vec3 col = sampleSceneLinear(vUv, effBlur) * uExposure;
 
       // Subtle Time-of-Day Highlight / Shadow Tint (keeps shadows fresh & airy, never dirty gray!)
@@ -388,6 +397,10 @@ export class MiamiPostPipeline {
     (this.gradePass.uniforms.uResolution.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
     this.gradePass.renderToScreen = true;
     this.composer.addPass(this.gradePass);
+  }
+
+  setMiniatureFocus(amount: number): void {
+    this.gradePass.uniforms.uMiniature.value = amount;
   }
 
   /** Smoothly controls optical shallow-DOF blur & ACNH atmospheric glaze during level-start goal/difficulty intro! */

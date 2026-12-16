@@ -5,6 +5,7 @@ import type { SkuMeshInstance, SkuModelFactory } from './skus3d';
 import { createRiggedAnimal, type RiggedAnimalInstance, type GuestAnimalId, type AnimalModelId } from './animalActors3d';
 import { buildGuestKeepsake } from './guestKeepsakes';
 import { Craft, type Point, brass, bulbs, fabric, ivory, mint, shopFinishes, timbers } from './shopCraft';
+import { beachY } from './shopCoast';
 import { turnCeramic } from './acnhSculpt';
 
 const { sin, cos, PI } = Math;
@@ -23,6 +24,12 @@ export class SeasideShop {
   readonly bottleAnchor = new T.Group();
   private readonly room = new T.Group();
   private readonly banner = new T.Group();
+  private readonly tray = new T.Group();
+  private readonly trayShadow = new T.Group();
+  private readonly pawShadow = new T.Group();
+  private readonly ground = new T.Vector3();
+  private berry?: T.Object3D;
+  private berryRest?: T.Vector3;
   private readonly ukulele = new T.Group();
   private readonly lantern = new T.PointLight(0xffaf55, 0, 5, 1.5);
   private readonly finishes = shopFinishes();
@@ -32,14 +39,23 @@ export class SeasideShop {
   private state?: ShopView;
 
   constructor(private factory: SkuModelFactory) {
-    this.root.add(this.room, this.banner, this.bottleAnchor, this.lantern);
+    this.root.add(this.room, this.banner, this.bottleAnchor, this.lantern, this.tray, this.trayShadow, this.pawShadow);
+    for(const [group,size] of [[this.trayShadow,1.04],[this.pawShadow,.814]] as const) {
+      const contact=new Craft();
+      contact.shadow([0,0,0],size,size*.796);
+      contact.finish(group,this.finishes);
+    }
     const flag = new Craft();
     flag.id = 'sign';
-    flag.plank([0,-.25,.018],1.02,.558,.048,ivory,[PI/2,0,0]);
-    flag.emblem([0,-.296,.048],1.17,mint);
+    flag.plank([0,-.323,.023],1.086,.5,.071,bark,[PI/2,0,0]);
+    flag.plank([0,-.322,.063],1.017,.449,.039,ivory,[PI/2,0,0]);
+    flag.emblem([0,-.373,.092],1.126,mint);
     for (const x of [-.41,.41]) {
-      flag.cord([[x,.045,-.17],[x,.065,.04],[x,-.055,.076],[x,-.103,-.01]],.021,ivory);
-      flag.gem([x,-.068,.062],[.038,.038,.032],ivory,'rope');
+      flag.cord([[x,-.164,-.01],[x-.017,.004,-.023],[x,.026,.057],[x,-.079,.113],[x,-.156,.087]],.019,ivory);
+      flag.drum([x,-.15,.094],.043,.025,brass,'clay',[PI/2,0,0]);
+      flag.gem([x,-.15,.111],[.022,.026,.026],ivory,'rope');
+      flag.bloom([x*.928,-.356,.105],.594,0xff9472);
+      flag.gem([x*.818,-.408,.101],[.036,.017,.014],0x45a87d,'clay',[0,0,-x]);
     }
     flag.finish(this.banner, this.finishes);
   }
@@ -118,7 +134,16 @@ export class SeasideShop {
     const p = new Craft();
     const z = hut ? .30 : 0;
     const half = hut ? 1.86 : bar ? 1.64 : 1.45;
-    this.banner.position.set(0,1.015,z+.455);
+    this.banner.position.set(0,1.047,z+.477);
+    this.banner.rotation.set(-.047,0,0);
+    this.banner.scale.setScalar(1);
+    this.banner.visible=true;
+    this.tray.visible=this.trayShadow.visible=this.pawShadow.visible=intro;
+    if (intro && !this.tray.children.length) this.prepareCake();
+    for (const x of [-.41,.41]) {
+      p.drum([x,1.029,z+.451],.028,.118,bark,'wood',[PI/2,0,0]);
+      p.gem([x,1.032,z+.516],[.039,.041,.033],brass);
+    }
     this.bottleAnchor.visible = !menu && !visit && !intro;
     this.bottleAnchor.position.set(-.90,1.052,z+.08);
     this.bottleAnchor.userData.shopId = 'case';
@@ -142,6 +167,8 @@ export class SeasideShop {
     p.shadow([0,.03,z-.11],3.5,1.65);
     for (const s of [-1,1]) p.shadow([s*(half-.14),.035,z+.25],.72,.78);
 
+    if (!bar && !menu && !visit) this.firstDay(p,intro);
+    if (!bar) this.bottleAnchor.position.y=1.091;
     if (hut && !menu) this.hut(p,view);
     else if (!menu && built.umbrella !== undefined) {
       p.id = 'umbrella';
@@ -166,14 +193,14 @@ export class SeasideShop {
         this.serve(dishes[0] ?? 'berry_cake',[.91,1.056,z],1.55);
       }
     }
-    if (!intro && !visit && !menu) p.shadow([-.9,1.057,z+.08],.464,.395);
+    if (!intro && !visit && !menu) p.shadow([-.9,bar ? 1.057 : 1.088,z+.08],.464,.395);
     if (visit) {
       p.id = 'case';
       p.add(buildGuestKeepsake(guest).scale(1.58,1.58,1.58),[.149,1.054,z+.2]);
       p.shadow([.149,1.057,z+.2],.52,.422);
       this.seat(guest,'visitor',[.699,.013,z+.907],-1.661,1.862);
     }
-    if (intro) this.seat('cat','arrival',[.685,.002,1.331],-2.24,1.471);
+    if (intro) this.seat('cat','arrival',[.70,.002,1.29],-2.24,1.471);
     if (!menu) this.seat('shiba','owner',[visit ? -.57 : 0,.418,z-.423],visit ? .311 : -.13,1.966);
     p.plank([0,.326,z-.657],1.812,.678,.183,tint);
     for (const s of [-1,1]) p.plank([s*.68,.132,z-.654],.282,.528,.18,tint,[0,0,PI/2]);
@@ -203,7 +230,10 @@ export class SeasideShop {
 
   private clearRoom() {
     this.ukulele.removeFromParent();
-    for (const {rig} of this.actors) rig.root.removeFromParent();
+    for (const {rig} of this.actors) {
+      rig.root.removeFromParent();
+      rig.resetPose();
+    }
     this.actors.length = 0;
     for (const entry of this.food.values()) entry.root.removeFromParent();
     for (const child of this.room.children) (child as T.Mesh).geometry.dispose();
@@ -212,13 +242,103 @@ export class SeasideShop {
 
   dispose() {
     this.clearRoom();
-    for (const group of [this.banner, this.ukulele]) for (const child of group.children) (child as T.Mesh).geometry.dispose();
+    for (const group of [this.banner, this.ukulele, this.tray, this.trayShadow, this.pawShadow]) {
+      for (const child of group.children) if (child instanceof T.Mesh) child.geometry.dispose();
+    }
     for (const rig of this.rigs.values()) rig.skeleton.dispose();
     for (const item of this.food.values()) item.root.traverse(m => {
       if (m instanceof T.Mesh && m.material instanceof T.ShaderMaterial) m.material.dispose();
     });
     this.finishes.shadow.map?.dispose();
     for (const mat of Object.values(this.finishes)) mat.dispose();
+  }
+
+
+  private firstDay(p:Craft, intro:boolean) {
+    p.id='counter';
+    p.runner(-.982,0);
+    // Round pegs fasten each splayed leg and linen lashings bind the feet.
+    for (const s of [-1,1]) {
+      const x=s*1.30;
+      p.plank([s*1.023,.56,.298],.76,.085,.12,honey,[0,0,-s*.78]);
+      for (let i=0;i<3;i++) p.drum([x+s*(.02-i*.006),.123+i*.038,.301],.147,.045,ivory,'rope',[0,0,PI/2*.12*s]);
+      p.shadow([x,.008,.305],.45,.48);
+      p.shadow([x,.008,-.295],.39,.39);
+      p.drum([s*1.207,.71,.415],.042,.038,brass,'clay',[PI/2,0,0]);
+    }
+    if (!intro) return;
+    // A pot of baking tools, and the berries saved for our first customer.
+    const x=-1.093, y=1.09;
+    p.shadow([x,y+.008,-.046],.538,.53);
+    p.add(turnCeramic([[0,0],[.134,0],[.157,.024],[.171,.237],[.184,.254],[.185,.293],[.166,.297],
+      [.148,.275],[.135,.047],[0,.035]],24),[x,y,-.056],0x169884);
+    p.add(turnCeramic([[.162,.246],[.188,.25],[.189,.272],[.163,.276],[.162,.246]],26),[x,y,-.056],ivory);
+    p.bloom([x,y+.153,.104],.824);
+    p.drum([x+.074,y+.294,-.066],.028,.473,honey,'wood',[0,0,-.093]);
+    p.gem([x+.105,y+.546,-.066],[.079,.12,.037],honey,'wood',[0,0,-.093]);
+    p.drum([x-.104,y+.246,-.048],.037,.373,bark,'wood',[0,0,.394]);
+    for(let i=0;i<4;i++) {
+      const a=PI*i/4, dx=.083*cos(a), dz=.083*sin(a);
+      p.cord([[x-.166,y+.397,-.048],[x-.226+dx,y+.536,-.048+dz],[x-.262,y+.674,-.048],
+        [x-.226-dx,y+.536,-.048-dz],[x-.166,y+.397,-.048]],.009,ivory,'clay',16);
+    }
+    p.shadow([1.192,1.063,-.039],.707,.575);
+    p.add(turnCeramic([[0,0],[.162,0],[.224,.05],[.246,.125],[.236,.149],[.204,.138],[.17,.043],[0,.04]],24),
+      [1.192,1.062,-.039],mint);
+    p.drum([1.192,1.189,-.039],.247,.019,ivory,'clay',undefined,24);
+    for (let i=0;i<4;i++) {
+      const a=i*2*PI/3;
+      this.strawberry(p,[1.192+(i===3?0:.107)*cos(a),i===3?1.32:1.243,-.039+(i===3?0:.107)*sin(a)],.1);
+    }
+    p.bloom([1.274,1.245,.149],.626);
+  }
+
+  private strawberry(p:Craft,[x,y,z]:Point,r:number) {
+    p.add(turnCeramic([[0,-1.1],[.435,-.93],[.848,-.38],[1,.15],[.935,.49],[.66,.77],[0,.79]],16)
+      .scale(r,r,r),[x,y,z],0xff2941);
+    for(let i=0;i<5;i++) {
+      const a=i*PI*.4;
+      p.gem([x+.468*r*sin(a),y+.728*r,z+.468*r*cos(a)],[.27*r,.14*r,.594*r],0x70af37,'clay',[0,a,0],8);
+    }
+    for(let i=-1;i<=1;i++) p.gem([x+i*r*.55,y+.1*r,z+r*(i?.827:.997)],[.009,.014,.009],0xffda62);
+  }
+
+  private prepareCake() {
+    const p = new Craft();
+    p.id='case';
+    p.add(turnCeramic([[0,0],[.247,0],[.281,.031],[.406,.056],[.435,.087],[.428,.105],[.379,.098],[.327,.074],[0,.074]],40),[0,0,0],ivory);
+    p.drum([0,.082,0],.436,.019,brass,'clay',undefined,40);
+    for(let i=0;i<28;i++) {
+      const a=2*PI*i/28;
+      p.gem([.401*cos(a),.092,.401*sin(a)],[.048,.023,.048],ivory);
+    }
+    this.strawberry(p,[-.278,.187,.053],.077);
+    this.strawberry(p,[-.217,.178,.176],.062);
+    p.bloom([.24,.107,.186],.67,0xff8880,[.34,0,0]);
+    p.bloom([.308,.105,.088],.603,ivory,[.4,0,0]);
+    // Fluted vanilla kisses piped over the edge of the slice.
+    for (let i=-2;i<=2;i++) {
+      const a=i*.486;
+      const kiss=turnCeramic([[0,-.019],[.043,-.014],[.051,.016],[.048,.04],[.027,.056],[0,.078]],24);
+      const pos=kiss.attributes.position;
+      for(let j=0;j<pos.count;j++) {
+        const x=pos.getX(j), y=pos.getY(j), z=pos.getZ(j);
+        const f=.93+.093*sin(6*Math.atan2(x,z)+y*33);
+        pos.setXYZ(j,x*f+.016*(y/.078)**3,y,z*f);
+      }
+      kiss.computeVertexNormals();
+      p.add(kiss,[.149*sin(a),.493,.098*cos(a)],ivory);
+    }
+    p.finish(this.tray,this.finishes);
+    const cake = this.factory.create('berry_cake');
+    cake.root.remove(cake.contact);
+    cake.root.scale.setScalar(1.73);
+    cake.root.position.y=.094;
+    cake.root.rotation.y=-.216;
+    this.tray.add(cake.root);
+    // Only the whole strawberry is positioned separately above the piped cream.
+    this.berry=cake.root.children[0]?.children.find(m=>m.position.y>.2);
+    if(this.berry) this.berryRest=this.berry.position.clone();
   }
 
   private hut(p: Craft, {built}: ShopView) {
@@ -499,15 +619,121 @@ export class SeasideShop {
     }
   }
 
+
+  private openingProps(t:number) {
+    // Pull up one end, catch the left peg, then lift and release the other end.
+    const hoist=smooth(t,2.24,3.13), second=smooth(t,3.34,4.15);
+    const release=Math.max(0,t-4.15);
+    const swing=Math.exp(-release*3.5)*sin(release*13);
+    const twist=-.477*hoist*(1-second)+.127*swing;
+    this.banner.visible=t>2.22;
+    this.banner.rotation.set(-.087-.24*(1-hoist)-.081*swing,0,twist);
+    this.banner.position.set(-.41+.41*cos(twist),1.047-.522*(1-hoist)+.41*sin(twist),.477+.192*(1-hoist));
+    this.banner.scale.setScalar(.001+.999*smooth(t,2.22,2.58));
+
+    const lift=smooth(t,8.82,9.331), slide=smooth(t,9.272,9.687);
+    const settle=smooth(t,9.875,10.437), bounce=Math.max(0,t-10.437);
+    this.tray.visible=t>8.86;
+    this.tray.position.set(.909-.622*smooth(t,9.295,9.784),.367+.901*lift-.205*settle+.049*Math.exp(-bounce*13)*Math.abs(sin(bounce*15)),
+      -.916+1.046*slide);
+    this.tray.rotation.set(.084*sin(slide*PI),-.678*(1-slide),-.18*(1-lift)+.041*sin(slide*PI));
+    this.trayShadow.visible=t>9.79;
+    this.trayShadow.position.set(this.tray.position.x,1.062,this.tray.position.z);
+    this.trayShadow.scale.setScalar(.01+.99*settle);
+
+    if(this.berry && this.berryRest) {
+      const drop=smooth(t,9.74,10.271), hit=Math.max(0,t-10.271);
+      this.berry.visible=drop>0;
+      this.berry.position.copy(this.berryRest);
+      this.berry.position.y+=.21*(1-drop*drop)+.016*Math.abs(sin(hit*20))*Math.exp(-hit*10);
+      this.berry.rotation.z=-.24+1.7*(1-drop);
+      this.berry.scale.setScalar(smooth(t,9.74,9.901));
+    }
+  }
+
+  private perform({rig:r, base}:Actor,t:number) {
+    const arc=(start:number,end:number)=>{
+      const u=T.MathUtils.clamp((t-start)/(end-start),0,1);
+      return 4*u*(1-u);
+    };
+    const window=(a:number,b:number,c:number,d:number)=>smooth(t,a,b)-smooth(t,c,d);
+    const beat=sin(t*3.92);
+    if (r.id==='cat') {
+      const u=T.MathUtils.clamp((t-5.08)/2.42,0,1);
+      const walk=u*(1+.27*u*(1-u)), stride=sin(walk*PI*12), steps=Math.abs(stride);
+      const order=window(7.455,7.803,8.31,8.747), hop=arc(7.586,8.091);
+      const dip=arc(7.34,7.585)+arc(8.09,8.31);
+      const eager=window(9.181,10.1,11.6,12.729), delight=arc(10.64,11.039);
+      const turn=smooth(t,11.38,12.64);
+      r.root.visible=t>5.03 && !!(r.mesh.material as T.MeshStandardMaterial).map?.image;
+      // Round the right trestle on dry sand, then pivot to face the seller.
+      const corner=smooth(walk,.548,1);
+      const x=base[0]+1.08*(1-corner)-.049*sin(walk*PI);
+      const z=base[2]-2.64*(1-walk)+.15*sin(walk*PI);
+      this.ground.set(x,0,z);
+      this.root.localToWorld(this.ground);
+      this.ground.y=beachY(this.ground.x,this.ground.z);
+      this.root.worldToLocal(this.ground);
+      r.root.position.set(x,this.ground.y+.002+.043*steps+.266*hop+.104*delight,z);
+      r.root.rotation.y=-1.16*smooth(walk,.42,.76)-1.089*smooth(walk,.81,1)+.74*order+1.681*turn+.059*stride;
+      this.pawShadow.visible=r.root.visible;
+      this.pawShadow.position.set(x,this.ground.y+.022,z);
+      this.pawShadow.scale.setScalar(1-.176*steps-.242*hop);
+      r.offsetPos('Root',0,-.049*dip,0);
+      r.rotWorld('Pelvis',.046*steps,.106*stride,.062*stride);
+      r.rotWorld('Spine',.061*steps-.107*order+.096*dip+.127*eager,.039*beat,-.119*order+.033*beat);
+      r.rotWorld('Head',-.16-.081*order-.061*eager+.049*beat,-.074*order+.18*turn,-.117*stride+.157*eager);
+      r.rotWorld('Tail',.196*order,.491*sin(t*6.39),.063*beat);
+      for(const s of [-1,1]) {
+        const suffix=s>0?'_L':'_R', lift=s>0 ? order+.58*turn : .33*order;
+        r.rotWorld('Ear'+suffix,.104*stride-.174*order,0,s*(.105*beat+.193*hop));
+        r.rotWorld('Leg'+suffix,s*stride*.667-.239*hop,0,s*.154*hop);
+        r.rotWorld('UpperArm'+suffix,-.043+s*stride*.513-.893*eager,-s*(.293+.22*eager),s*(.042+lift*(1.4+.146*sin(16*t))+.137*delight));
+        r.rotWorld('ForeArm'+suffix,-.128,0,s*lift*(.353+.21*sin(16*t-.54)));
+      }
+      return;
+    }
+
+    const pull=arc(2.36,3.16), tug=arc(3.36,4.178);
+    const effort=window(1.9,2.338,4.04,4.382), cheer=window(4.113,4.47,4.853,5.285);
+    const greet=window(5.111,6.34,8.426,8.939), reply=arc(8.14,8.769);
+    const bend=window(8.409,8.925,9.065,9.676), carry=window(9.05,9.574,10.2,10.573);
+    const present=window(10.337,10.729,11.061,11.54), inspect=arc(10.94,11.97);
+    const invite=smooth(t,11.585,12.182), hop=arc(4.292,4.753)+.716*arc(10.441,10.903);
+    const landing=arc(4.752,4.978)+.71*arc(10.9,11.1);
+    const sidestep=smooth(t,9.113,9.581);
+    r.root.visible=!!(r.mesh.material as T.MeshStandardMaterial).map?.image;
+    r.root.position.set(base[0]+.094*(tug-pull)+.19*bend+.064*greet-.272*sidestep,
+      base[1]+.142*hop+.014*beat,base[2]+.182*effort-.096*bend-.053*sidestep);
+    r.root.rotation.y=-.13+.362*greet+.713*bend+.469*carry+.301*inspect-.137*invite;
+    r.offsetPos('Root',0,-.018*effort+.036*(pull+tug)-.154*bend-.033*landing,0);
+    r.rotWorld('Pelvis',.043*effort+.17*bend,0,.061*(pull-tug));
+    r.rotWorld('Spine',.138*effort+.21*bend-.075*carry+.046*inspect,.114*greet,.103*(pull-tug)-.11*invite+.036*beat);
+    r.rotWorld('Head',-.123+.247*effort-.129*hop+.223*bend+.131*reply+.169*inspect+.067*beat,
+      .395*greet+.233*(tug-pull)+.293*inspect-.173*invite,.125*(tug-pull)+.102*invite+.054*beat);
+    r.rotWorld('Tail',.115,.34*sin(t*6.57),0);
+    r.rotWorld('TailCurl',0,0,.169*sin(t*8.91));
+    for (const s of [-1,1]) {
+      const suffix=s>0?'_L':'_R';
+      const lift=cheer+.74*present+(s<0 ? invite+.739*reply : .183*invite);
+      const raise=s>0 ? tug : pull;
+      const wave=sin(t*12);
+      r.rotWorld('Ear'+suffix,.098*beat+.138*bend,0,s*(.167*hop-.162*effort+.075*beat));
+      r.rotWorld('Leg'+suffix,-.143*hop-.24*bend,0,s*(.142*hop+.053*beat));
+      r.offsetPos('UpperArm'+suffix,0,.028*lift+.047*raise,0);
+      r.rotWorld('UpperArm'+suffix,(-.794-.248*effort-.286*raise-.381*carry)*(1-lift)+.274*bend,
+        -s*(.74+(.34-.422*s)*carry+.256*effort-.485*lift),s*(.05+lift*(1.24+.166*wave)));
+      r.rotWorld('ForeArm'+suffix,-.198-.204*raise-.133*carry,0,s*lift*(.454+.174*sin(t*12-.53)));
+    }
+  }
+
   update(_dt: number, clock: number, night:number) {
     const view=this.state;
     if (!view) return;
     const intro=view.focus==='intro';
     const t=intro?view.intro:clock;
-    const unfurl=intro?smooth(t,2.2,3.57):1;
-    this.banner.visible=unfurl>.004;
-    this.banner.scale.y=Math.max(.008,unfurl+.071*sin(PI*unfurl));
-    this.banner.rotation.x=-.37*(1-unfurl)-.059*Math.abs(sin(t*1.4));
+    if (intro) this.openingProps(t);
+    else this.banner.rotation.x=-.047-.048*Math.abs(sin(t*1.4));
     this.lantern.position.set(0,2.327,view.tier>=4 ? 1.774 : .85);
     this.lantern.intensity=(view.focus==='menu'?.17:0)+night*(view.tier>=4?2.98:1.738);
     this.finishes.glow.opacity=(.038+night*.413)*(.92+.08*sin(t*3.11));
@@ -515,23 +741,22 @@ export class SeasideShop {
     this.finishes.wood.emissive.setHex(0x95400a).multiplyScalar(night*.235);
     this.finishes.weave.emissive.setHex(0xd17827).multiplyScalar(night*.129);
     for (const {liquidUniforms} of this.food.values()) if (liquidUniforms) liquidUniforms.uTime.value=t;
-    for (const actor of this.actors) this.animate(actor,t,intro,view.party);
+    for (const actor of this.actors) {
+      if (intro) this.perform(actor,t);
+      else this.animate(actor,t,view.party);
+    }
   }
 
-  private animate({rig:r, role, base, angle}: Actor,t:number,intro:boolean,party:boolean) {
-    const owner=role==='owner', walk=role==='arrival', singing=role==='musician', sit=role==='seated';
+  private animate({rig:r, role, base, angle}: Actor,t:number,party:boolean) {
+    const owner=role==='owner', singing=role==='musician', sit=role==='seated';
     const beat=sin(t*(party||singing?6.2:2.86)+angle*3);
-    const wave=owner && intro ? smooth(t,6.18,6.87) : party && !singing ? .78 : 0;
-    const step=walk ? smooth(t,4,7.02) : 1;
-    const stride=sin(PI*step*10);
+    const wave=party && !singing ? .78 : 0;
     const jump=singing || party && !sit ? Math.abs(beat)*.071 : 0;
-    r.root.visible=(!walk || t>3.85) && !!(r.mesh.material as T.MeshStandardMaterial).map?.image;
-    r.root.position.set(base[0]+1.59*(1-step),base[1]+jump+ .041*Math.abs(stride),base[2]+2.28*(1-step));
+    r.root.visible=!!(r.mesh.material as T.MeshStandardMaterial).map?.image;
+    r.root.position.set(base[0],base[1]+jump,base[2]);
     r.root.rotation.y=angle+beat*.026;
     r.rotWorld('Spine',.02*beat,beat*.038,beat*(singing?.098:.046));
-    const look=owner && intro?smooth(t,4.2,6.1):0;
-    r.rotWorld('Head',-.104+.044*beat+(owner && intro ? .29*(1-look):0),
-      .056*sin(t*1.41)+look*.37,.053*beat);
+    r.rotWorld('Head',-.104+.044*beat,.056*sin(t*1.41),.053*beat);
     r.rotWorld('Tail',.075, .26*sin(t*5.59),0);
     if (singing) {
       this.ukulele.position.set(-.047,.337+.013*beat,.202);
@@ -541,13 +766,13 @@ export class SeasideShop {
       const suffix=s>0?'_L':'_R';
       const lift = s>0 ? wave : 0;
       r.rotWorld('Ear'+suffix, .073*beat,0,s*.056*beat);
-      r.rotWorld('Leg'+suffix,sit?-.971:s*stride*.514,0,0);
+      r.rotWorld('Leg'+suffix,sit ? -.971 : 0,0,0);
       if (singing) {
         r.rotWorld('UpperArm'+suffix,s>0 ? -1.217 : -.911+.19*sin(t*12.4),-s*.726,s*.018);
         r.rotWorld('ForeArm'+suffix,-.24,-s*.291,0);
       } else {
         const forward=owner ? -.712 : sit||role==='visitor' ? -.955 : .046;
-        r.rotWorld('UpperArm'+suffix, forward*(1-lift)+s*stride*.346,-s*(owner ? .716 : .387),
+        r.rotWorld('UpperArm'+suffix, forward*(1-lift),-s*(owner ? .716 : .387),
           s*(.049+(owner ? .023 : .114)*beat+lift*(1.168+.184*sin(t*11))));
         r.rotWorld('ForeArm'+suffix,-.185,0,s*lift*(.386+.131*sin(t*10-.36)));
       }

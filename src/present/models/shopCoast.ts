@@ -3,7 +3,7 @@ import {
   buildSculptedAcnhTerracePair, buildSculptedCoastalBoulderGeo, buildSculptedPalmTrunkGeo,
   buildSculptedPalmFrondGeos, buildSculptedTropicalBushGeo, buildAcnhWildflowerGeo, buildSculptedLeafletGeo,
   getAcnhCliffTextures, getAcnhTurfTextures, getAcnhFoliageTextures,
-  getPalmBarkTextures, getPalmLeafletTextures, makeAcnhMat, mergeSculptedGeos, placeSculptedGeo,
+  getPalmBarkTextures, getPalmLeafletTextures, makeAcnhMat, mergeSculptedGeos, placeSculptedGeo, turnCeramic,
 } from './acnhSculpt';
 
 // Positive toward the water. The shoreline slowly recedes to the right beyond
@@ -14,14 +14,15 @@ uniform bool uCove;
 float coveDistance(float x, float z) {
   float a = z - 1.05;
   float bend = .5 * (a + sqrt(a*a + .15));
-  float bank = 1.57 - .10*z - 1.47*bend + .14*sin(1.87*z) + .06*sin(z*4.);
+  float bank = 1.57 - .10*z - 1.47*bend + .14*sin(1.87*z) + .06*sin(z*4.) + .38*exp(-.82*z*z);
   return (x-bank) * (1. - .45*smoothstep(.65,1.45,z));
 }
 `;
 
 function bankAt(z: number): number {
   const a = z - 1.05;
-  return 1.57 - .10*z - .735*(a + Math.sqrt(a*a + .15)) + .14*Math.sin(1.87*z) + .06*Math.sin(4*z);
+  return 1.57 - .10*z - .735*(a + Math.sqrt(a*a + .15)) + .14*Math.sin(1.87*z) + .06*Math.sin(4*z)
+    + .38*Math.exp(-.82*z*z);
 }
 
 export function beachY(x: number, z: number): number {
@@ -34,15 +35,26 @@ export function beachY(x: number, z: number): number {
 
 /** Close-spaced cross sections at the advancing tide, wider ones on dry land. */
 function makeBeachStrip(wet: boolean): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(1, 1, wet ? 10 : 36, 96).rotateX(-Math.PI/2);
+  const geo = new THREE.PlaneGeometry(1, 1, wet ? 12 : 60, 100).rotateX(-Math.PI/2);
   const { position: p, uv } = geo.attributes;
+  const tint = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   for (let i=0; i<p.count; i++) {
     const u = .5 - p.getX(i), v = .5 - p.getZ(i);
     const z = 6 - 15*v - 34*v**6;
     const x = bankAt(z) + (wet ? .52 - u*2.7 : 2.5 - u*6.8 - 30*u**9);
     p.setXYZ(i, x, beachY(x, z), z);
     uv.setXY(i, x / 25, -z / 34);
+    if (!wet) {
+      // Ochre dunes, cool damp sand and pockets of shade at the foot of the bank.
+      const dune = Math.sin(5*z+1.2*x + .7*Math.sin(3*x))*.04 + .025*Math.cos(9*z-7*x);
+      const contact = Math.exp(-(((x+.41)*.91)**2+(z*1.36)**2));
+      const grove = THREE.MathUtils.smoothstep(-x-z*.38,1.48,2.77);
+      const bank = THREE.MathUtils.smoothstep(bankAt(z)-x,0,1.05);
+      const light = .98+dune - .38*contact - .34*grove;
+      tint.setXYZ(i, light*(.8+.28*bank), light*(.76+.22*bank+.10*grove), light*(.78+.3*grove+.3*contact));
+    }
   }
+  if (!wet) geo.setAttribute('color', tint);
   // Rows progress from the headland toward the camera.
   geo.computeVertexNormals();
   return geo;
@@ -50,19 +62,67 @@ function makeBeachStrip(wet: boolean): THREE.BufferGeometry {
 
 type XYZ = [number, number, number];
 
+// The same swept, folded gull wings as the in-game vista, seen closer here.
+// A shared bank tilts the pair. Each shoulder then beats about its local axis.
+function shoreBirds(group:THREE.Group) {
+  const body = turnCeramic([[0,-.22],[.022,-.13],[.054,-.062],[.06,.034],
+    [.049,.115],[.037,.14],[.014,.156],[0,.204]],9).rotateX(Math.PI*.5);
+  const wing = buildSculptedLeafletGeo(.426,.156,.086,10);
+  const colors = wing.attributes.color;
+  for (let j=0;j<colors.count;j++) {
+    const tip = THREE.MathUtils.smoothstep(wing.attributes.position.getX(j),.29,.38);
+    colors.setXYZ(j, 1-.84*tip, 1-.77*tip, .96-.61*tip);
+  }
+  const mat = makeAcnhMat({color:0xfffef1, roughness:.72, side:THREE.DoubleSide, vertexColors:true});
+  const bodies = new THREE.InstancedMesh(body, mat, 3);
+  const wings = new THREE.InstancedMesh(wing, mat, 6);
+  for (const mesh of [bodies,wings]) {
+    mesh.frustumCulled=false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    group.add(mesh);
+  }
+  const pose = new THREE.Object3D();
+  const beat = new THREE.Matrix4();
+  const flap = new THREE.Euler(0,0,0,'YZX');
+  return (t:number,night:number)=>{
+    const light = 1 - THREE.MathUtils.smoothstep(night,.25,.72);
+    bodies.visible = wings.visible = light > .01;
+    if (!bodies.visible) return;
+    for(let i=0;i<3;i++){
+      const a=t*.22+i*.19+.16;
+      const glide=THREE.MathUtils.smoothstep(Math.cos(t*1.27+i*.9),-.42,.6);
+      const tilt=.31+.56*Math.sin(6*t+i*1.74)*glide;
+      pose.position.set(1.4+4.52*Math.sin(a),4.09-.45*i+.29*Math.sin(a*3+i)+.036*Math.sin(t*6+i),
+        -14-1.65*i-3.7*Math.cos(a));
+      pose.rotation.set(.02,.72*Math.cos(a),.23*Math.sin(a*2),'YXZ');
+      pose.scale.setScalar((1.14-.1*i)*light);
+      pose.updateMatrix();
+      bodies.setMatrixAt(i,pose.matrix);
+      for(let k=0;k<2;k++) {
+        beat.makeRotationFromEuler(flap.set(.26,k*Math.PI,tilt));
+        wings.setMatrixAt(i*2+k,beat.premultiply(pose.matrix));
+      }
+    }
+    bodies.instanceMatrix.needsUpdate=wings.instanceMatrix.needsUpdate=true;
+  };
+}
+
 export function buildShopCoast(
   sandMat: THREE.MeshStandardMaterial,
   wetMat: THREE.ShaderMaterial,
   oceanMat: THREE.ShaderMaterial,
-): THREE.Group {
+): { group: THREE.Group; update: (t:number, night:number) => void } {
   const group = new THREE.Group();
-  const bed = new THREE.Mesh(makeBeachStrip(false), sandMat);
+  const bed = new THREE.Mesh(makeBeachStrip(false), sandMat.clone());
+  bed.material.vertexColors = true;
+  bed.material.color = sandMat.color;
   bed.receiveShadow = true;
   const tide = new THREE.Mesh(makeBeachStrip(true), wetMat);
   tide.position.y = .007;
   tide.renderOrder = 1;
-  const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(130, 54, 1, 12).rotateX(-Math.PI/2), oceanMat);
-  lagoon.position.set(0, .038, -20.5);
+  // Keep the horizon at -47.5 while covering the foreground of the opening dolly.
+  const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(164, 90, 1, 12).rotateX(-Math.PI/2), oceanMat);
+  lagoon.position.set(0, .038, -2.5);
   lagoon.renderOrder = 2;
   group.add(bed, tide, lagoon);
 
@@ -101,7 +161,7 @@ export function buildShopCoast(
     turf.push(turfGeo.translate(x, -.07, z));
   }
   batch(cliffs, makeAcnhMat({ ...getAcnhCliffTextures(), normalScale: new THREE.Vector2(.4,.4),
-    color: 0x819baa, vertexColors: true, roughness: .85 }));
+    color: 0xb1a2aa, vertexColors: true, roughness: .85 }));
   batch(turf, makeAcnhMat({ ...getAcnhTurfTextures(), normalScale: new THREE.Vector2(.38,.38),
     color: 0xb8bc8d, vertexColors: true, roughness: .8 }));
 
@@ -109,35 +169,48 @@ export function buildShopCoast(
   // second copy of every individual leaflet in the GPU's vertex buffers.
   const frond = buildSculptedPalmFrondGeos(1, 8, 1.22);
   const leaves: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 9; i++) {
-    const rot: XYZ = [.08, i*2.4, -.16 + .16*(i%3)];
-    leaves.push(placeSculptedGeo(frond.bladeGeo, undefined, rot),
-      placeSculptedGeo(frond.spineGeo, undefined, rot));
+  for (let i = 0; i < 11; i++) {
+    const layer = i<4 ? 0 : i<8 ? 1 : 2;
+    const rot: XYZ = [.12*Math.cos(i), i*(layer<2 ? 1.76 : 2.13), -.31+.38*layer+.09*Math.cos(2*i)];
+    const size: XYZ = [1.03-.13*layer+.095*Math.sin(3.6*i),1,.97];
+    const blade = placeSculptedGeo(frond.bladeGeo, undefined, rot, size);
+    const col = blade.attributes.color;
+    const sunlight = [.5,1,1.44][layer];
+    for (let j=0; j<col.count; j++) {
+      col.setXYZ(j,col.getX(j)*sunlight, col.getY(j)*(.78+.18*layer), col.getZ(j)*(1.6-.52*layer));
+    }
+    leaves.push(blade, placeSculptedGeo(frond.spineGeo, undefined, rot, size));
   }
   frond.bladeGeo.dispose();
   frond.spineGeo.dispose();
   const palms = [
-    [-3.70, 2.92, -5.5, 2.72, .5], [-2.34, 2.88, -6.39, 1.96, .33],
-    [-.29, .18, -4.86, 4.31, 1.06], [.89, .18, -8.31, 3.24, 1.01],
-    [-.89, 1.96, -10.68, 2.36, -.44], [.96, 1.34, -15.3, 1.93, .64],
-    [-3, 1.29, -17, 3.1, .27],
+    [-3.7, 2.92, -5.5, 2.18, .38, .34],
+    [-.57, .18, -5.09, 4.57, 1.16, .291], [.63, .18, -8.31, 2.36, .97,.369],
+    [-.88, 1.96, -10.68, 2.17, -.71, .38], [.69, 1.34, -15.3, 1.93, -.44, .31],
   ];
   const crowns = new THREE.InstancedMesh(mergeSculptedGeos(leaves), makeAcnhMat({
     ...getPalmLeafletTextures(), vertexColors: true, side: THREE.DoubleSide, roughness: .61,
-    normalScale: new THREE.Vector2(.57,.57), color: 0x8fb38a, emissive: 0x405507, emissiveIntensity: .08,
+    normalScale: new THREE.Vector2(.46,.46), color: 0xaccca4, emissive: 0x195716, emissiveIntensity: .14,
   }), palms.length);
   for (const leaf of leaves) leaf.dispose();
+  const coconut = turnCeramic([[0,-1],[.54,-.91],[.84,-.57],[.99,-.04],[.9,.48],[.56,.86],[.19,1.05],[0,1.08]],10);
+  const nuts:THREE.BufferGeometry[]=[];
   palms.forEach(([x,y,z,h,lean], i) => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(x, y-.15, z), new THREE.Vector3(x+lean*.19, y+h*.39, z+.10),
-      new THREE.Vector3(x+lean*.63, y+h*.76, z+.08), new THREE.Vector3(x+lean, y+h, z),
+      new THREE.Vector3(x, y-.15, z), new THREE.Vector3(x+lean*.095, y+h*.39, z+.13),
+      new THREE.Vector3(x+lean*.53, y+h*.76, z+.11), new THREE.Vector3(x+lean, y+h, z),
     ]);
-    trunks.push(buildSculptedPalmTrunkGeo(curve, h*.063, h*.031, 10, 12, .14));
-    const m = new THREE.Matrix4().makeRotationY(i*1.89);
-    const s = h*.261;
-    m.scale(new THREE.Vector3(s,s,s)).setPosition(x+lean,y+h,z);
-    crowns.setMatrixAt(i, m);
+    trunks.push(buildSculptedPalmTrunkGeo(curve, h*.054, h*.026, 12, 16, .14));
+    for (let j=0;j<4;j++) {
+      const a = i+j*Math.PI/2, r=h*(.037-.003*(j%2));
+      nuts.push(placeSculptedGeo(coconut,[x+lean+r*(1.4*Math.cos(a)-.5),y-r*(1.14+.52*(j%2))+h,z+r*1.35*Math.sin(a)],
+        [-.42*Math.sin(a),a,.44*Math.cos(a)],[r,r*1.16,r]));
+    }
   });
+  coconut.dispose();
+  batch(nuts, makeAcnhMat({ color:0xff982d, roughness:.56 }));
+  crowns.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  crowns.frustumCulled = false;
   group.add(crowns);
   batch(trunks, makeAcnhMat({ ...getPalmBarkTextures(), vertexColors: true, roughness: .76 }));
 
@@ -153,9 +226,9 @@ export function buildShopCoast(
         [.17, a, .46 + .38*Math.cos(a*3)], [r*1.23,r,r]));
     }
     for (let j=0; j<3; j++) {
-      const s = r*(j === 0 ? 2.2 : 1.45);
+      const s = r*(j === 0 ? 1.78 : 1.32);
       flowers.push(placeSculptedGeo(bloom[color],
-        [x + (j-1)*r*.48, y + r*(j === 1 ? .69 : .48), z+r*.63],
+        [x + (j-1)*r*.48, y + r*(j === 1 ? .73 : .58), z+r*.71],
         [1.10+j*.18, seed+j, -.36+j*.23], [s,s,s]));
     }
   };
@@ -178,11 +251,22 @@ export function buildShopCoast(
   cluster(1.48,.22,-6.62,.29,10,2);
   cluster(-2.15,.28,-.95,.48,17,1);
   cluster(-2.32,.16,-.21,.31,12,2);
+  cluster(-2.42,.19,.64,.45,31,0);
+  cluster(-2.13,.13,.84,.21,12,2);
+  cluster(.27,.24,-3.26,.32,34,0);
+  cluster(.47,.21,-4.1,.24,12,2);
+  cluster(.98,.21,-5.03,.26,14,1);
+  cluster(1.42,.21,-6.34,.37,1,0);
+  for (const [x,z,s] of [[-1.86,.77,.42],[-2.12,1.11,.33],[-1.65,1.01,.24],[.56,-2.36,.21],
+    [1.12,-3.66,.25],[1.48,-4.05,.27],[1.55,-5.62,.31],[-.12,-2.41,.48]]) {
+    for(let j=0;j<7;j++) sprigs.push(placeSculptedGeo(leaf,[x,beachY(x,z)-.028,z],
+      [.12*j, j*2.4, .43+.17*j],[s,s,s*.73]));
+  }
   leaf.dispose();
   for (const fl of bloom) fl.dispose();
   batch(sprigs, makeAcnhMat({ ...getPalmLeafletTextures(), vertexColors: true, side: THREE.DoubleSide,
     color: 0xb5cb89, normalScale: new THREE.Vector2(.44,.44), roughness: .56 }));
-  batch(shrubs, makeAcnhMat({ ...getAcnhFoliageTextures(), color: 0x76aa7d,
+  batch(shrubs, makeAcnhMat({ ...getAcnhFoliageTextures(), color: 0x5caa9a,
     normalScale: new THREE.Vector2(.45,.45), vertexColors: true, roughness: .76 }), true);
   batch(flowers, makeAcnhMat({ vertexColors: true, roughness: .7 }));
 
@@ -203,5 +287,20 @@ export function buildShopCoast(
   }
   batch(stones, makeAcnhMat({ normalMap: getAcnhCliffTextures().normalMap, vertexColors: true,
     normalScale: new THREE.Vector2(.34,.34), roughness: .89 }), true);
-  return group;
+  const pose = new THREE.Object3D();
+  const fly = shoreBirds(group);
+  const update = (t:number, night:number) => {
+    fly(t,night);
+    palms.forEach(([x,y,z,h,lean,width],i)=>{
+      const gust = .049*Math.sin(1.39*t+z*.44)+.021*Math.sin(2.36*t+z*.52);
+      pose.rotation.set(.1*Math.sin(3.9*i)+gust, i*1.87, -.17*lean+gust*.47);
+      pose.position.set(x+lean,y+h,z);
+      pose.scale.set(h*width,h*width*(.95+.16*Math.sin(i*3.4)),h*width);
+      pose.updateMatrix();
+      crowns.setMatrixAt(i,pose.matrix);
+    });
+    crowns.instanceMatrix.needsUpdate=true;
+  };
+  update(0,0);
+  return {group,update};
 }

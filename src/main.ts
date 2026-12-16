@@ -21,6 +21,7 @@ import { CLASSIC_MENU, NEW_MENU, SKU_LIST, type SkuId } from './core/skus';
 import { completeVisit, nextVisit, readGuestBook, REGULARS, toggleGift, type GuestBook } from './core/regulars';
 import { GuestArt } from './present/models/guestIcons';
 import { FACILITIES, readShop, type ShopSave } from './core/shop';
+import { OPENING, nextOpeningShot } from './core/opening';
 import { SeasideBusiness } from './seasideBusiness';
 import { highestUnlockedLevel, type BookTab } from './present/ui/metaScreens';
 import { SPLASH_SECONDS, TITLE_BEATS } from './present/ui/splashTitle';
@@ -236,6 +237,7 @@ function bootstrap(): void {
   const panel = shop.panel;
   let previewShop = '';
   let replayOpening = false;
+  let holdOpening = false;
 
   if (__DEV__ && IS_DEV_BUILD && HAS_DOM && typeof location !== 'undefined') {
     const qs = new URLSearchParams(location.search);
@@ -448,7 +450,6 @@ function bootstrap(): void {
   let screen: UiScreenId = initialScreen;
   let returnScreen: 'lobby' | 'gameplay' = initialScreen === 'gameplay' ? 'gameplay' : 'lobby';
   let splashProgress = initialScreen === 'splash' ? 0 : 1;
-  let goalDisplayOverride: 'auto' | 'modeA' | 'modeB' = 'auto';
 
   let activeTool: ToolId | null = null;
   let activeSlider: 'bgm' | 'sfx' | null = null;
@@ -652,7 +653,6 @@ function bootstrap(): void {
     skipIntro = skipIntro || !!restored;
     blockedHint = false;
     initialBoxes = countLayoutBoxes(effective);
-    goalDisplayOverride = 'auto';
     activeTool = null;
     hoveredToolCell = null;
     ad = null;
@@ -687,14 +687,11 @@ function bootstrap(): void {
     }
     levelPage = Math.floor(curLevelIdx / 20);
 
-    const useModeB =
-      !(effective.id === 1 && !save.tutorialDone) &&
-      (effective.archetype === 'order' || (initialBoxes === 0 && effective.quotas.length >= 2 && effective.id > 1));
     if (skipIntro) {
       hud.intro.skipToDone();
       postfx.setBackdropFocus(0);
     } else {
-      hud.startIntro(effective, initialBoxes, useModeB);
+      hud.startIntro(effective, initialBoxes);
     }
 
     syncBackdropStage();
@@ -742,10 +739,7 @@ function bootstrap(): void {
   // If launched directly into gameplay via URL (?play=1 / ?level=N / ?tutorial=1), kick off the opening choreography!
   if (screen === 'gameplay') {
     const lv0 = engine.getLevel();
-    const useModeB0 =
-      !(lv0.id === 1 && !save.tutorialDone) &&
-      (lv0.archetype === 'order' || (initialBoxes === 0 && lv0.quotas.length >= 2 && lv0.id > 1));
-    hud.startIntro(lv0, initialBoxes, useModeB0);
+    hud.startIntro(lv0, initialBoxes);
   }
 
   const findDefaultToolTarget = (): { row: number; col: number } | null => {
@@ -1133,6 +1127,7 @@ function bootstrap(): void {
   };
 
   function enterBeach(replay = false) {
+    holdOpening = false;
     screen = returnScreen = 'lobby';
     replayOpening = replay;
     shop.home();
@@ -1153,10 +1148,12 @@ function bootstrap(): void {
     }
     save.shop.opened = true;
     syncSave();
-    // Keep the final shot under the incoming wave until the board can replace it.
+    // The guest already gave the order. Go straight to the first playable gesture
+    // instead of asking for a second tap on a duplicate order announcement.
     travel(() => {
       shop.home();
-      openLevel(0, undefined, { resume: true });
+      openLevel(0, undefined, { resume: true, skipIntro: true });
+      if (!save.tutorialDone) hud.narrator.syncTutorial(engine.getState());
     });
   }
 
@@ -1176,8 +1173,9 @@ function bootstrap(): void {
         finishOpening();
         return true;
       case 'intro_next':
-        panel.intro = [2, 5.5, 7, 9].find(t => t > panel.intro + .02) ?? 9;
-        if (panel.intro >= 9) finishOpening();
+        holdOpening = false;
+        panel.intro = nextOpeningShot(panel.intro);
+        if (panel.intro >= OPENING.end) finishOpening();
         else audio.playUiTap();
         return true;
       case 'shop_build':
@@ -2210,13 +2208,11 @@ function bootstrap(): void {
       }
     }
 
-    if (screen === 'lobby' && panel.page === 'intro' && !hud.tide.active && fontReady && hud.isReady()) {
+    if (screen === 'lobby' && panel.page === 'intro' && !holdOpening && !hud.tide.active && fontReady && hud.isReady()) {
       const previous = panel.intro;
-      panel.intro += uiDt;
-      if (previous < 2 && panel.intro >= 2) audio.playCrabTap();
-      if (previous < 5.5 && panel.intro >= 5.5) audio.playGuestPoke('cat');
-      if (previous < 7 && panel.intro >= 7) audio.playStarMilestone(1);
-      if (panel.intro >= 9) finishOpening();
+      panel.intro = Math.min(OPENING.end, panel.intro + uiDt);
+      audio.playOpeningCues(previous, panel.intro);
+      if (panel.intro >= OPENING.end) finishOpening();
       hud.markDirty();
     }
     if (screen !== 'gameplay' && screen !== 'splash' && returnScreen === 'lobby') {
@@ -2426,11 +2422,11 @@ function bootstrap(): void {
       level: engine.getLevel(),
       snap,
       initialBoxes,
-      goalDisplayOverride,
       canUndo: engine.canUndo() && rewards.undos !== 0,
       activeTool,
       toolTargetRect,
       selectedTray: boardView.getSelectedHandIndex(),
+      handFrontY: hud.narrator.isActive() ? boardView.getHandDockFrontY() : undefined,
       muted: audio.muted,
       bgmVolume: audio.bgmVolume,
       sfxVolume: audio.sfxVolume,
@@ -2487,6 +2483,9 @@ function bootstrap(): void {
     renderedScreen = screen;
 
     // Drive real-time shallow-DOF optical blur & ACNH atmospheric glaze during level-start intro OR gentle FTUE spotlight!
+    const inStory = screen === 'lobby' && panel.page === 'intro';
+    const onCake = panel.intro >= OPENING.service && panel.intro < OPENING.invitation;
+    postfx.setMiniatureFocus(!inStory ? 0 : onCake ? 1.06 : panel.intro < OPENING.sign ? .45 : .69);
     if (screen === 'gameplay') {
       const bd = hud.intro.getBackdropState();
       postfx.setBackdropFocus(bd.blur01, bd.tintRgb, bd.tintAmt);
@@ -2571,6 +2570,14 @@ function bootstrap(): void {
     ready: () => hud.isReady() && fontReady,
     warmup: () => warmup,
     shopInfo: () => JSON.parse(JSON.stringify(panel)),
+    seekOpening: (t: number) => {
+      if (previewShop !== 'intro' || !Number.isFinite(t)) return;
+      if (screen !== 'lobby' || panel.page !== 'intro') enterBeach(true);
+      holdOpening = true;
+      panel.intro = Math.max(0, Math.min(OPENING.end, t));
+      shop.refresh();
+      hud.markDirty();
+    },
     travelInfo: () => ({ screen, active: hud.tide.active, revealing: hud.tide.revealing, progress: hud.tide.progress }),
     screen: (code: string) => {
       shop.home();
@@ -2583,7 +2590,6 @@ function bootstrap(): void {
       boardView.setToolMode('none');
       hud.vfx.clear();
       hud.motion.flushPendingHolds();
-      goalDisplayOverride = 'auto';
 
       switch (code) {
         case 'U01':
@@ -2614,19 +2620,16 @@ function bootstrap(): void {
         case 'U04':
           save.tutorialDone = true;
           openLevel(4, undefined, { skipIntro: true }); // Lv.5 Boss with 3 turquoise hemp-rope beach ice coolers!
-          goalDisplayOverride = 'modeA';
           applyWeatherMood('sunny', true);
           break;
         case 'U05':
           save.tutorialDone = true;
-          openLevel(2, undefined, { skipIntro: true }); // Lv.3 Mode B+ Guest Orders!
-          goalDisplayOverride = 'modeB';
+          openLevel(2, undefined, { skipIntro: true });
           applyWeatherMood('sunny', true);
           break;
         case 'U06': {
           save.tutorialDone = true;
           openLevel(4, undefined, { skipIntro: true });
-          goalDisplayOverride = 'modeA';
           applyWeatherMood('sakura_sunset', true);
           activeTool = 'smash';
           hoveredToolCell = findDefaultToolTarget();
@@ -2742,10 +2745,9 @@ function bootstrap(): void {
     bestMove: () => engine.pickBestMove(),
     level: (n: number, skipIntro = false) => openLevel(n - 1, undefined, { skipIntro }),
     /** Deterministic QA preview of Pure-ACNH Level-Start Showcase & Fly-To-HUD states! */
-    previewIntro: (levelNum: number, stage: 'showcase' | 'fly' = 'showcase', goalMode: 'auto' | 'modeA' | 'modeB' = 'modeA') => {
+    previewIntro: (levelNum: number, stage: 'showcase' | 'fly' = 'showcase') => {
       save.tutorialDone = true;
       openLevel(Math.max(0, Math.min(LEVELS.length - 1, levelNum - 1)));
-      goalDisplayOverride = goalMode;
       applyWeatherMood('sunny', true);
       hud.jumpIntroForQa(stage);
       hud.markDirty();

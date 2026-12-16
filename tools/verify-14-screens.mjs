@@ -182,9 +182,13 @@ try {
   ];
   await runCap('seaside_shop', '390x844', 3, [
     waitForGame,
-    { waitFor: "__dh.shopInfo().page === 'intro' && __dh.shopInfo().intro >= 7.1", ms: 30000 },
+    { waitFor: "__dh.shopInfo().page === 'intro' && __dh.shopInfo().intro >= 7.5", ms: 40000 },
     { shot: 'first_arrival' },
-    ...enterOrder,
+    { waitFor: "__dh.shopInfo().intro >= 10.1", ms: 10000 }, { shot: 'counter_service' },
+    firstOrder,
+    { waitFor: "__dh.introState().phase === 'done' && __dh.guest().id === 'cat' && __dh.introState().narratorId === 'ftue_step1'", ms: 6000 },
+    { waitFor: "__dh.hits().filter(b => b.id === 'goal_tip').map(b => b.payload).join() === 'sku:rose_martini,sku:berry_cake'", ms: 4000 },
+    { shot: 'first_gesture' }, solveOrder, won, { wait: 1200 },
     { waitFor: "__dh.shopInfo().income === 130 && __dh.shopInfo().shells === 130", ms: 2000 },
     { shot: 'first_sale' }, ...hitButton('shop_build'),
     ...hitButton('shop_style', 1), { wait: 850 }, { shot: 'try_umbrella' },
@@ -310,10 +314,18 @@ try {
     seActions.push({ wait: 280 });
     seActions.push({ shot: sc });
   }
-  for (const level of [3, 7]) {
-    seActions.push({ eval: `window.__dh.previewIntro(${level}, 'showcase', 'auto')` });
+  for (const [level, count] of [[2, 3], [3, 5], [7, 3], [87, 6]]) {
+    seActions.push({ eval: `window.__dh.previewIntro(${level}, 'showcase')` });
     seActions.push({ wait: 150 });
     seActions.push({ shot: `L${level}_intro` });
+    seActions.push({ tap: [180, 591] });
+    seActions.push({ waitFor: `__dh.introState().phase === 'done' && (() => {
+      const cards = __dh.hits().filter(b => b.id === 'goal_tip' && !['stars', 'moves'].includes(b.payload));
+      return cards.length === ${count} && new Set(cards.map(b => b.payload)).size === ${count} &&
+        cards.every((b, i) => b.payload !== 'pack' && b.y === cards[0].y && b.h === cards[0].h &&
+          (i === 0 || cards[i-1].x + cards[i-1].w <= b.x + .01));
+    })()`.replace(/\s+/g, ' '), ms: 10000 });
+    seActions.push({ shot: `L${level}_orders` });
   }
   await runCap('iphonese_375x667', '375x667', 2, seActions);
 

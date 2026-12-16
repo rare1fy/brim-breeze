@@ -108,30 +108,25 @@ interface ButtonAnim {
 }
 
 export class UiMotionController {
-  // Smooth spring progress for primary Goal Bar (Mode A+ / FTUE)
+  // This internal fraction drives audio milestones, QA and the end-of-round settling time.
   readonly goalFrac = new SpringScalar(0, 155, 16.5);
   goalTrailFrac = 0; // Luminous trailing surge bar
-  goalCardBounceT = 1; // 0..1 marshmallow squish on flying pill arrival
-  goalNumberPopT = 1; // 0..1 crisp counter number pop
+  boardCardBounceT = 1;
 
   // Displayed vs real pending counters (synchronized with flying pill arrival so UI ticks on impact!)
   private pendingPackHold = 0;
   private pendingCoolerHold = 0;
   private pendingSkuHold: Partial<Record<SkuId, number>> = {};
 
-  // Per-star milestone pop timers on the Mode A+ progress bar ([0.36, 0.67, 0.96])
-  readonly starPopT = [1, 1, 1];
+  // Audio milestones
   private prevStarLit = [false, false, false];
   private starThresholds = [0.36, 0.67, 0.96];
 
-  // Cooler card & stamp dot slam timers
+  // Individual card rebounds
   coolerCardBounceT = 1;
-  readonly coolerDotPopT = [1, 1, 1, 1, 1];
   private prevCoolersOpened = 0;
 
-  // Mode B per-SKU card bounces & stamp pops
   private readonly skuCardBounceT: Partial<Record<SkuId, number>> = {};
-  private readonly skuDotPopT: Partial<Record<SkuId, number[]>> = {};
   private readonly prevSkuDone: Partial<Record<SkuId, number>> = {};
 
   // Smooth spring sliders & toggle switches (U13 Pause / Settings + U09 Daily progress)
@@ -166,20 +161,16 @@ export class UiMotionController {
     this.levelIdTracked = levelId;
     this.goalFrac.snap(initialFrac);
     this.goalTrailFrac = initialFrac;
-    this.goalCardBounceT = 1;
-    this.goalNumberPopT = 1;
+    this.boardCardBounceT = 1;
     this.coolerCardBounceT = 1;
     this.pendingPackHold = 0;
     this.pendingCoolerHold = 0;
     this.pendingSkuHold = {};
     this.prevCoolersOpened = initialCoolersOpened;
     for (let i = 0; i < 3; i++) {
-      this.starPopT[i] = 1;
       this.prevStarLit[i] = initialFrac >= this.starThresholds[i] - 0.01;
     }
-    for (let i = 0; i < this.coolerDotPopT.length; i++) this.coolerDotPopT[i] = 1;
     for (const k of Object.keys(this.skuCardBounceT) as SkuId[]) delete this.skuCardBounceT[k];
-    for (const k of Object.keys(this.skuDotPopT) as SkuId[]) delete this.skuDotPopT[k];
     for (const k of Object.keys(this.prevSkuDone) as SkuId[]) delete this.prevSkuDone[k];
     this.sparkles.length = 0;
   }
@@ -196,7 +187,6 @@ export class UiMotionController {
       this.goalTrailFrac = goalFrac;
       for (let i = 0; i < 3; i++) {
         this.prevStarLit[i] = goalFrac >= this.starThresholds[i] - 0.01;
-        this.starPopT[i] = 1;
       }
     }
     if (dailyFrac !== undefined) {
@@ -227,8 +217,6 @@ export class UiMotionController {
         this.pendingSkuHold[sku] = Math.max(0, (this.pendingSkuHold[sku] ?? 0) - 1);
         this.skuCardBounceT[sku] = 0;
       }
-      this.goalCardBounceT = 0;
-      this.goalNumberPopT = 0;
       this.goalFrac.impulse(0.32);
       if (hitX !== undefined && hitY !== undefined) {
         this.spawnSparkles(hitX, hitY, ['#ffe16b', '#5fe2cc', '#fffef8'], 7);
@@ -237,7 +225,7 @@ export class UiMotionController {
   }
 
   /** Triggers pure visual arrival bounce & HUD sparkles without touching gameplay hold counters (for Level Intro!). */
-  triggerGoalImpactBounce(kind: 'cocktail' | 'cooler' | 'sku', sku?: SkuId, hitX?: number, hitY?: number): void {
+  triggerGoalImpactBounce(kind: 'board' | 'cooler' | 'sku', sku?: SkuId, hitX?: number, hitY?: number): void {
     if (kind === 'cooler') {
       this.coolerCardBounceT = 0;
       if (hitX !== undefined && hitY !== undefined) {
@@ -245,8 +233,7 @@ export class UiMotionController {
       }
     } else {
       if (sku) this.skuCardBounceT[sku] = 0;
-      this.goalCardBounceT = 0;
-      this.goalNumberPopT = 0;
+      if (kind === 'board') this.boardCardBounceT = 0;
       if (hitX !== undefined && hitY !== undefined) {
         this.spawnSparkles(hitX, hitY, ['#ffe16b', '#5fe2cc', '#fffef8'], 8);
       }
@@ -272,7 +259,7 @@ export class UiMotionController {
     return Math.max(0, realDone - (this.pendingSkuHold[sku] ?? 0));
   }
 
-  /** Count all orders, including off-screen ones. A delivery counts only when its icon lands. */
+  /** A delivery counts only when its icon lands. */
   getClosingGoals(level: LevelDef, snap: Readonly<GameSnapshot>): (SkuId | 'cooler')[] | null {
     if (!snap.moves || snap.status !== 'playing' || level.clearBoard) return null;
     const coolers = level.clearAllBoxes ? snap.boxesLeft + this.pendingCoolerHold : 0;
@@ -392,10 +379,6 @@ export class UiMotionController {
     return this.skuCardBounceT[sku] ?? 1;
   }
 
-  getSkuDotPop(sku: SkuId, idx: number): number {
-    return this.skuDotPopT[sku]?.[idx] ?? 1;
-  }
-
   getToolBadgePop(toolId: string): number {
     return this.toolBadgePopT[toolId] ?? 1;
   }
@@ -417,7 +400,7 @@ export class UiMotionController {
     }
   }
 
-  /** Steps every UI spring, button rebound, modal entrance, and star pop; returns true if HUD needs redraw. */
+  /** Steps UI springs, button rebounds and modal entrances. Returns true if HUD needs redraw. */
   step(
     dt: number,
     params: {
@@ -434,7 +417,6 @@ export class UiMotionController {
       hapticsOn: boolean;
       chestFraction: number;
       dailyCheckedCount: number;
-      starTrackGeom?: { x: number; y: number; w: number } | null;
     },
   ): boolean {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
@@ -493,35 +475,17 @@ export class UiMotionController {
       this.goalTrailFrac = this.goalFrac.value;
     }
 
-    // Check 3 star milestone crossings -> trigger Q-bouncy star pop + golden sparkles + ascending bell!
+    // Preserve the existing chime cadence without drawing a second progress meter.
     for (let i = 0; i < 3; i++) {
       const litNow = this.goalFrac.value >= this.starThresholds[i] - 0.012;
-      if (litNow && !this.prevStarLit[i]) {
-        this.starPopT[i] = 0;
-        active = true;
-        if (params.screen === 'gameplay') {
-          this.onStarLit?.((i + 1) as 1 | 2 | 3);
-        }
-        if (params.starTrackGeom) {
-          const sx = params.starTrackGeom.x + params.starTrackGeom.w * this.starThresholds[i];
-          const sy = params.starTrackGeom.y;
-          this.spawnSparkles(sx, sy, ['#ffe266', '#fff8d4', '#ff9e78'], 6);
-        }
+      if (litNow && !this.prevStarLit[i] && params.screen === 'gameplay') {
+        this.onStarLit?.((i + 1) as 1 | 2 | 3);
       }
       this.prevStarLit[i] = litNow;
-      if (this.starPopT[i] < 1) {
-        this.starPopT[i] = Math.min(1, this.starPopT[i] + cdt * 2.5);
-        active = true;
-      }
     }
 
-    // 4. Goal & Cooler card arrival bounces + stamp dot pops
-    if (this.goalCardBounceT < 1) {
-      this.goalCardBounceT = Math.min(1, this.goalCardBounceT + cdt * 2.8);
-      active = true;
-    }
-    if (this.goalNumberPopT < 1) {
-      this.goalNumberPopT = Math.min(1, this.goalNumberPopT + cdt * 3.1);
+    if (this.boardCardBounceT < 1) {
+      this.boardCardBounceT = Math.min(1, this.boardCardBounceT + cdt * 2.8);
       active = true;
     }
     if (this.coolerCardBounceT < 1) {
@@ -531,28 +495,16 @@ export class UiMotionController {
 
     const dispCoolers = this.getDisplayedCoolersOpened(params.coolersOpened);
     if (dispCoolers > this.prevCoolersOpened) {
-      for (let i = this.prevCoolersOpened; i < Math.min(this.coolerDotPopT.length, dispCoolers); i++) {
-        this.coolerDotPopT[i] = 0;
-      }
       this.coolerCardBounceT = 0;
       active = true;
     }
     this.prevCoolersOpened = dispCoolers;
-    for (let i = 0; i < this.coolerDotPopT.length; i++) {
-      if (this.coolerDotPopT[i] < 1) {
-        this.coolerDotPopT[i] = Math.min(1, this.coolerDotPopT[i] + cdt * 2.6);
-        active = true;
-      }
-    }
 
-    // 5. Mode B per-SKU card bounces & stamp dot pops
     for (const sku of Object.keys(params.skuDoneMap) as SkuId[]) {
       const real = params.skuDoneMap[sku] ?? 0;
       const disp = this.getDisplayedSkuDone(sku, real);
       const prev = this.prevSkuDone[sku] ?? disp;
       if (disp > prev) {
-        const arr = (this.skuDotPopT[sku] ??= [1, 1, 1, 1, 1]);
-        for (let i = prev; i < Math.min(arr.length, disp); i++) arr[i] = 0;
         this.skuCardBounceT[sku] = 0;
         active = true;
       }
@@ -563,16 +515,6 @@ export class UiMotionController {
       if (v !== undefined && v < 1) {
         this.skuCardBounceT[sku] = Math.min(1, v + cdt * 2.8);
         active = true;
-      }
-    }
-    for (const sku of Object.keys(this.skuDotPopT) as SkuId[]) {
-      const arr = this.skuDotPopT[sku];
-      if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        if (arr[i] < 1) {
-          arr[i] = Math.min(1, arr[i] + cdt * 2.6);
-          active = true;
-        }
       }
     }
 

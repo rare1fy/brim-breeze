@@ -1342,6 +1342,11 @@ export class SalonBoardView {
     return this.worldToScreen(new THREE.Vector3(0, 0.12, this.dockZ - 0.62))[1];
   }
 
+  /** Project the front lip as well: the apron below the trays can host the tutor. */
+  getHandDockFrontY(): number {
+    return this.worldToScreen(new THREE.Vector3(0, .05, this.dockZ + .60))[1];
+  }
+
   /** Current screen position of the actively dragged tray (for QA verification & feedback). */
   getDraggedTrayScreenPos(): [number, number] | null {
     if (this.dragIndex < 0) return null;

@@ -442,6 +442,33 @@ export class SalonAudio {
     }
   }
 
+  // Only play contacts the camera actually visits. A tap to jump a shot moves
+  // the playhead directly, so skipped sounds cannot spill over the next line.
+  playOpeningCues(from: number, t: number): void {
+    if (this._muted) return;
+    const hit = (at: number) => from < at && t >= at;
+    if (hit(.04)) {
+      this.playBreezeWhoosh(1.6, 640, 2300, .063);
+      this.playBreezeWhoosh(1.42, 2850, 450, .043, .52);
+    }
+    if (hit(2.35)) this.playStampThud(207, .14);
+    if (hit(2.77)) this.playCrabTap();
+    if (hit(3.08) || hit(3.28)) this.playDialogueChirp('guide', 2);
+    if (hit(4.16)) {
+      this.playStampThud(167, .2);
+      this.playMarimbaNote(660, .24, .13, .05);
+      this.playSoftBell(988, .4, .08, .165);
+    }
+    if (hit(5.61) || hit(5.9) || hit(6.17) || hit(6.42)) this.playStampThud(295, .076);
+    if (hit(6.55)) this.playGuestPoke('cat');
+    if (hit(7.06) || hit(7.28) || hit(7.74)) this.playAnimaleseChirp(538, 732, .108, .066);
+    if (hit(8.88)) this.playBreezeWhoosh(.53, 340, 2100, .061);
+    if (hit(10.27)) this.playCakePop();
+    if (hit(10.44)) this.playClink();
+    if (hit(10.53)) this.playStarMilestone(1);
+    if (hit(11.44) || hit(11.62) || hit(12.09)) this.playDialogueChirp('cheer', Math.floor(t * 10));
+  }
+
   playTide(returning: boolean, quick: boolean): void {
     this.playBreezeWhoosh(quick ? 0.18 : 0.31, returning ? 1350 : 430, returning ? 430 : 1350, 0.065);
   }

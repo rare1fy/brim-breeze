@@ -52,19 +52,16 @@ describe('live tutorial and introductions', () => {
     }
   });
 
-  it('shows all dishes before play and includes both required goals in the daily challenge', () => {
+  it('shows each real win condition once, in the same order as the recipe list', () => {
     const intro = new LevelIntroController();
     for (const level of [...LEVELS, buildRandomChallengeLevel(101)]) {
       const snap = new PuzzleEngine(level).getState();
-      intro.start(level, snap.boxesLeft, true, 375, 667);
-      if (!snap.boxesLeft) {
-        expect(intro.items.map(it => ({ sku: it.sku, need: it.count }))).toEqual(level.quotas);
-      } else {
-        expect(intro.items.map(it => [it.key, it.count])).toEqual([
-          ['primary', level.quotas.reduce((sum, q) => sum + q.need, 0)],
-          ['cooler', snap.boxesLeft],
-        ]);
-      }
+      intro.start(level, snap.boxesLeft, 375, 667);
+      expect(intro.items.map(it => [it.sku ?? it.kind, it.count])).toEqual([
+        ...level.quotas.map(q => [q.sku, q.need]),
+        ...(level.clearAllBoxes && snap.boxesLeft ? [['cooler', snap.boxesLeft]] : []),
+        ...(level.clearBoard ? [['board', 1]] : []),
+      ]);
       if (level.strictScript) expect(intro.moveLimitTotal).toBeGreaterThan(0);
       else expect(intro.moveLimitTotal).toBeNull();
     }
@@ -82,7 +79,7 @@ describe('difficulty preview', () => {
       fillText: (text: string) => labels.push(text),
     }, { get: (target, key) => Reflect.get(target, key) ?? noop }) as unknown as CanvasRenderingContext2D;
     const kit = { aspect: () => 1, draw: noop, drawPill: noop, get: noop } as unknown as BrimSpriteKit;
-    intro.start(level, 0, true, 375, 667);
+    intro.start(level, 0, 375, 667);
     intro.jumpForQa('showcase', () => [0, 0], 375, 667);
     intro.draw(ctx, 375, 667, kit, null);
     expect(intro.tier).toBe('normal');

@@ -302,6 +302,7 @@ export class NarratorOverlayController {
     padX: number,
     kit: BrimSpriteKit,
     hits: HitRegion[],
+    apronHeight?: number,
   ): void {
     if (this.state === 'hidden' || !this.activeMsg) return;
     const msg = this.activeMsg;
@@ -314,21 +315,42 @@ export class NarratorOverlayController {
     const exitE = this.state === 'exiting' ? easeOutCubic(this.exitT) : 0;
     const masterAlpha =
       (this.state === 'entering' ? Math.min(1, this.enterT / 0.35) : 1) * (1 - exitE);
-    const exitShiftY = -exitE * 12 * s;
+    const exitShiftY = apronHeight ? 0 : -exitE * 12 * s;
     const swapWave = this.swapT < 1 ? jellyWave(this.swapT, 2.3, 4.6) : 0;
 
     if (masterAlpha <= 0.01) return;
 
     const maxStripW = Math.min(W - padX * 2, 396);
     const stripLeft = (W - maxStripW) * 0.5;
-    const avatarSz = Math.round((isShort ? 66 : 74) * s);
+    // Four-row boards have just enough apron for a two-line tip. Leave out
+    // the medallion here instead of shrinking the type or covering the guest.
+    if (apronHeight && apronHeight < 65 && !msg.canSkip) {
+      const h = Math.min(47, apronHeight - 3);
+      const y = topY + apronHeight * .5;
+      ctx.save();
+      ctx.globalAlpha *= masterAlpha;
+      ctx.translate(0, (1 - enterE) * 4);
+      kit.drawPill(ctx, 'pill_secondary_cream', stripLeft, y - h/2, maxStripW, h, .32);
+      drawRichText(ctx, msg.text, W/2, y - .5, {
+        weight: 800, keywordWeight: 900, size: Math.min(13.2, h * .33),
+        baseColor: '#5a3d29', align: 'center', valign: 'middle', maxWidth: maxStripW - 36,
+        maxLines: 2, revealChars: Math.floor(this.revealedChars), clock: this.clock,
+      });
+      ctx.restore();
+      if (this.state !== 'exiting') {
+        hits.push({ id: 'dismiss_narrator', x: stripLeft, y: y - h/2, w: maxStripW, h });
+      }
+      return;
+    }
+    const avatarSz = Math.min(Math.round((isShort ? 66 : 74) * s),
+      apronHeight ? Math.floor((apronHeight - 6) * .81) : Infinity);
     const avatarCx = stripLeft + avatarSz * 0.49;
-    const avatarCy = topY + avatarSz * 0.50 + exitShiftY;
+    const avatarCy = topY + (apronHeight ?? avatarSz) * .50 + exitShiftY;
 
     // The pointer ends at the portrait rim, outside the face even during a mood change.
     const bubbleX = stripLeft + avatarSz + 12 * s;
     const bubbleW = Math.max(172, stripLeft + maxStripW - bubbleX);
-    const bubbleH = Math.round((isShort ? 58 : 64) * s);
+    const bubbleH = Math.min(Math.round((isShort ? 58 : 64) * s), apronHeight ? apronHeight - 8 : Infinity);
     const bubbleY = avatarCy - bubbleH * 0.46;
 
     // Smoothly interpolated theme palette on live expression/theme swap!
