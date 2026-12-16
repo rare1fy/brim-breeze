@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { vi } from 'vitest';
 import { OPENING } from '../src/core/opening';
-import type { ShopView } from '../src/core/shop';
+import { FACILITIES, type ShopView } from '../src/core/shop';
 import { SeasideShop } from '../src/present/models/seasideShop';
 import { Craft } from '../src/present/models/shopCraft';
 import { frameOpening } from '../src/present/models/shopOpening';
@@ -11,9 +11,61 @@ import type { SkuModelFactory } from '../src/present/models/skus3d';
 // Skip canvas textures in Node. Keep the actual counter, rigs, animation and camera track.
 vi.mock('../src/present/models/shopCraft', async load => ({
   ...await load<typeof import('../src/present/models/shopCraft')>(),
-  shopFinishes: () => Object.fromEntries(['wood', 'weave', 'clay', 'rope', 'shadow', 'bulb', 'glow']
+  shopFinishes: () => Object.fromEntries(['wood', 'weave', 'clay', 'glass', 'rope', 'shadow', 'bulb', 'glow']
     .map(k => [k, new T.MeshStandardMaterial()])),
 }));
+
+// Craft merges the counter, cabinets and shelves. Capture their oriented volumes
+// first so the test follows the real layout, including the deeper roofed shop.
+function furnish(shop: SeasideShop, view: ShopView) {
+  const plank = Craft.prototype.plank;
+  const calls: { id: Craft['id']; args: Parameters<typeof plank> }[] = [];
+  const spy = vi.spyOn(Craft.prototype, 'plank').mockImplementation(function (this: Craft, ...args) {
+    calls.push({ id: this.id, args });
+    plank.apply(this, args);
+  });
+  try {
+    shop.sync(view);
+  } finally {
+    spy.mockRestore();
+  }
+  const boards = calls.map(({ id, args: [at, width, depth, thickness, , rot] }) => {
+    const center = new T.Vector3(...at);
+    const rotation = new T.Quaternion().setFromEuler(new T.Euler(...(rot ?? [0, 0, 0])));
+    const half = new T.Vector3(width, thickness, depth).multiplyScalar(.5).subScalar(.005); // bevels
+    const bounds = new T.Box3(half.clone().negate(), half.clone()).applyMatrix4(
+      new T.Matrix4().makeRotationFromQuaternion(rotation).setPosition(center),
+    );
+    return { id, center, inverse: rotation.invert(), half, bounds };
+  });
+  expect(boards.filter(b => b.id === 'counter' && b.center.y > .9).length).toBeGreaterThanOrEqual(3);
+  if (view.built.shelf != null && view.focus !== 'guest') {
+    expect(boards.filter(b => b.id === 'shelf').length).toBeGreaterThanOrEqual(2);
+  }
+  return boards;
+}
+
+function actor(shop: SeasideShop, id: string) {
+  const root = shop.root.getObjectByName('animal_' + id)!;
+  const mesh = root.getObjectByProperty('isSkinnedMesh', true) as T.SkinnedMesh;
+  (mesh.material as T.MeshStandardMaterial).map!.image = { width: 1, height: 1 };
+  return { id, mesh, root };
+}
+
+function checkClearance(shop: SeasideShop, mesh: T.SkinnedMesh, boards: ReturnType<typeof furnish>, label: string) {
+  const vertex = new T.Vector3(), local = new T.Vector3();
+  const toShop = shop.root.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+  for (let v = 0; v < mesh.geometry.attributes.position.count; v++) {
+    mesh.getVertexPosition(v, vertex).applyMatrix4(toShop);
+    for (const { id, center, inverse, half, bounds } of boards) {
+      if (!bounds.containsPoint(vertex)) continue;
+      local.copy(vertex).sub(center).applyQuaternion(inverse);
+      if (Math.abs(local.x) < half.x && Math.abs(local.y) < half.y && Math.abs(local.z) < half.z) {
+        throw new Error(`${label}: vertex ${v} inside ${id} board at ${center.toArray()}`);
+      }
+    }
+  }
+}
 
 function cameraAt(t: number, stand: T.Matrix4) {
   const focus = new T.Vector3();
@@ -55,6 +107,41 @@ it('keeps the sun and moon on their sea bearings through pans, pitch changes and
   }
 });
 
+describe('shopkeeper at the counter', () => {
+  // Test the bare stall and all five lobby previews. A guest handoff moves
+  // the owner sideways, and the post-build celebration changes the arm pose.
+  const layouts: [number, number, ShopView['focus'], boolean][] = [
+    [1, 0, 'lobby', false], [1, 1, 'lobby', false], [2, 24, 'lobby', false],
+    [3, 45, 'lobby', false], [4, 67, 'lobby', false], [5, 97, 'lobby', false],
+    [1, 1, 'guest', false], [2, 24, 'guest', false], [3, 45, 'guest', false],
+    [1, 4, 'build', false], [2, 24, 'lobby', true], [5, 97, 'lobby', true],
+  ];
+  it.each(layouts)('clears the boards in tier %i after %i wins (%s, party %s)', (tier, wins, focus, party) => {
+    const factory: Pick<SkuModelFactory, 'create'> = {
+      create: sku => ({ root: new T.Group(), sku, isDessert: true, contact: new T.Mesh() }),
+    };
+    const shop = new SeasideShop(factory as SkuModelFactory);
+    try {
+      const built = Object.fromEntries(FACILITIES.filter(f => f.level <= wins).map(f => [f.id, 0]));
+      const boards = furnish(shop, {
+        focus, party, tier, built, selected: 'counter', intro: 0, guest: 'cat', dish: 'berry_cake',
+        visitors: [], dishes: [], gifts: [], growth: 0, rank: 0,
+      });
+      const { root, mesh } = actor(shop, 'shiba');
+      for (let frame = 0; frame < 45; frame++) {
+        const t = frame / 10;
+        shop.update(.1, t, 0);
+        shop.root.updateMatrixWorld(true);
+        mesh.skeleton.update();
+        expect(root.visible).toBe(true);
+        checkClearance(shop, mesh, boards, 'owner at ' + t);
+      }
+    } finally {
+      shop.dispose();
+    }
+  });
+});
+
 describe('first-day counter animation', () => {
   const view: ShopView = {
     focus: 'intro', intro: 0, tier: 1, selected: 'umbrella', built: {}, guest: 'cat', dish: 'berry_cake',
@@ -67,24 +154,9 @@ describe('first-day counter animation', () => {
   const shop = new SeasideShop(factory as SkuModelFactory);
   shop.root.position.set(-.38, .118, 0);
   shop.root.rotation.y = .51;
-  const planks = vi.spyOn(Craft.prototype, 'plank');
-  shop.sync(view);
-  // Craft bakes every board into one mesh. Capture its dimensions before the merge.
-  // Exclude the stand behind the counter, which the owner's feet intentionally touch.
-  const counter = planks.mock.calls.filter(([[, , z]]) => z > -.5);
-  const boards = counter.map(([at, width, depth, thickness, , rot]) => ({
-    at: new T.Vector3(...at),
-    inverse: new T.Quaternion().setFromEuler(new T.Euler(...(rot ?? [0, 0, 0]))).invert(),
-    half: new T.Vector3(width, thickness, depth).multiplyScalar(.5).subScalar(.005), // rounded edges
-  }));
-  planks.mockRestore();
+  const boards = furnish(shop, view);
   const frame = new T.Box3(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1));
-  const actors = ['shiba', 'cat'].map(id => {
-    const root = shop.root.getObjectByName('animal_' + id)!;
-    const mesh = root.getObjectByProperty('isSkinnedMesh', true) as T.SkinnedMesh;
-    (mesh.material as T.MeshStandardMaterial).map!.image = { width: 1, height: 1 };
-    return { id, mesh, root };
-  });
+  const actors = ['shiba', 'cat'].map(id => actor(shop, id));
   afterAll(() => shop.dispose());
 
   function pose(t: number) {
@@ -95,25 +167,14 @@ describe('first-day counter animation', () => {
   }
 
   it('keeps skinned vertices clear of the boards and splayed legs', () => {
-    // Ensure the captured planks actually include both the top and the slanted legs.
-    expect(counter.filter(([[, y]]) => y > .9).length).toBeGreaterThanOrEqual(3);
-    expect(counter.filter(([, , , , , rot]) => Math.abs(rot?.[2] ?? 0) > 1).length).toBeGreaterThanOrEqual(4);
-    const vertex = new T.Vector3(), local = new T.Vector3();
+    // Ensure the captured planks include the slanted legs.
+    expect(boards.filter(b => Math.abs(b.inverse.z) > .5 && b.half.x > .5).length).toBeGreaterThanOrEqual(4);
     for (let i = 0; i <= OPENING.end * 10; i++) {
       pose(i / 10);
       for (const { id, mesh, root } of actors) {
         if (id === 'cat' && view.intro < OPENING.arrival) continue;
         expect(root.visible, id + ' at ' + view.intro).toBe(true);
-        const toShop = shop.root.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
-        for (let v = 0; v < mesh.geometry.attributes.position.count; v++) {
-          mesh.getVertexPosition(v, vertex).applyMatrix4(toShop);
-          for (const { at, inverse, half } of boards) {
-            local.copy(vertex).sub(at).applyQuaternion(inverse);
-            if (Math.abs(local.x) < half.x && Math.abs(local.y) < half.y && Math.abs(local.z) < half.z) {
-              throw new Error(`${id} at ${view.intro}s: vertex ${v} inside board at ${at.toArray()}`);
-            }
-          }
-        }
+        checkClearance(shop, mesh, boards, id + ' at ' + view.intro);
       }
     }
   });

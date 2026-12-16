@@ -12,6 +12,10 @@ import { turnCeramic } from './acnhSculpt';
 const { sin, cos, PI } = Math;
 const smooth = T.MathUtils.smoothstep;
 const honey = timbers[0], bark = timbers[1];
+// Measured from the counter centre toward the back wall. The rear edge is
+// .461 away and the animated apron/paws reach another .38 from the feet.
+const ownerInset = .89;
+const shelfInset = ownerInset + .90; // leave room for the hat, including its sway
 type Hit = Facility | GuestAnimalId;
 type Role = 'owner' | 'arrival' | 'visitor' | 'musician' | 'seated';
 interface Actor { rig: RiggedAnimalInstance; role: Role; base: Point; angle: number }
@@ -77,7 +81,7 @@ export class SeasideShop {
     const shots: Partial<Record<Facility,[number,number,number,number]>> = {
       umbrella:[-.13,1.85,0,4.1], stool:[-.8,.88,.9,2.7], sign:[-1.22,.8,.7,2.35],
       planter:[-1.27,1.42,z,2.2], vinyl:[1.63,1.18,.96,2.2],
-      shelf:[.91,1.81,-.98,2.8], case:[1,1.5,z,2.35], counter:[0,1,.25,4.3],
+      shelf:[.91,1.81,z-shelfInset+.13,2.8], case:[1,1.5,z,2.35], counter:[0,1,.25,4.3],
       seats:[view.tier >= 4 ? -1.14 : -.48,.82,1.7,3.65],
       garden:[-2.01,.82,.66,2.68], stage:[1.46,1.13,1.7,3.15],
     };
@@ -141,7 +145,7 @@ export class SeasideShop {
     const tint = timbers[built.counter ?? 0];
     const p = new Craft();
     const z = hut ? .30 : 0;
-    const half = hut ? 1.86 : bar ? 1.64 : 1.45;
+    const half = hut ? 1.86 : bar || built.case !== undefined ? 1.64 : 1.45;
     this.banner.position.set(0,1.047,z+.477);
     this.banner.rotation.set(-.047,0,0);
     this.banner.scale.setScalar(1);
@@ -192,7 +196,7 @@ export class SeasideShop {
       p.shadow([-1,.034,-.59],3.62,2.89);
     }
     if (!menu && built.lights !== undefined) this.festoon(p,hut,bulbs[built.lights], party);
-    if (built.shelf !== undefined && !menu && !visit) this.shelf(p,timbers[built.shelf]);
+    if (built.shelf !== undefined && !menu && !visit) this.shelf(p,timbers[built.shelf],z-shelfInset);
     if (!intro && !visit) {
       if (menu || built.case !== undefined) {
         this.showcase(p,menu,dish,dishes,z,fabric[built.case ?? 0],view.rank);
@@ -209,10 +213,14 @@ export class SeasideShop {
       this.seat(guest,'visitor',[.699,.013,z+.907],-1.661,1.862);
     }
     if (intro) this.seat('cat','arrival',[.78,.002,1.36],-2.24,1.471);
-    if (!menu) this.seat('shiba','owner',[visit ? -.57 : 0,intro ? .43 : .418,intro ? -.88 : z-.423],visit ? .311 : -.13,1.966);
-    const stepZ = intro ? -.87 : z-.657;
-    p.plank([0,.326,stepZ],1.812,intro ? .9 : .678,.183,tint);
-    for (const s of [-1,1]) p.plank([s*.68,.132,stepZ],.282,.528,.18,tint,[0,0,PI/2]);
+    // The opening has its own choreographed footwork. In the lobby keep the
+    // feet on the step, with the shoulders between the parasol and the case.
+    const ownerZ = intro ? -.88 : z-ownerInset;
+    const ownerX = intro ? 0 : visit ? -.10 : .16;
+    const stepY = intro ? .326 : .352, legHeight = intro ? .282 : .308;
+    if (!menu) this.seat('shiba','owner',[ownerX,intro ? .43 : stepY+.092,ownerZ],visit ? .311 : -.13,1.966);
+    p.plank([0,stepY,ownerZ],1.812,.9,.183,tint);
+    for (const s of [-1,1]) p.plank([s*.68,legHeight/2-.009,ownerZ],legHeight,.528,.18,tint,[0,0,PI/2]);
     if (!menu && (built.planter !== undefined || gifts.length)) this.souvenirs(p,view,half,z);
     if (!intro && !visit && !menu) {
       if (built.sign !== undefined) this.menuBoard(p,fabric[built.sign],hut);
@@ -363,9 +371,9 @@ export class SeasideShop {
     for (const x of [-1.77,1.77]) {
       p.drum([x,1.39,.11],.102,2.84,honey);
       for (let j=0;j<3;j++) p.drum([x,1.91+j*.061,.11],.126,.064,ivory,'rope');
-      for (let i=0;i<8;i++) p.plank([x,.19+.333*i,-.77],1.61,.343,.105,honey,[PI/2,0,PI/2]);
+      for (let i=0;i<8;i++) p.plank([x,.19+.333*i,-.89],1.85,.343,.105,honey,[PI/2,0,PI/2]);
     }
-    for (let i=0;i<8;i++) p.plank([0,.19+.335*i,-1.52],3.72,.345,.138,honey,[PI/2,0,0]);
+    for (let i=0;i<8;i++) p.plank([0,.19+.335*i,-1.76],3.72,.345,.138,honey,[PI/2,0,0]);
     p.plank([0,2.724,.23],3.78,.24,.26,honey);
     p.canopy([0,2.732,-.56],2.36,1.77,.89,0xffbf5c,true);
     p.canopy([0,3.162,-.56],1.77,1.39,.64,0xffca76,true);
@@ -396,7 +404,7 @@ export class SeasideShop {
 
   private festoon(p: Craft, hut: boolean, color: number, party: boolean) {
     p.id='lights';
-    const x = hut ? 1.77 : 1.57, z = hut ? .263 : -.89, h = hut ? 2.704 : 2.633;
+    const x = hut ? 1.77 : 1.57, z = hut ? .263 : -1.45, h = hut ? 2.704 : 2.633;
     if (!hut) for(const s of [-1,1]) {
       p.drum([s*x,h/2,z],.039,h+.075,honey);
       p.gem([s*x,h+.046,z],[.061,.071,.061],brass);
@@ -412,24 +420,25 @@ export class SeasideShop {
     });
   }
 
-  private shelf(p: Craft, tint: number) {
+  private shelf(p: Craft, tint: number, z: number) {
     p.id = 'shelf';
-    for (const s of [-1,1]) p.drum([s*1.39,1.012,-1.15],.065,2.068,tint);
+    for (const s of [-1,1]) p.drum([s*1.39,1.012,z-.04],.065,2.068,tint);
     for (let j=0;j<2;j++) {
-      p.plank([0,1.15+j*.51,-1.11],2.93,.38,.076,tint);
+      p.plank([0,1.15+j*.51,z],2.93,.38,.076,tint);
       for (let i=-3;i<=3;i++) {
         if (!i) continue;
         const color=[0xfb734e,mint,brass][(i+j+3)%3], x=.379*i, y=1.187+j*.51;
-        p.add(turnCeramic([[0,0],[.079,0],[.09,.022],[.094,.193],[.084,.24],[.042,.294],[.044,.36],[0,.36]],12),[x,y,-1.06],color);
-        p.drum([x,y+.36,-1.06],.049,.043,brass,'clay');
-        p.drum([x,y+.123,-1.06],.097,.087,ivory,'clay');
+        p.add(turnCeramic([[0,0],[.079,0],[.09,.022],[.094,.193],[.084,.24],[.042,.294],[.044,.36],[0,.36]],12),[x,y,z+.05],color);
+        p.drum([x,y+.36,z+.05],.049,.043,brass,'clay');
+        p.drum([x,y+.123,z+.05],.097,.087,ivory,'clay');
       }
     }
   }
 
   private showcase(p: Craft, close: boolean, dish: SkuId, dishes: SkuId[], z:number, trim:number, rank:number) {
     p.id = 'case';
-    const x = close ? 0 : 1.022, w = close ? .909 : .487;
+    // Keep the left post clear of the owner's waving paw in the lobby view.
+    const x = close ? 0 : 1.10, w = close ? .909 : .487;
     const y = 1.052;
     p.plank([x,y+.044,z],2*w+.05,close ? .88 : .745,.086,trim);
     if (close) {
