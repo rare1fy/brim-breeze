@@ -69,6 +69,8 @@ export interface MetaRenderState {
   progress: {
     shop: ShopPanel;
     rounds: JournalBook;
+    stamina: number;
+    retryId?: number;
     career: Career;
     careerOpen: boolean;
     bestScores: Record<number, number>;
@@ -2362,7 +2364,7 @@ function drawU13PauseNookPhone(
     const tw = (innerW - gap) * 0.5;
     st.motion.withButtonTransform(ctx, 'restart_level', phX + padX + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', phX + padX, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, st.progress.restartArmed ? '确认重开' : '重开本关', phX + padX + tw * 0.5, twinY + twinH * 0.495, {
+      drawRoundedText(ctx, st.progress.restartArmed ? '确认重开' : st.progress.stamina ? '重开 · 体力-1' : '看广告重开', phX + padX + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -2373,7 +2375,7 @@ function drawU13PauseNookPhone(
     const rx = phX + padX + tw + gap;
     st.motion.withButtonTransform(ctx, 'go_lobby', rx + tw * 0.5, twinY + twinH * 0.5, () => {
       kit.drawPill(ctx, 'pill_setting_value_beige', rx, twinY, tw, twinH, 0.34);
-      drawRoundedText(ctx, st.progress.storageFailed ? '返回大厅' : '保存离开', rx + tw * 0.5, twinY + twinH * 0.495, {
+      drawRoundedText(ctx, '放弃本局', rx + tw * 0.5, twinY + twinH * 0.495, {
         weight: 800,
         size: Math.max(13, phW * 0.043),
         color: '#5a3d29',
@@ -2402,7 +2404,8 @@ function drawU13PauseNookPhone(
     });
     hits.push({ id: 'intro_replay', x: x - tutW / 2, y: tutCy - tutH / 2, w: tutW, h: tutH });
   }
-  const tutorial = st.progress.replayArmed ? '确认重开第1关' : fromGameplay ? '重看第1关新手引导' : '重看教学';
+  const tutorial = st.progress.replayArmed ? '确认重开第1关'
+    : '重看教学' + (st.progress.stamina ? ' · 体力-1' : ' · 广告');
   drawRoundedText(ctx, tutorial, tutCx, tutCy, {
     weight: 800, size: Math.max(12, phW * .040), color: '#6e503a', maxWidth: tutW - 8,
   });
@@ -2715,10 +2718,12 @@ function drawU14VictoryCard(
   ctx.globalAlpha *= ctaAlpha;
   const secondary = buildNow ? 'next_level' : campaign ? 'shop_build' : 'restart_level';
   const primary = buildNow ? 'shop_build' : 'next_level';
+  const nextCost = campaign && st.level.id < TOTAL_LEVELS
+    ? st.progress.stamina ? ' · 体力-1' : ' · 广告' : '';
   const secondaryLabel = buildNow ? st.level.id < TOTAL_LEVELS ? '下一关' : '海岛百关' : campaign ? '回店装修' : '重玩';
   st.motion.withButtonTransform(ctx, secondary, stripX + repW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, campaign ? 'btn_cta_yellow_stripe' : 'pill_setting_value_beige', stripX, btnY, repW, btnH, .34);
-    drawRoundedText(ctx, secondaryLabel, stripX + repW / 2, btnY + btnH * .47, {
+    drawRoundedText(ctx, secondaryLabel + (buildNow ? nextCost : ''), stripX + repW / 2, btnY + btnH * .47, {
       weight: 900, size: Math.max(14.5, btnH * .346), color: '#673b1b', maxWidth: repW * .82,
     });
   }, ctaSc);
@@ -2730,7 +2735,7 @@ function drawU14VictoryCard(
     kit.drawPill(ctx, 'cta_primary_teal_arched', nextX, btnY, nextW, btnH, 0.28);
     if (ctaPopU >= 1) drawCtaSheen(ctx, nextX, btnY, nextW, btnH, st.clock, 3.2);
     const nextLabel = giftEarned ? '收下回礼' : st.level.visit ? '返回常客手册' : st.level.tasting ? '返回图鉴' : st.level.id === 999 ? '返回每日挑战' : st.level.id < TOTAL_LEVELS ? `下一关 · 第 ${st.level.id + 1} 关` : '返回海岛百关';
-    drawRoundedText(ctx, buildNow ? '去装' + project!.name : nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
+    drawRoundedText(ctx, buildNow ? '去装' + project!.name : nextLabel + nextCost, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(15, btnH * 0.34),
       maxWidth: nextW*.84,
@@ -2887,10 +2892,14 @@ function drawU15RescueModal(
     });
     hits.push({ id, x: left, y: btnY, w: btnW, h: btnH });
   };
-  if (st.canUndo) action('rescue_undo', '撤回一步', boxX, false);
-  else action('restart_level', '重新挑战', boxX, false);
-  if (st.canRescue) action('ad_rescue', '看广告续关', boxX + btnW + 10, true);
-  else if (st.canUndo) action('restart_level', '重新挑战', boxX + btnW + 10, true);
+  const free = st.progress.stamina > 0;
+  const retry = free ? '重开 · 体力-1' : '看广告重开';
+  const undo = free ? '撤回 · 体力-1' : '看广告撤回';
+  const rescue = free ? '复活 · 体力-1' : '看广告复活';
+  if (st.canUndo) action('rescue_undo', undo, boxX, false);
+  else action('restart_level', retry, boxX, false);
+  if (st.canRescue) action('ad_rescue', rescue, boxX + btnW + 10, true);
+  else if (st.canUndo) action('restart_level', retry, boxX + btnW + 10, true);
   else action('go_lobby', '返回大厅', boxX + btnW + 10, true);
   const linkY = cY + cH * .88;
   if (st.canUndo || st.canRescue) {
@@ -2899,7 +2908,7 @@ function drawU15RescueModal(
       hits.push({ id, x: x - 48, y: linkY - 16, w: 96, h: 32 });
     };
     const both = st.canUndo && st.canRescue;
-    if (both) link('restart_level', '重新挑战', W/2 - 55);
+    if (both) link('restart_level', retry, W/2 - 55);
     link('go_lobby', '返回大厅', W/2 + (both ? 55 : 0));
   }
   ctx.restore();

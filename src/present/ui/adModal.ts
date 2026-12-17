@@ -5,16 +5,18 @@ import { drawRoundedText, roundRectPath, type BrimSpriteKit, type BrimSpriteId }
 import { easeOutBack, type UiMotionController } from './uiMotion';
 
 export interface AdSession {
-  reward: AdReward;
-  from: 'gameplay' | 'victory' | 'rescue';
+  reward: AdReward | { kind: 'stamina'; revive?: boolean; run: () => void };
+  from: Exclude<import('./metaScreens').UiScreenId, 'ad' | 'splash'>;
   phase: 'confirm' | 'promo' | 'provider';
   external: boolean;
   elapsed: number;
 }
 
 const toolNames: Record<ToolId, string> = { smash: '碎盘锤', reroll: '换一批', clearCol: '清整列' };
-function offerText(reward: AdReward): [string, string] {
+function offerText(reward: AdSession['reward']): [string, string] {
   switch (reward.kind) {
+    case 'stamina':
+      return ['今日体力用完啦', reward.revive ? '看完短片撤回一步，明天恢复 3 次' : '看完短片再开一局，明天恢复 3 次'];
     case 'cell': return ['多一个空位', '看完广告，本局解锁所选格子'];
     case 'refill': return ['道具补给', '看完广告，本局「' + toolNames[reward.tool] + '」+1'];
     case 'rescue': return ['腾出空位，继续接单', `至少留 ${IAA_RULES.rescueMinSpaces} 格，首盘能打包，碎盘锤 +1`];

@@ -6,8 +6,10 @@ import * as THREE from 'three';
 import { SalonAudio } from './audio/sfx';
 import { IS_DEV_BUILD } from './platform/dev';
 import { hasRewardedAdProvider, showRewardedAd, type RewardedAdResult } from './platform/rewardedAd';
-import { IAA_RULES, bankScore, type AdReward } from './core/roundRewards';
+import { IAA_RULES, bankScore } from './core/roundRewards';
 import type { AdSession } from './present/ui/adModal';
+import { retryOnLaunch, retryVisit, type Retry } from './core/retry';
+import { spendStamina, stamina, type Stamina } from './core/stamina';
 import { readJournals, RoundSession, type JournalBook } from './core/roundJournal';
 import { campaignTarget, claimMilestone, milestones, readCareer, type Career } from './core/career';
 import { getTutorialStep } from './present/ui/narratorOverlay';
@@ -65,6 +67,8 @@ const SAVE_KEY = __DEV__ && IS_DEV_BUILD ? 'brim_breeze_dev' : 'brim_breeze_v1';
 interface SaveData {
   shop: ShopSave;
   rounds: JournalBook;
+  retry?: Retry;
+  stamina: Stamina;
   career: Career;
   levelIdx: number;
   completed: number[];
@@ -106,6 +110,7 @@ function loadSave(plat: ReturnType<typeof initPlatform>, preview = false): SaveD
   const defaults: SaveData = {
     shop: readShop(undefined, { completed: [], levelStars: {}, guestBook: readGuestBook(), skuServedCounts: defaultSkuCounts() }, LEVELS, false),
     rounds: {},
+    stamina: stamina(null),
     career: readCareer(),
     levelIdx: 0,
     completed: [],
@@ -155,16 +160,22 @@ function loadSave(plat: ReturnType<typeof initPlatform>, preview = false): SaveD
       if (Number.isSafeInteger(score) && score > 0) bestScores[id] = score;
     }
     const guestBook = readGuestBook(p.guestBook);
+    const today = todayKey();
+    const retry = retryOnLaunch(p.retry, readJournals(p.rounds, today), p.levelIdx,
+      highestUnlockedLevel(new Set(completed)), today);
+    const lost = retry && retry.id <= TOTAL_LEVELS && !completed.includes(retry.id);
     return {
       shop: readShop(p.shop, { completed, levelStars, guestBook, skuServedCounts }, LEVELS, true),
-      rounds: readJournals(p.rounds, todayKey()),
+      rounds: {},
+      retry,
+      stamina: stamina(p.stamina),
       career: readCareer(p.career),
       levelIdx: Number.isInteger(p.levelIdx) ? Math.max(0, Math.min(LEVELS.length - 1, p.levelIdx)) : 0,
       completed,
       levelStars,
       totalScore: Math.max(0, (Number(p.totalScore) || 0) - (legacy ? 12480 : 0)),
       bestScores,
-      streak: Math.max(0, (Number(p.streak) || 0) - (legacy ? 3 : 0)),
+      streak: lost ? 0 : Math.max(0, (Number(p.streak) || 0) - (legacy ? 3 : 0)),
       guestBook,
       skuServedCounts,
       dailyCheckedDays: readDailyStamps(p.dailyCheckedDays, typeof p.dailyLastDate === 'string' ? p.dailyLastDate : '', legacy),
@@ -569,8 +580,14 @@ function bootstrap(): void {
   };
 
   const checkpoint = () => {
+    save.retry = engine.getState().status === 'won' ? undefined : { id: engine.getLevel().id, date: round.date };
     round.saveInto(save.rounds, todayKey());
     syncSave();
+  };
+  const abandonOrder = () => {
+    const id = save.retry?.id;
+    if (id && id <= TOTAL_LEVELS && !completedIds.has(id)) save.streak = 0;
+    save.rounds = {};
   };
   const syncBackdropStage = () => {
     restartUntil = 0;
@@ -638,13 +655,13 @@ function bootstrap(): void {
     : null;
 
   const openLevel = (idx: number, customLevel?: LevelDef, options: {
-    daily?: boolean; skipIntro?: boolean; resume?: boolean; tutorialReplay?: boolean;
+    daily?: boolean; skipIntro?: boolean; tutorialReplay?: boolean;
   } = {}) => {
-    const { daily: dailyMode = false, resume, tutorialReplay } = options;
+    const { daily: dailyMode = false, tutorialReplay } = options;
     panel.income = 0;
     panel.incomeNote = '';
     panel.page = 'lobby';
-    let skipIntro = options.skipIntro ?? false;
+    const skipIntro = options.skipIntro ?? false;
     curLevelIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
@@ -652,18 +669,11 @@ function bootstrap(): void {
     justUnlocked = null;
     const base = playableLevel(curBaseLevel);
     const date = dailyMode ? todayKey() : '';
-    const journal = resume ? save.rounds[base.id] : undefined;
-    const restored = journal && RoundSession.resume(base, journal, date);
-    if (journal && !restored && journal.date === date) {
-      // When a board changes between versions, return its original supplies once.
-      save.pendingToolSets += journal.bonus;
-      showToast('本关已更新，补给已保留');
-    }
     const supplies = tutorialReplay ? { pendingToolSets: save.rounds[1]?.bonus ?? 0 } : save;
-    round = restored || new RoundSession(base, date, supplies);
+    abandonOrder();
+    round = new RoundSession(base, date, supplies);
     ({ engine, ledger, rewards } = round);
     const effective = engine.getLevel();
-    skipIntro = skipIntro || !!restored;
     blockedHint = false;
     initialBoxes = countLayoutBoxes(effective);
     activeTool = null;
@@ -694,10 +704,6 @@ function bootstrap(): void {
 
     screen = engine.getState().status === 'lost' ? 'rescue' : 'gameplay';
     returnScreen = 'gameplay';
-    if (restored && screen === 'gameplay') {
-      if (base.id === 1 && !save.tutorialDone) hud.narrator.syncTutorial(engine.getState());
-      else showToast('已恢复上次进度');
-    }
     levelPage = Math.floor(curLevelIdx / 20);
 
     if (skipIntro) {
@@ -713,6 +719,7 @@ function bootstrap(): void {
   };
 
   if (initialScreen === 'gameplay') checkpoint();
+  else if (save.retry) syncSave();
 
   // Initialize board snapshot, weather, vista & tabletop cleanly behind splash/lobby
   boardView.setKeepsake(save.guestBook.display);
@@ -1004,8 +1011,9 @@ function bootstrap(): void {
     hud.markDirty();
   };
 
-  const undoAction = (rescue = false) => {
+  const undoAction = (rescue = false, spent?: Stamina) => {
     if (!round.undo(rescue)) return false;
+    if (spent) save.stamina = spent;
     blockedHint = false;
     checkpoint();
     pendingOutcome = null;
@@ -1026,8 +1034,9 @@ function bootstrap(): void {
     return true;
   };
 
-  const offerAd = (reward: AdReward) => {
-    if (ad || pendingOutcome || (screen !== 'gameplay' && screen !== 'victory' && screen !== 'rescue')) return;
+  const offerAd = (reward: AdSession['reward']) => {
+    if (ad || pendingOutcome || screen === 'ad' || screen === 'splash') return;
+    if (reward.kind !== 'stamina' && screen !== 'gameplay' && screen !== 'victory' && screen !== 'rescue') return;
     ad = { reward, from: screen, phase: 'confirm', elapsed: 0, external: hasRewardedAdProvider() };
     bannerToast = null;
     screen = 'ad';
@@ -1055,6 +1064,9 @@ function bootstrap(): void {
     }
     const reward = session.reward;
     switch (reward.kind) {
+      case 'stamina':
+        reward.run();
+        return;
       case 'cell':
         if (!round.unlock(reward.row, reward.col)) return;
         blockedHint = false;
@@ -1138,9 +1150,34 @@ function bootstrap(): void {
     hud.markDirty();
   };
 
-  const startDaily = (resume: boolean) => {
+  // Charge at the actual transition, never on a tap, an ad cancellation or a
+  // failed undo. A completed spot only authorizes its original action.
+  const beginOrder = (start: () => void, style: 'enter' | 'retry' = 'enter') => {
+    if (ad || hud.tide.active || pendingOutcome) return;
+    const paid = spendStamina(save.stamina);
+    if (!paid) {
+      offerAd({ kind: 'stamina', run: () => travel(start, style) });
+      return;
+    }
+    travel(() => {
+      save.stamina = paid;
+      start();
+    }, style);
+  };
+
+  const revive = (rescue: boolean) => {
+    if (screen !== 'rescue' || pendingOutcome || !engine.canUndo() ||
+        (rescue ? !rewards.canRescue || engine.getState().lossReason !== 'full' : rewards.undos === 0)) return;
+    const paid = spendStamina(save.stamina);
+    if (paid) {
+      if (undoAction(rescue, paid) && rescue) showToast('左边满盘放空格就能打包，碎盘锤 +1');
+    } else if (rescue) offerAd({ kind: 'rescue' });
+    else offerAd({ kind: 'stamina', revive: true, run: () => undoAction() });
+  };
+
+  const startDaily = () => {
     const seed = todayKey().split('-').reduce((n, part) => n * 100 + Number(part), 0);
-    openLevel(curLevelIdx, buildRandomChallengeLevel(seed), { daily: true, resume });
+    openLevel(curLevelIdx, buildRandomChallengeLevel(seed), { daily: true });
   };
 
   function enterBeach(replay = false) {
@@ -1166,9 +1203,9 @@ function bootstrap(): void {
     save.shop.opened = true;
     syncSave();
     // Skipping the film only skips the story. The level intro leads into the two guided moves.
-    travel(() => {
+    beginOrder(() => {
       shop.home();
-      openLevel(0, undefined, { resume: true });
+      openLevel(0);
     });
   }
 
@@ -1195,9 +1232,10 @@ function bootstrap(): void {
         return true;
       case 'shop_build':
         if (screen === 'victory') return handleHudTap({ id: 'go_lobby', payload: 'build' }, tapX);
+        if (panel.page === 'build') audio.playUiTab();
+        else audio.playModalOpen();
         shop.browse(hit.payload);
         if (!hit.payload && !panel.goal) panel.catalog = true;
-        audio.playModalOpen();
         break;
       case 'shop_rewards':
         panel.rewardsOpen = true;
@@ -1278,6 +1316,13 @@ function bootstrap(): void {
         }
         break;
       }
+      case 'shop_panel':
+        return true;
+      case 'dismiss_build':
+        if (panel.page !== 'build') return true;
+        shop.home(false);
+        audio.playModalClose();
+        break;
       case 'dismiss_rewards':
       case 'shop_back':
         if (panel.rewardsOpen) panel.rewardsOpen = false;
@@ -1307,9 +1352,7 @@ function bootstrap(): void {
         if (screen === 'victory' && rewards.victoryOffer) offerAd({ kind: 'victory' });
         return true;
       case 'ad_rescue':
-        if (screen === 'rescue' && rewards.canRescue && engine.canUndo() && engine.getState().lossReason === 'full') {
-          offerAd({ kind: 'rescue' });
-        }
+        revive(true);
         return true;
       case 'splash_continue':
         if (fontReady && hud.isReady()) {
@@ -1320,9 +1363,18 @@ function bootstrap(): void {
 
       case 'start_play': {
         audio.playUiTap();
+        const retry = save.retry;
+        if (retry) {
+          const { id } = retry;
+          if (id === 999) beginOrder(startDaily);
+          else if (id > 1100) beginOrder(() => openLevel(curLevelIdx, buildVisitLevel(retryVisit(id))));
+          else if (id > 1000) beginOrder(() => openLevel(curLevelIdx, buildTastingLevel(NEW_MENU[id - 1001].id)));
+          else beginOrder(() => openLevel(id - 1));
+          return true;
+        }
         const target = campaignTarget(completedIds, levelStars);
         if (target.mode === 'finished') return handleHudTap({ id: 'open_daily' }, tapX);
-        travel(() => openLevel(target.id - 1, undefined, { resume: true }));
+        beginOrder(() => openLevel(target.id - 1));
         return true;
       }
 
@@ -1448,6 +1500,10 @@ function bootstrap(): void {
         const newGift = screen === 'victory' && stampedVisit && curBaseLevel.visit?.number === STAMPS_PER_GIFT
           && save.shop.pendingGift === curBaseLevel.visit.guest;
         const leave = () => {
+          if (returnScreen === 'gameplay' && save.retry) {
+            abandonOrder();
+            syncSave();
+          }
           pendingOutcome = null;
           hud.vfx.clear();
           hud.intro.skipToDone();
@@ -1482,7 +1538,7 @@ function bootstrap(): void {
           showToast('先完成前一关吧！');
           return true;
         }
-        travel(() => openLevel(lvId - 1, undefined, { resume: true }));
+        beginOrder(() => openLevel(lvId - 1));
         return true;
       }
 
@@ -1508,7 +1564,7 @@ function bootstrap(): void {
         if (bookTab !== 'guests') return false;
         const visit = nextVisit(save.guestBook, bookGuest);
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, buildVisitLevel(visit), { resume: true }));
+        beginOrder(() => openLevel(curLevelIdx, buildVisitLevel(visit)));
         return true;
       }
 
@@ -1533,7 +1589,7 @@ function bootstrap(): void {
         const dish = NEW_MENU.find(item => item.id === bookSelectedSku);
         if (!dish || bookTab !== 'specials') return false;
         audio.playUiTap();
-        travel(() => openLevel(curLevelIdx, buildTastingLevel(dish.id), { resume: true }));
+        beginOrder(() => openLevel(curLevelIdx, buildTastingLevel(dish.id)));
         return true;
       }
 
@@ -1545,7 +1601,7 @@ function bootstrap(): void {
 
       case 'start_daily': {
         audio.playUiTap();
-        travel(() => startDaily(true));
+        beginOrder(startDaily);
         return true;
       }
 
@@ -1684,8 +1740,8 @@ function bootstrap(): void {
           showToast('再点一次重开，本局进度将清空');
           return true;
         }
-        travel(() => {
-          if (isDailyRun) startDaily(false);
+        beginOrder(() => {
+          if (isDailyRun) startDaily();
           else openLevel(curLevelIdx, curBaseLevel.id > TOTAL_LEVELS ? curBaseLevel : undefined);
         }, 'retry');
         return true;
@@ -1710,7 +1766,7 @@ function bootstrap(): void {
             syncBackdropStage();
           }, 'return');
         } else if (curBaseLevel.id !== 999 && curLevelIdx + 1 < LEVELS.length) {
-          travel(() => openLevel(curLevelIdx + 1, undefined, { resume: true }));
+          beginOrder(() => openLevel(curLevelIdx + 1));
         } else {
           travel(() => {
             screen = curBaseLevel.id === 999 ? 'daily' : 'levels';
@@ -1722,12 +1778,12 @@ function bootstrap(): void {
 
       case 'replay_ftue':
         audio.playUiTap();
-        if (save.rounds[1]?.commands.length && clock >= replayUntil) {
+        if (returnScreen === 'gameplay' && clock >= replayUntil) {
           replayUntil = clock + 3;
-          showToast('再点一次重开第1关，保留本关补给');
+          showToast('再点一次放弃本局，重开第1关');
           return true;
         }
-        travel(() => {
+        beginOrder(() => {
           save.tutorialDone = false;
           openLevel(0, undefined, { tutorialReplay: true });
         });
@@ -1768,7 +1824,11 @@ function bootstrap(): void {
 
       case 'rescue_undo':
       case 'undo': {
-        if (pendingOutcome || (screen !== 'gameplay' && screen !== 'rescue')) return true;
+        if (screen === 'rescue') {
+          revive(false);
+          return true;
+        }
+        if (pendingOutcome || screen !== 'gameplay') return true;
         if (!undoAction()) {
           audio.playInvalidDrop();
           showToast(rewards.undos === 0 ? '本局撤回次数已用完' : '先放一盘再撤回吧！');
@@ -1947,7 +2007,7 @@ function bootstrap(): void {
     }
     // Only commit buttons on release inside the original control. Ignore stale hit
     // regions between a scene change and its first draw (e.g. impatient double taps).
-    if (scenePress && type === 'move' && Math.hypot(x-downX, y-downY) > 14) movedFar = true;
+    if ((scenePress || pressed?.id === 'dismiss_build') && type === 'move' && Math.hypot(x-downX, y-downY) > 14) movedFar = true;
     if (type === 'up' && scenePress) {
       const target = scenePress;
       scenePress = null;
@@ -1980,7 +2040,8 @@ function bootstrap(): void {
       pressed = null;
       const hit = hud.hitTest(x, y);
       const commit = controlsReady() && !hud.tide.active && !pendingOutcome && target.screen === screen &&
-        hit?.id === target.id && hit.payload === target.payload;
+        hit?.id === target.id && hit.payload === target.payload &&
+        (target.id !== 'dismiss_build' || (!movedFar && Math.hypot(x-downX, y-downY) <= 14));
       pointerIsDown = false;
       hud.motion.releaseButton(commit);
       hud.markDirty();
@@ -1991,7 +2052,7 @@ function bootstrap(): void {
       } else {
         handleHudTap(hit, x);
         // The confirmed action is replaced by the home buttons under the same finger.
-        if ((hit.id === 'shop_buy' || hit.id === 'shop_gift') && panel.page === 'lobby') {
+        if ((hit.id === 'shop_buy' || hit.id === 'shop_gift' || hit.id === 'dismiss_build') && panel.page === 'lobby') {
           lastConfirmation = { x, y, until: Date.now() + 260 };
         }
       }
@@ -2322,8 +2383,9 @@ function bootstrap(): void {
       if (panel.intro >= OPENING.end) finishOpening();
       hud.markDirty();
     }
+    hud.motion.shop.step(uiDt, screen === 'lobby' && !hud.tide.active ? panel : undefined);
     if (screen !== 'gameplay' && screen !== 'splash' && returnScreen === 'lobby') {
-      boardView.setShop(shop.frame(screen === 'lobby' ? dt : 0));
+      boardView.setShop(shop.frame(screen === 'lobby' ? dt : 0), hud.motion.shop.camera);
     }
 
     if (draggingHand && pointerIsDown && downIsTouch && screen === 'gameplay') {
@@ -2518,7 +2580,10 @@ function bootstrap(): void {
     const today = todayKey();
     if (today !== day) {
       day = today;
+      save.stamina = stamina(save.stamina);
+      if (save.retry?.id === 999 && save.retry.date !== today) save.retry = undefined;
       if (save.rounds[999]?.date !== today) delete save.rounds[999];
+      syncSave();
       hud.markDirty();
     }
     if ((screen === 'book' && bookTab === 'guests') || (screen === 'victory' && engine.getLevel().visit)) {
@@ -2556,6 +2621,7 @@ function bootstrap(): void {
       totalStars: computeTotalStars(),
       progress: {
         shop: panel,
+        stamina: save.stamina.points, retryId: save.retry?.id,
         rounds: save.rounds, career: save.career, careerOpen, bestScores: save.bestScores,
         restartArmed: clock < restartUntil, replayArmed: clock < replayUntil,
         storageFailed: warnedStorage, date: round.date,
@@ -2644,7 +2710,7 @@ function bootstrap(): void {
       renderer.info.reset();
     }
     // A fully opaque tide can animate without drawing or blurring the scene behind it.
-    if (!hud.tide.covered) postfx.render();
+    if (!hud.tide.covered) postfx.render(hud.motion.shop.scene);
 
     renderer.setRenderTarget(null);
     renderer.setScissorTest(false);

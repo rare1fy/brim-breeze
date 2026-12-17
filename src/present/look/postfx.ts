@@ -207,6 +207,8 @@ const SunsetGradeShader = {
     uResolution: { value: new THREE.Vector2(390, 844) },
     uFocusBlur: { value: 0.0 },
     uMiniature: { value: 0.0 },
+    tShopBefore: { value: null as THREE.Texture | null },
+    uShopBlend: { value: 1.0 },
     uFocusTint: { value: new THREE.Vector3(1.0, 0.985, 0.94) },
     uFocusTintAmt: { value: 0.0 },
     uSpotAmt: { value: 0.0 },
@@ -231,6 +233,8 @@ const SunsetGradeShader = {
     uniform vec2 uResolution;
     uniform float uFocusBlur;
     uniform float uMiniature;
+    uniform sampler2D tShopBefore;
+    uniform float uShopBlend;
     uniform vec3 uFocusTint;
     uniform float uFocusTintAmt;
     uniform float uSpotAmt;
@@ -318,6 +322,9 @@ const SunsetGradeShader = {
         effBlur = uMiniature * outside * clamp(uResolution.y / 1500., .55, 1.65);
       }
       vec3 col = sampleSceneLinear(vUv, effBlur) * uExposure;
+      if (uShopBlend < 1.) {
+        col = mix(texture2D(tShopBefore, vUv).rgb * uExposure, col, smoothstep(0., 1., uShopBlend));
+      }
 
       // Subtle Time-of-Day Highlight / Shadow Tint (keeps shadows fresh & airy, never dirty gray!)
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -437,14 +444,27 @@ export class MiamiPostPipeline {
     this.scenePass.hazeAmount = 0.024 + w.rainStrength * 0.055;
   }
 
+  private previousFrame = false;
+
   resize(width: number, height: number, dpr: number): void {
+    this.previousFrame = false;
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
     this.bloomPass.setSize(width, height);
     (this.gradePass.uniforms.uResolution.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
   }
 
-  render(): void {
+  render(blend = 1): void {
+    // Scene and bloom both render in place. After the final screen pass swaps,
+    // writeBuffer holds the last lit scene without HUD. Keep it for the dissolve.
+    const pass = this.gradePass;
+    const old = pass.uniforms.uShopBlend.value as number;
+    const active = this.previousFrame && blend < 1;
+    if (active && blend < old && old < 1 && old >= .5) this.composer.swapBuffers();
+    pass.needsSwap = !active;
+    pass.uniforms.tShopBefore.value = active ? this.composer.writeBuffer.texture : null;
+    pass.uniforms.uShopBlend.value = active ? blend : 1;
     this.composer.render();
+    this.previousFrame = true;
   }
 }

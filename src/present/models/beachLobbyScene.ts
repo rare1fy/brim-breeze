@@ -1796,7 +1796,9 @@ export class BeachLobbyScene {
     this.crab.root.scale.setScalar(1);
   }
 
-  setShop(view: ShopView): void {
+  private shopBlend = 1;
+  setShop(view: ShopView, blend = 1): void {
+    this.shopBlend = blend;
     if (view === this.view) return;
     const wasDeck = this.view?.built.pier !== undefined;
     this.view = view;
@@ -1879,7 +1881,7 @@ export class BeachLobbyScene {
       this.focal.y + Math.sin(angle)*distance + Math.cos(this.clock*.36)*sway*.5,
       this.focal.z + Math.cos(yaw)*Math.cos(angle)*distance);
 
-    const k = this.framing && !intro ? 1-Math.exp(-dt*10.5) : 1;
+    const k = this.framing && !intro ? 1-Math.exp(-dt*10.5*THREE.MathUtils.smoothstep(this.shopBlend, 0, 1)) : 1;
     this.framing = 1;
     camera.position.lerp(this.eye,k);
     this.shot.lerp(this.focal,k);

@@ -495,8 +495,8 @@ export class SalonBoardView {
     this.cafeGuest.triggerMatch();
   }
 
-  setShop(view: ShopView) {
-    this.beachLobby.setShop(view);
+  setShop(view: ShopView, blend = 1) {
+    this.beachLobby.setShop(view, blend);
   }
 
   hitShop(x: number, y: number) {

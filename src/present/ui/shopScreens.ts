@@ -2,7 +2,7 @@
 // above the bottom sheet, including on short phones with a system home bar.
 import { campaignTarget, milestones } from '../../core/career';
 import { starChest } from '../../core/lobbyRewards';
-import { CHAPTER_THEMES, TOTAL_LEVELS, LEVELS, packTarget } from '../../core/levels';
+import { TOTAL_LEVELS, LEVELS, packTarget } from '../../core/levels';
 import { OPENING } from '../../core/opening';
 import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
 import { FACILITIES, SHOP_NAMES, mastery, prerequisite, slotOpen, type Facility } from '../../core/shop';
@@ -121,11 +121,14 @@ export function drawShop(
   function action(id: string, y: number, h: number, copy: string, sub?: string, price?: number, disabled = false) {
     const w = Math.min(370, W * .85);
     const draw = () => {
-      ivory(ctx, cx - w / 2, y - h / 2, w, h);
+      const start = id === 'start_play';
+      if (!start) ivory(ctx, cx - w / 2, y - h / 2, w, h);
       const rim = Math.max(3, h * .048);
       if (disabled) kit.drawPill(ctx, 'pill_setting_value_beige', cx - w / 2 + rim, y - h / 2 + rim, w - 2 * rim, h - 2 * rim);
       else {
-        if (w / h <= 4.4) {
+        if (start) {
+          kit.drawPill(ctx, 'cta_primary_teal_arched', cx - w / 2, y - h / 2, w, h, .29);
+        } else if (w / h <= 4.4) {
           kit.drawPill(ctx, 'cta_primary_teal_arched', cx - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4, .29);
         } else {
           kit.drawStripedFill(ctx, 'bar_loading_fill_stripe', cx - w / 2 + rim, y - h / 2 + rim, w - 2 * rim, h - 2 * rim);
@@ -208,12 +211,16 @@ export function drawShop(
         text(note, x + subW * .10, y + foot * .219, foot * .239, subW * .53, '#167b69');
       });
     }
-    const { id, mode } = campaignTarget(st.completedIds, st.levelStars);
-    const journal = st.progress.rounds[id];
-    const title = mode === 'finished' ? '每日挑战' : journal ? journal.lost ? '继续解围' : '继续营业'
-      : mode === 'perfect' ? '挑战三星' : '开始营业';
-    const chapter = CHAPTER_THEMES[Math.floor((id - 1) / 5)];
-    const sub = mode === 'finished' ? '百关三星 · 圆满收官' : '第 ' + id + ' 关 · ' + (journal ? '已走 ' + journal.moves + ' 步' : chapter);
+    const target = campaignTarget(st.completedIds, st.levelStars);
+    const retry = st.progress.retryId;
+    const id = retry ?? target.id;
+    const daily = !retry && target.mode === 'finished';
+    const points = st.progress.stamina;
+    const title = daily ? '每日挑战' : !points ? '看广告开局'
+      : retry ? '重新挑战' : target.mode === 'perfect' ? '挑战三星' : '开始营业';
+    const order = id === 999 ? '每日挑战' : id > 1100 ? '常客订单'
+      : id > 1000 ? '新品试做' : '第 ' + id + ' 关';
+    const sub = daily ? '百关三星 · 圆满收官' : order + ' · 今日体力 ' + points + '/3';
     const ctaH = Math.min(86, W * .211, H * .103);
     const ctaTop = bottom - foot - ctaH - 10*s;
     action('start_play', ctaTop + ctaH / 2, ctaH, title, sub);
@@ -344,6 +351,7 @@ export function drawShop(
     }
     if (shop.page === 'build') {
       const w = 84 * s;
+      hits.push({ id: 'shop_panel', x, y: y - h / 2, w, h });
       account(x, y, w, h * .88);
       const bx = x + w + 8;
       const bw = Math.min(109 * s, W * .67 - bx);
@@ -391,11 +399,11 @@ export function drawShop(
     ctx.restore();
   }
 
-  function build() {
-    const idx = Math.max(0, FACILITIES.findIndex(f => f.id === shop.selection));
+  function build(part: Pick<typeof shop, 'selection' | 'style' | 'catalog'>) {
+    const idx = Math.max(0, FACILITIES.findIndex(f => f.id === part.selection));
     const f = FACILITIES[idx];
     const count = FACILITIES.length;
-    if (shop.catalog) {
+    if (part.catalog) {
       text('全部装修', cx, sheetY + inside * .09, 21 * s, W * .7);
       const rh = inside * .16;
       FACILITIES.forEach((item, i) => {
@@ -442,7 +450,7 @@ export function drawShop(
     f.styles.forEach((name, i) => {
       const x = column(i);
       button('shop_style', x, cardY + cardH / 2, cellW, cardH, () => {
-        ivory(ctx, x - cellW / 2, cardY, cellW, cardH, i === shop.style, 23 * s);
+        ivory(ctx, x - cellW / 2, cardY, cellW, cardH, i === part.style, 23 * s);
         styleIcon(f.id, i, x, cardY + cardH * .392, Math.min(cellW * .87, cardH * .71));
         text(name, x, cardY + cardH * .84, 17 * s, cellW * .88);
         if (owned === i) kit.drawContain(ctx, 'icon_check_green', x + cellW * .326, cardY + 14, 23 * s, 23 * s);
@@ -451,7 +459,7 @@ export function drawShop(
     const locked = st.completedIds.size < f.level;
     const need = !locked && prerequisite(f.id, shop.built);
     const short = !need && owned == null && shop.shells < f.price;
-    const placed = owned === shop.style;
+    const placed = owned === part.style;
     text((placed ? '使用中' : '预览') + ' · ' + f.note, cx, sheetY + inside * .715, 14 * s, W * .86, '#91552d');
     const copy = locked ? '通关 ' + f.level + ' 关后解锁' : need ? '去装' + need.name : short ? '还差 ' + n(f.price - shop.shells) + ' 贝壳'
       : placed ? '已换上' : owned != null ? '免费换上' : '确认装修';
@@ -606,10 +614,39 @@ export function drawShop(
 
   if (shop.page === 'lobby') return home();
   if (shop.page === 'intro') return opening();
+  if (shop.page === 'build') hits.push({ id: 'dismiss_build', x: 0, y: 0, w: W, h: H });
   header();
   if (shop.page === 'guest') return handover();
+  const transition = st.motion.shop;
+  const shift = menu ? 0 : (1 - easeOutBack(transition.sheet, 1.1)) * inside * .25;
+  ctx.save();
+  if (!menu) {
+    hits.push({ id: 'shop_panel', x: 0, y: sheetY, w: W, h: H - sheetY });
+    ctx.globalAlpha *= Math.min(1, transition.sheet * 2.2);
+    ctx.translate(0, shift);
+  }
   ivory(ctx, 0, sheetY, W, sheetH + 65, false, W * .106);
   slab(ctx, cx - 20 * s, sheetY + inside * .021, 40 * s, 5, 3, '#e8a352');
   if (menu) dishes();
-  else build();
+  else {
+    const start = hits.length;
+    const t = transition.item;
+    if (transition.outgoing && t < .55) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - t / .55;
+      ctx.translate(0, -12 * s * t);
+      build(transition.outgoing);
+      ctx.restore();
+      hits.length = start;
+    }
+    const offset = 16 * s * (1 - t) ** 2;
+    const alpha = t * t * (3 - 2 * t);
+    ctx.globalAlpha *= alpha;
+    ctx.translate(0, offset);
+    build(shop);
+    // Hidden controls must never intercept a second tap on the outgoing card.
+    if (alpha < .5 || transition.sheet < .3) hits.length = start;
+    else for (let i = start; i < hits.length; i++) hits[i].y += shift + offset;
+  }
+  ctx.restore();
 }

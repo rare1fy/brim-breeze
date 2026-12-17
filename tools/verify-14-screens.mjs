@@ -172,13 +172,24 @@ try {
     }
     return __dh.state().status;
   })()` };
-  const firstOrder = { waitFor: "__dh.stats().screen === 'gameplay' && __dh.stats().level === 1 && !__dh.travelInfo().active", ms: 15000 };
   const won = { waitFor: "__dh.stats().screen === 'victory' && !__dh.motionInfo().hasActiveArcs", ms: 15000 };
-  const enterOrder = [
-    firstOrder, { waitFor: "__dh.introState().phase === 'hold'", ms: 6000 },
+  const enterLevel = level => [
+    { waitFor: `__dh.stats().screen === 'gameplay' && __dh.stats().level === ${level} && !__dh.travelInfo().active`, ms: 24000 },
+    { waitFor: "__dh.introState().phase === 'hold'", ms: 6000 },
     { touchPathEval: '[[180, 610]]' },
     { waitFor: "__dh.introState().phase === 'done' && !__dh.motionInfo().boardAnimating", ms: 6000 },
+    { waitFor: "__dh.state().moves === 0 && __dh.state().totalPacks === 0 && __dh.state().status === 'playing'", ms: 2000 },
   ];
+  const enterOrder = enterLevel(1);
+  const checkSave = condition => ({
+    waitFor: `(s => ${condition})(JSON.parse(localStorage.brim_breeze_dev))`, ms: 3000,
+  });
+  const points = count => checkSave(`s.stamina.points === ${count}`);
+  const abandoned = level => checkSave(`s.retry?.id === ${level} && s.retry.date === '' && !Object.keys(s.rounds).length`);
+  const atLobby = {
+    waitFor: "__dh.stats().screen === 'lobby' && !__dh.travelInfo().active && __dh.hits().some(b => b.id === 'start_play')", ms: 12000,
+  };
+  const reload = [{ eval: "setTimeout(() => location.reload(), 20)" }, { wait: 900 }, waitForGame, atLobby];
   const guideStep = step => ({
     waitFor: `__dh.introState().narratorId === 'ftue_step${step}' && __dh.guest().id === 'cat'
       && __dh.state().moves === ${step - 1} && __dh.state().totalPacks === ${step - 1}
@@ -189,27 +200,49 @@ try {
   const dragToCenter = tray => ({
     touchPathEval: `[__dh.handPos(${tray}), __dh.touchFingerTarget(${tray}, 1, 1)]`, stepMs: 22, holdMs: 110,
   });
+  const dismissBuild = catalog => {
+    // The full-width sheet and the balance badge both consume taps. Aim at
+    // the sheet's top padding, then drag across its edge before tapping sky.
+    const sheet = "__dh.hits().find(b => b.id === 'shop_panel' && b.x === 0)";
+    const open = { waitFor: `__dh.shopInfo().page === 'build' && __dh.shopInfo().catalog === ${catalog} && !!${sheet}`, ms: 2500 };
+    const touch = path => ({ touchPathEval: `(() => {
+      const b = ${sheet};
+      const inside = [b.w / 2, b.y + b.h * .045];
+      return ${path};
+    })()` });
+    return [
+      { wait: 350 }, open,
+      touch('[inside]'), open,
+      touch('[[b.w / 2, b.y - 60], inside]'), open,
+      touch('[[b.w * .8, b.y * .25]]'),
+      { waitFor: `__dh.shopInfo().page === 'lobby' && __dh.hits().some(b => b.id === 'start_play')
+        && [__dh.shopInfo(), JSON.parse(localStorage.brim_breeze_dev).shop].every(p => p.shells === 130 && !('umbrella' in p.built))`.replace(/\s+/g, ' '), ms: 2500 },
+    ];
+  };
   await runCap('seaside_shop', '390x844', 3, [
     waitForGame,
     { waitFor: "__dh.shopInfo().page === 'intro' && __dh.shopInfo().intro >= 7.5", ms: 40000 },
     { shot: 'first_arrival' },
     { waitFor: "__dh.shopInfo().intro >= 10.1", ms: 10000 }, { shot: 'counter_service' },
-    ...enterOrder, guideStep(1), { wait: 1200 }, { shot: 'first_gesture' },
+    ...enterOrder, guideStep(1), points(2), { wait: 1200 }, { shot: 'first_gesture' },
     dragToCenter(0), guideStep(2), { wait: 450 }, { shot: 'second_gesture' },
     dragToCenter(1),
     { waitFor: "__dh.state().moves === 2 && __dh.state().totalPacks === 2 && __dh.introState().narratorId === 'ftue_step3'", ms: 5000 },
     { waitFor: "!__dh.motionInfo().boardAnimating && !__dh.motionInfo().hasActiveArcs", ms: 8000 },
     solveOrder, won, { wait: 1200 },
+    checkSave('!s.retry && !Object.keys(s.rounds).length && s.stamina.points === 2'),
     { waitFor: "__dh.shopInfo().income === 130 && __dh.shopInfo().shells === 130", ms: 2000 },
     { waitFor: "__dh.shopInfo().canBuild && __dh.shopInfo().goal.id === 'umbrella' && __dh.hits().find(b => b.id === 'shop_build').w > __dh.hits().find(b => b.id === 'next_level').w", ms: 2000 },
     { shot: 'first_sale' }, ...hitButton('shop_build'),
     ...hitButton('shop_catalog'), ...hitButton('shop_menu'), ...hitButton('shop_back'),
     { waitFor: "__dh.shopInfo().catalog && __dh.hits().filter(b => b.id === 'shop_build').length === 15", ms: 2500 },
+    ...dismissBuild(true), ...hitButton('shop_build'), ...hitButton('shop_catalog'),
     ...hitButton('shop_build', 'sign'),
     { waitFor: "__dh.shopInfo().selection === 'sign' && !__dh.hits().some(b => b.id === 'shop_buy')", ms: 2500 },
     ...hitButton('shop_build', 'umbrella'),
     ...hitButton('shop_style', 1), { wait: 850 }, { shot: 'try_umbrella' },
-    { waitFor: "__dh.shopInfo().shells === 130 && !('umbrella' in __dh.shopInfo().built)", ms: 2000 },
+    { waitFor: "__dh.shopInfo().style === 1 && __dh.shopInfo().shells === 130 && !('umbrella' in __dh.shopInfo().built)", ms: 2000 },
+    ...dismissBuild(false), ...hitButton('shop_build'), ...hitButton('shop_style', 1),
     ...hitButton('shop_menu'), ...hitButton('shop_back'),
     { waitFor: "__dh.shopInfo().page === 'build' && __dh.shopInfo().style === 1", ms: 2500 },
     ...hitButton('shop_buy'), { wait: 900 },
@@ -227,17 +260,18 @@ try {
     { waitFor: "__dh.hits().some(b => b.id === 'start_play') && __dh.shopInfo().dishes[0] === 'berry_cake' && __dh.shopInfo().built.umbrella === 1 && __dh.shopInfo().shells === 30", ms: 12000 },
     ...hitButton('open_pause'), ...hitButton('intro_replay'), ...hitButton('intro_skip'),
     { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.hits().some(b => b.id === 'start_play')", ms: 4000 },
-    ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder,
+    points(2), ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder, points(1),
     { waitFor: "!__dh.introState().narratorId && !__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 2000 },
     solveOrder, won, { wait: 1200 },
     { waitFor: "__dh.shopInfo().income === 0 && __dh.shopInfo().shells === 30", ms: 2000 },
   ]);
   await runCap('skip_opening', '375x667', 2, [
-    waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1),
+    waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1), points(2),
     { waitFor: "JSON.parse(localStorage.brim_breeze_dev).shop.opened && !JSON.parse(localStorage.brim_breeze_dev).tutorialDone", ms: 2000 },
     ...hitButton('skip_tutorial'),
     { waitFor: "JSON.parse(localStorage.brim_breeze_dev).tutorialDone && !__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 3000 },
-    ...hitButton('open_pause'), ...hitButton('replay_ftue'), ...enterOrder, guideStep(1),
+    ...hitButton('open_pause'), ...hitButton('replay_ftue'), points(2),
+    ...hitButton('replay_ftue'), ...enterOrder, guideStep(1), points(1),
     dragToCenter(0), guideStep(2), ...hitButton('skip_tutorial'),
     { waitFor: "JSON.parse(localStorage.brim_breeze_dev).tutorialDone && JSON.parse(localStorage.brim_breeze_dev).rounds[1]?.moves === 1", ms: 3000 },
     // An intro preview should act like a new player even with an unfinished board on this origin.
@@ -251,22 +285,70 @@ try {
     { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.shopInfo().hasGift && __dh.hits().some(b => b.id === 'shop_guests')", ms: 3000 },
     ...hitButton('shop_guests'), ...hitButton('shop_gift'),
     { waitFor: "__dh.shopInfo().page === 'lobby' && !__dh.shopInfo().hasGift && __dh.shopInfo().gifts.includes('red_panda') && localStorage.brim_breeze_dev === sessionStorage.beforeIntro", ms: 3000 },
+    { eval: "setTimeout(() => location.search = '?play=1', 25)" }, { wait: 900 }, waitForGame,
+    { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().moves === 0", ms: 5000 }, points(1),
   ]);
-  // A saved tray, hand RNG, progress and undo history must survive a cold reload.
+  // Real starts share the same three daily points with rescues. Start a
+  // lower, completed level so a retry differs from the next campaign goal.
+  await runCap('stamina', '390x844', 2, [
+    waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1), points(2),
+    ...hitButton('skip_tutorial'),
+    { waitFor: "!__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 3000 }, dragToCenter(0),
+    { waitFor: "__dh.state().moves === 1 && !__dh.motionInfo().boardAnimating", ms: 6000 },
+    ...hitButton('open_pause'), ...hitButton('restart_level'), points(2),
+    ...hitButton('restart_level'), ...enterOrder, points(1),
+    { eval: "__dh.screen('U02')" }, atLobby,
+    ...hitButton('open_levels'), ...hitButton('select_level', 2), ...enterLevel(2), points(0),
+    { eval: "(() => { const m = __dh.bestMove(); __dh.place(m.trayIndex, m.row, m.col); })()" },
+    checkSave('s.rounds[2]?.moves === 1 && s.retry?.id === 2'),
+    // Cold reload in the middle of a live game must discard the board, but
+    // leave the selected level, completed levels and spent stamina intact.
+    ...reload, abandoned(2), points(0), checkSave('s.completed.includes(4)'),
+    ...hitButton('start_play'), ...hitButton('ad_watch'), { wait: 500 }, ...hitButton('ad_close'),
+    atLobby, abandoned(2), points(0),
+    ...hitButton('start_play'), ...hitButton('ad_watch'), ...enterLevel(2), points(0),
+    ...hitButton('open_pause'), ...hitButton('go_lobby'), atLobby, abandoned(2),
+    ...hitButton('start_play'), ...hitButton('ad_close'), atLobby, points(0),
+    // Advance only the page clock. The actual day-change handler must refill
+    // the points in the same session, without rewriting the save in the test.
+    { eval: `(() => {
+      const Clock = Date;
+      const tomorrow = new Clock();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(12, 0, 0, 0);
+      sessionStorage.tomorrow = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()].join('-');
+      const offset = tomorrow.getTime() - Clock.now();
+      window.Date = class extends Clock {
+        constructor(...args) { super(...(args.length ? args : [Clock.now() + offset])); }
+        static now() { return Clock.now() + offset; }
+      };
+    })()` },
+    ...hitButton('start_play'), ...enterLevel(2),
+    checkSave('s.stamina.day === sessionStorage.tomorrow && s.stamina.points === 2'),
+    { eval: "__dh.screen('U15')" }, { wait: 600 }, points(2),
+    ...hitButton('ad_rescue'),
+    { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().status === 'playing' && !__dh.motionInfo().boardAnimating", ms: 6000 },
+    points(1),
+    // Undo from a loss is also a revive. Normal gameplay undo is free.
+    { eval: "__dh.screen('U15')" }, { wait: 600 }, ...hitButton('rescue_undo'),
+    { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().status === 'playing'", ms: 3000 },
+    points(0),
+  ]);
+  // The lobby also abandons the board. The next entry starts fresh, and
+  // only a second tap on replay confirms the loss of the new tutorial move.
   mobileActions.push(
     { waitFor: "!__dh.motionInfo().boardAnimating && __dh.state().moves === 1", ms: 6000 },
-    { eval: "sessionStorage.setItem('firstBoard', JSON.stringify(__dh.state()))" },
+    points(3),
     ...hitButton('open_pause'), ...hitButton('restart_level'),
     { waitFor: "__dh.stats().screen === 'pause' && __dh.state().moves === 1", ms: 1200 },
-    ...hitButton('go_lobby'),
-    { waitFor: "__dh.stats().screen === 'lobby' && !__dh.travelInfo().active", ms: 6000 },
-    { eval: "setTimeout(() => location.reload(), 20)" }, { wait: 900 }, waitForGame,
-    ...hitButton('open_levels'), ...hitButton('select_level', 1),
-    { waitFor: "__dh.stats().screen === 'gameplay' && !__dh.travelInfo().active && JSON.stringify(__dh.state()) === sessionStorage.firstBoard", ms: 8000 },
-    { shot: 'resumed_order' },
+    ...hitButton('go_lobby'), atLobby, abandoned(1), points(3),
+    ...reload, abandoned(1), points(3),
+    ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder, guideStep(1), points(2),
+    { shot: 'restarted_order' }, dragToCenter(0), guideStep(2),
     ...hitButton('open_pause'), ...hitButton('replay_ftue'),
     { waitFor: "__dh.stats().screen === 'pause' && !__dh.travelInfo().active && __dh.state().moves === 1", ms: 1000 },
-    ...hitButton('close_modal'),
+    points(2), ...hitButton('replay_ftue'), ...enterOrder, guideStep(1), points(1),
+    dragToCenter(0), guideStep(2), ...hitButton('open_pause'), ...hitButton('close_modal'),
     ...hitButton('undo'),
     { waitFor: "__dh.state().moves === 0 && __dh.state().totalPacks === 0", ms: 2500 },
     { waitFor: "!__dh.motionInfo().boardAnimating", ms: 4000 },
@@ -274,14 +356,14 @@ try {
     { waitFor: "__dh.stats().selectedTray === 0", ms: 2000 },
     { touchPathEval: '[__dh.handPos(0)]' },
     { waitFor: "__dh.stats().selectedTray === -1 && __dh.state().moves === 0", ms: 2000 },
-    ...hitButton('open_pause'), ...hitButton('go_lobby'),
+    ...hitButton('open_pause'), ...hitButton('go_lobby'), atLobby, abandoned(1), points(1),
     ...hitButton('open_leaderboard'), ...hitButton('career_toggle'),
     { waitFor: "__dh.hits().filter(h => h.id === 'career_track').length === 4", ms: 4000 },
     { wait: 400 }, { shot: 'career' },
     ...hitButton('career_track', 'tasting'), ...hitButton('taste_sku'),
     { waitFor: "__dh.introState().phase === 'hold' && !__dh.travelInfo().active", ms: 6000 },
     { tap: [190, 650] },
-    { waitFor: "__dh.introState().phase === 'done'", ms: 4000 },
+    { waitFor: "__dh.introState().phase === 'done'", ms: 4000 }, points(0),
     { eval: `(() => {
         for (let n = 0; n < 30 && __dh.state().status === 'playing'; n++) {
           const m = __dh.bestMove();
@@ -299,7 +381,7 @@ try {
   // Only a completed, foreground spot opens the selected pocket.
   const tapPocket = { touchPathEval: '[__dh.cellPos(1, 0)]' };
   mobileActions.push(
-    { eval: '__dh.level(8, true)' }, { wait: 380 },
+    { eval: '__dh.level(8, true)' }, { wait: 380 }, points(0),
     tapPocket, ...hitButton('ad_watch'), { wait: 500 }, ...hitButton('ad_close'),
     { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().grid[1][0].kind === 'adlock'", ms: 3000 },
     tapPocket, ...hitButton('ad_watch'), { wait: 750 }, { shot: 'daily_promo' },
@@ -326,10 +408,10 @@ try {
     // hand, and a real drop on an empty seat must produce a pack immediately.
     { eval: "__dh.screen('U15')" }, { wait: 600 },
     ...hitButton('ad_rescue'), ...hitButton('ad_close'),
-    { waitFor: "__dh.state().status === 'lost' && __dh.stats().screen === 'rescue'", ms: 2000 },
+    { waitFor: "__dh.state().status === 'lost' && __dh.stats().screen === 'rescue'", ms: 2000 }, points(0),
     ...hitButton('ad_rescue'), ...hitButton('ad_watch'),
     { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().status === 'playing' && __dh.state().grid.flat().filter(c => c.kind === 'empty').length >= 4 && __dh.state().hand.map(t => t.items.length).join(',') === '6,3,3'", ms: 18000 },
-    { waitFor: "!__dh.motionInfo().boardAnimating", ms: 5000 },
+    { waitFor: "!__dh.motionInfo().boardAnimating", ms: 5000 }, points(0),
     { eval: "sessionStorage.setItem('rescued', JSON.stringify(__dh.state()))" },
     { shot: 'relieved_board' },
     { touchPathEval: `(() => {

@@ -678,7 +678,9 @@ export class SalonHud {
     // 2. Gameplay HUD (always drawn in gameplay, and kept cleanly behind U13/U14/U15 overlays!)
     const isModalOverGameplay = st.screen === 'ad' || st.screen === 'pause' || st.screen === 'victory' || st.screen === 'rescue';
     const gameplayHits: HitRegion[] = isModalOverGameplay ? [] : this.hits;
-    if (st.screen !== 'victory' && (st.screen !== 'pause' || st.returnScreen !== 'lobby')) {
+    if (st.screen === 'ad' && st.ad && st.returnScreen === 'lobby' && st.ad.from !== 'pause') {
+      drawMetaScreen(ctx, W, H, this.uiSafe, this.kit, { ...this.toMetaState(st), screen: st.ad.from }, []);
+    } else if (st.screen !== 'victory' && (st.screen !== 'pause' || st.returnScreen !== 'lobby')) {
       ctx.save();
       if (st.winAnimT < 0) ctx.globalAlpha *= Math.min(1, -st.winAnimT / 0.34);
       this.drawGameplayHud(ctx, W, H, st, gameplayHits, isModalOverGameplay);

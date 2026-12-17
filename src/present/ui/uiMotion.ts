@@ -6,6 +6,7 @@
 // - Goal-arrival card squish, star-milestone pop + mini HUD sparkle bursts, animated stamp dots, and smooth toggles!
 
 import { dailyProgress, daysInMonth } from './dailyCalendar';
+import type { ShopPanel } from '../../core/shop';
 import type { SkuId } from '../../core/skus';
 import type { UiScreenId } from './metaScreens';
 
@@ -106,7 +107,44 @@ interface ButtonAnim {
   bounceT: number; // 0..1 spring rebound after release/tap (1 = idle)
 }
 
+type Preview = Pick<ShopPanel, 'page' | 'selection' | 'style' | 'catalog'>;
+
+export class ShopMotion {
+  private current?: Preview;
+  outgoing?: Preview;
+  // First replace the part while keeping the lens still. Only then pan in:
+  // moving a camera behind a frozen outgoing image doubles every edge.
+  private previewTime = .28;
+  get scene() { return Math.min(1, this.previewTime / .15); }
+  get camera() { return Math.max(0, (this.previewTime - .15) / .13); }
+  sheet = 1;
+  item = 1;
+
+  step(dt: number, panel?: Preview) {
+    const last = this.current;
+    if (!panel || panel.page === 'intro') {
+      this.current = this.outgoing = undefined;
+      this.previewTime = .28;
+      this.sheet = this.item = 1;
+      return;
+    }
+    const { page, selection, style, catalog } = panel;
+    const build = page === 'build';
+    const wasBuild = last?.page === 'build';
+    const switched = build && wasBuild && (selection !== last.selection || catalog !== last.catalog);
+    const changed = last && (build !== wasBuild || (build && (selection !== last.selection || style !== last.style)));
+    this.previewTime = changed ? 0 : Math.min(.28, this.previewTime + dt);
+    this.sheet = build && last && !wasBuild ? 0 : Math.min(1, this.sheet + dt / .26);
+    this.item = switched ? 0 : Math.min(1, this.item + dt / .19);
+    if (switched) this.outgoing = last;
+    if (!build || this.item >= 1) this.outgoing = undefined;
+    if (changed || !last || last.page !== page || switched)
+      this.current = { page, selection, style, catalog };
+  }
+}
+
 export class UiMotionController {
+  readonly shop = new ShopMotion();
   // Smooth spring progress for primary Goal Bar (Mode A+ / FTUE)
   readonly goalFrac = new SpringScalar(0, 155, 16.5);
   goalTrailFrac = 0; // Luminous trailing surge bar

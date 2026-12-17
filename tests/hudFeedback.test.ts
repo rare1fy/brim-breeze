@@ -8,6 +8,33 @@ import { BrimVfxOverlay } from '../src/present/ui/vfxOverlay';
 import { UiMotionController } from '../src/present/ui/uiMotion';
 import { dailyProgress, daysInMonth, daysThisMonth, recordDailyStamp } from '../src/present/ui/dailyCalendar';
 
+describe('decoration preview', () => {
+  it('keeps the camera still during each dissolve and releases old panel content', () => {
+    const motion = new UiMotionController().shop;
+    const panel = { selection: 'umbrella', page: 'build', style: 0, catalog: false } as const;
+    motion.step(.016, { ...panel, page: 'lobby' });
+    motion.step(.016, panel);
+    expect(motion.sheet).toBe(0);
+    for (const step of [.016, .05, .08]) {
+      motion.step(step, panel);
+      expect(motion.scene).toBeLessThan(1);
+      expect(motion.camera).toBe(0);
+    }
+    motion.step(.04, panel);
+    expect(motion.scene).toBe(1);
+    expect(motion.camera).toBeGreaterThan(0);
+    const next = { ...panel, selection: 'sign' } as const;
+    motion.step(.016, next);
+    expect(motion.outgoing?.selection).toBe('umbrella');
+    expect(motion.camera).toBe(0);
+    motion.step(.016, { ...next, style: 1 });
+    expect(motion.scene).toBe(0);
+    motion.step(.016);
+    expect(motion.outgoing).toBeUndefined();
+    expect(motion.scene).toBe(1);
+  });
+});
+
 describe('live tutorial and introductions', () => {
   it('keeps the voice and hand on a guaranteed delivery, including after undo', () => {
     const engine = new PuzzleEngine(LEVELS[0]);
