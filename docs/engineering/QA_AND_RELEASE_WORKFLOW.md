@@ -22,6 +22,8 @@
 
 - `npm run build` 和 `npm run wx` 输出正式包，忽略调试 URL 和历史调参值。Web 正式版不挂载 `window.__dh`。
 - `npm run dev` 用于本地开发。GitHub Pages 运行 `npm run build:gm`，测试包位于 `dist-gm/index.html`。打开大厅设置或局内暂停，点左上角「GM 调试」。开发版独立存档，使用 `brim_breeze_dev`。
+- 腾讯云独立站使用正式模式的 `npm run build:cloud`（Node 20.1+，Python 3 + fonttools、brotli，可用 `PYTHON` 指定解释器）。它从项目文字生成三个字重的字体子集，再用 Vite 在 `dist-cloud/` 生成入口和带内容指纹的资源。保留普通 `npm run build` 的单文件交付能力。Telegram 仍用 `npm run build:tg` 和平台注入流程。
+- 腾讯云先发布 `dist-cloud/assets/` 和其中 JS、CSS 的 gzip 副本，再替换 `index.html` 与 `index.html.gz`。入口用 no-cache，资源用 immutable，保留旧资源供已打开的页面使用。不要覆盖同目录的字体许可或存档服务。检查三个入口、每个资源的 HTTP 状态和解压内容，验收冷启动、二次加载以及点唱机播放。未播放的曲目不应在首屏下载。
 - `npm run wx -- --dev` 输出 `dist-wx-dev/`，只有微信返回 `envVersion === 'develop'` 时显示调试入口。请勿将开发包部署到正式站点。
 
 ### 1.2 激励广告与奖励
@@ -37,7 +39,7 @@
 
 ### 1.3 本机存档与奖励回归
 
-- 正式版沿用 `brim_breeze_v1`。每个本地自然日有 3 点体力，开局、重开和失败后复活各用 1 点，局内普通撤回免费。耗尽后完整观看一次仅允许当前操作。已经开局的挑战跨午夜后仍可完成，打卡归入开局日期。
+- 正式版沿用 `brim_breeze_v1`。每天 3 点体力，开局、重开和失败后复活先扣 1 点，通关时仅返还本次的 1 点。失败或主动退出不返还。普通撤回免费。体力耗尽后完整看广告可开局或复活，通关后同样获得 1 点继续挑战。跨午夜不重复返还，打卡归入开局日期。
 - 主动回大厅或冷启动按未完成订单失败处理。主线、试做、常客及当日挑战留下订单编号供重开，不恢复盘面、手牌或撤回历史。切后台后原进程仍存活时可以继续。检查已通关星级和已购装修保持不变。
 - 战绩页的菜单、试做、常客和总分成就共 15 档。每档只发一次补给。回归时同时核对领奖前后、刷新后、进入练习和进入主线普通关后的库存。
 - `npm run audit` 验证 100 关默认发牌均有可通关的提示路线和无需广告、道具的三星解法。额外种子用于观察难度与收尾步数，模拟结果不能当作玩家胜率。
@@ -124,7 +126,7 @@ node tools/verify-14-screens.mjs
    $resp = Invoke-WebRequest -Uri "https://rare1fy.github.io/brim-breeze/" -Method Head -UseBasicParsing
    Write-Host "Live Pages HTTP:" $resp.StatusCode "Last-Modified:" $resp.Headers["Last-Modified"]
    ```
-   确认两条工作流均 `completed | success` 且 `https://rare1fy.github.io/brim-breeze/` 返回 `HTTP 200` 与最新 `Last-Modified` 时间戳。下载页面，核对 GitHub Pages 包含 `open_gm` 和 `__dh`，自有服务器入口与 `dist/index.html` 一致且不含这两个标记。
+   确认两条工作流均 `completed | success` 且 `https://rare1fy.github.io/brim-breeze/` 返回 `HTTP 200` 与最新 `Last-Modified` 时间戳。下载页面，核对 GitHub Pages 包含 `open_gm` 和 `__dh`，腾讯云游戏入口与 `dist-cloud/index.html` 一致，入口和脚本均不含这两个标记。
 
 ---
 

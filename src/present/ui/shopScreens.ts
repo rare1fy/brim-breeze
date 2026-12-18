@@ -237,7 +237,8 @@ export function drawShop(
       : retry ? (en ? 'Try again' : '重新挑战') : target.mode === 'perfect' ? msg.lobby.ctaPerfect : msg.lobby.ctaStart;
     const order = id === 999 ? (en ? 'Daily' : '每日挑战') : id > 1100 ? (en ? 'Guest order' : '常客订单')
       : id > 1000 ? (en ? 'Tasting' : '新品试做') : (en ? 'Level ' : '第 ') + id + (en ? '' : ' 关');
-    const sub = daily ? msg.lobby.noteAllDone : order + (en ? ' · Energy ' : ' · 今日体力 ') + points + '/3';
+    const sub = daily ? msg.lobby.noteAllDone : order + (en ? ' · Energy ' : ' · 体力 ') + points + '/3'
+      + (en ? ' · Win to keep it' : ' · 通关返还');
     const ctaH = Math.min(86, W * .211, H * .103);
     const ctaTop = bottom - foot - ctaH - 10*s;
     action('start_play', ctaTop + ctaH / 2, ctaH, title, sub);

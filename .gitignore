@@ -3,6 +3,7 @@ out/
 dist/
 dist-en/
 dist-tg/
+dist-cloud/
 __pycache__/
 dist-wx/
 dist-wx-dev/

@@ -230,7 +230,7 @@ try {
     { waitFor: "__dh.state().moves === 2 && __dh.state().totalPacks === 2 && __dh.introState().narratorId === 'ftue_step3'", ms: 5000 },
     { waitFor: "!__dh.motionInfo().boardAnimating && !__dh.motionInfo().hasActiveArcs", ms: 8000 },
     solveOrder, won, { wait: 1200 },
-    checkSave('!s.retry && !Object.keys(s.rounds).length && s.stamina.points === 2'),
+    checkSave('!s.retry && !Object.keys(s.rounds).length && s.stamina.points === 3'),
     { waitFor: "__dh.shopInfo().income === 130 && __dh.shopInfo().shells === 130", ms: 2000 },
     { waitFor: "__dh.shopInfo().canBuild && __dh.shopInfo().goal.id === 'umbrella' && __dh.hits().find(b => b.id === 'shop_build').w > __dh.hits().find(b => b.id === 'next_level').w", ms: 2000 },
     { shot: 'first_sale' }, ...hitButton('shop_build'),
@@ -260,10 +260,12 @@ try {
     { waitFor: "__dh.hits().some(b => b.id === 'start_play') && __dh.shopInfo().dishes[0] === 'berry_cake' && __dh.shopInfo().built.umbrella === 1 && __dh.shopInfo().shells === 30", ms: 12000 },
     ...hitButton('open_pause'), ...hitButton('intro_replay'), ...hitButton('intro_skip'),
     { waitFor: "__dh.shopInfo().page === 'lobby' && __dh.hits().some(b => b.id === 'start_play')", ms: 4000 },
-    points(2), ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder, points(1),
+    points(3), ...hitButton('open_levels'), ...hitButton('select_level', 1), ...enterOrder, points(2),
     { waitFor: "!__dh.introState().narratorId && !__dh.hits().some(b => b.id === 'skip_tutorial')", ms: 2000 },
     solveOrder, won, { wait: 1200 },
     { waitFor: "__dh.shopInfo().income === 0 && __dh.shopInfo().shells === 30", ms: 2000 },
+    points(3), ...hitButton('next_level'), ...enterLevel(2), points(2),
+    solveOrder, won, points(3),
   ]);
   await runCap('skip_opening', '375x667', 2, [
     waitForGame, ...hitButton('intro_skip'), ...enterOrder, guideStep(1), points(2),
@@ -307,6 +309,9 @@ try {
     ...hitButton('start_play'), ...hitButton('ad_watch'), { wait: 500 }, ...hitButton('ad_close'),
     atLobby, abandoned(2), points(0),
     ...hitButton('start_play'), ...hitButton('ad_watch'), ...enterLevel(2), points(0),
+    solveOrder, won, points(1), ...hitButton('next_level'), ...enterLevel(3), points(0),
+    ...hitButton('open_pause'), ...hitButton('go_lobby'), atLobby, abandoned(3),
+    ...hitButton('open_levels'), ...hitButton('select_level', 2), ...hitButton('ad_watch'), ...enterLevel(2), points(0),
     ...hitButton('open_pause'), ...hitButton('go_lobby'), atLobby, abandoned(2),
     ...hitButton('start_play'), ...hitButton('ad_close'), atLobby, points(0),
     // Advance only the page clock. The actual day-change handler must refill
@@ -373,7 +378,7 @@ try {
     })()` },
     { waitFor: "__dh.pendingOutcome()?.kind === 'won' && __dh.stats().screen === 'gameplay'", ms: 1200 },
     { waitFor: "__dh.stats().screen === 'victory' && !__dh.motionInfo().hasActiveArcs", ms: 12000 },
-    { wait: 1300 }, { shot: 'tasting_win' },
+    points(1), { wait: 1300 }, { shot: 'tasting_win' },
     ...hitButton('go_lobby'), ...hitButton('open_leaderboard'),
     ...hitButton('career_track', 'tasting'),
     { waitFor: "JSON.parse(localStorage.brim_breeze_dev).pendingToolSets === 1 && JSON.parse(localStorage.brim_breeze_dev).career.claimed.tasting === 1", ms: 3000 },
@@ -381,6 +386,8 @@ try {
   // Only a completed, foreground spot opens the selected pocket.
   const tapPocket = { touchPathEval: '[__dh.cellPos(1, 0)]' };
   mobileActions.push(
+    ...hitButton('close_modal'), ...hitButton('open_levels'), ...hitButton('select_level', 2),
+    ...enterLevel(2), points(0),
     { eval: '__dh.level(8, true)' }, { wait: 380 }, points(0),
     tapPocket, ...hitButton('ad_watch'), { wait: 500 }, ...hitButton('ad_close'),
     { waitFor: "__dh.stats().screen === 'gameplay' && __dh.state().grid[1][0].kind === 'adlock'", ms: 3000 },

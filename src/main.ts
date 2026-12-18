@@ -9,7 +9,7 @@ import { hasRewardedAdProvider, showRewardedAd, type RewardedAdResult } from './
 import { IAA_RULES, bankScore } from './core/roundRewards';
 import type { AdSession } from './present/ui/adModal';
 import { retryOnLaunch, retryVisit, type Retry } from './core/retry';
-import { spendStamina, stamina, type Stamina } from './core/stamina';
+import { RoundLife, spendStamina, stamina, type Stamina } from './core/stamina';
 import { readJournals, RoundSession, type JournalBook } from './core/roundJournal';
 import { campaignTarget, claimMilestone, milestones, readCareer, type Career } from './core/career';
 import { getTutorialStep } from './present/ui/narratorOverlay';
@@ -491,6 +491,7 @@ function bootstrap(): void {
   const initialLevel = playableLevel(curBaseLevel);
   // The board behind the splash or lobby is only a preview.
   let round = new RoundSession(initialLevel, '', initialScreen === 'gameplay' ? save : undefined);
+  let life = new RoundLife();
   let { engine, ledger, rewards } = round;
   let initialBoxes = countLayoutBoxes(engine.getLevel());
 
@@ -697,6 +698,7 @@ function bootstrap(): void {
     const supplies = tutorialReplay ? { pendingToolSets: save.rounds[1]?.bonus ?? 0 } : save;
     abandonOrder();
     round = new RoundSession(base, date, supplies);
+    life = new RoundLife();
     ({ engine, ledger, rewards } = round);
     const effective = engine.getLevel();
     blockedHint = false;
@@ -955,6 +957,7 @@ function bootstrap(): void {
     // Persist progress safely right away, lock board input, and let 3D flights -> 6-pack boxes -> flying pills ->
     // progress bar 100% fill -> 3D fireworks payoff play completely BEFORE bouncing open the Victory/Rescue modal!
     if (res.status === 'won') {
+      save.stamina = life.settle(save.stamina, true);
       const lv = engine.getLevel();
       const earned = computeLevelStars(lv, snap.moves);
       lastEarnedStars = earned;
@@ -1015,6 +1018,7 @@ function bootstrap(): void {
         alreadyShowedClearBanner: showedPerfectClearBanner,
       };
     } else if (res.status === 'lost') {
+      save.stamina = life.settle(save.stamina, false);
       if (curLv.id <= TOTAL_LEVELS && !completedIds.has(curLv.id)) {
         save.streak = 0;
       }
@@ -1057,8 +1061,12 @@ function bootstrap(): void {
   };
 
   const undoAction = (rescue = false, spent?: Stamina) => {
+    const reviving = engine.getState().status === 'lost';
     if (!round.undo(rescue)) return false;
-    if (spent) save.stamina = spent;
+    if (reviving) {
+      save.stamina = spent ?? stamina(save.stamina);
+      life.enter(save.stamina);
+    }
     blockedHint = false;
     checkpoint();
     pendingOutcome = null;
@@ -1201,15 +1209,16 @@ function bootstrap(): void {
   // failed undo. A completed spot only authorizes its original action.
   const beginOrder = (start: () => void, style: 'enter' | 'retry' = 'enter') => {
     if (ad || hud.tide.active || pendingOutcome) return;
-    const paid = spendStamina(save.stamina);
-    if (!paid) {
-      offerAd({ kind: 'stamina', run: () => travel(start, style) });
-      return;
-    }
-    travel(() => {
-      save.stamina = paid;
+    const enter = (paid?: Stamina) => travel(() => {
+      // An earned ad pays for this attempt. Like a normal life it only
+      // returns to the balance after a win, never on cancel or exit.
+      save.stamina = paid ?? stamina(save.stamina);
       start();
+      life.enter(save.stamina);
     }, style);
+    const paid = spendStamina(save.stamina);
+    if (paid) enter(paid);
+    else offerAd({ kind: 'stamina', run: () => enter() });
   };
 
   const revive = (rescue: boolean) => {

@@ -10,6 +10,7 @@
     "test": "vitest run",
     "audit": "node tools/run-audit.mjs",
     "build": "vite build",
+    "build:cloud": "node tools/build-cloud.mjs",
     "build:gm": "vite build --mode gm",
     "build:en": "vite build --mode en",
     "build:tg": "vite build --mode telegram",

@@ -17,8 +17,8 @@ function offerText(reward: AdSession['reward']): [string, string] {
   const a = m.adModal;
   switch (reward.kind) {
     case 'stamina':
-      if (isEn()) return ['Out of energy', reward.revive ? 'Watch to undo once. Free tries reset daily.' : 'Watch to start once. Free tries reset daily.'];
-      return ['今日体力用完啦', reward.revive ? '看完短片撤回一步，明天恢复 3 次' : '看完短片再开一局，明天恢复 3 次'];
+      if (isEn()) return ['Out of energy', reward.revive ? 'Watch to undo. Win to keep the life.' : 'Watch to play. Win to keep the life.'];
+      return ['体力用完啦', reward.revive ? '看完短片撤回一步，过关返还 1 点体力' : '看完短片再开一局，过关返还 1 点体力'];
     case 'cell': return [a.offerCellTitle, a.offerCellDetail];
     case 'refill': return [a.offerRefillTitle, a.offerRefillDetail(m.tools[reward.tool])];
     case 'rescue': return [a.offerRescueTitle, a.offerRescueDetail(IAA_RULES.rescueMinSpaces)];

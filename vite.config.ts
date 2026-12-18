@@ -16,6 +16,8 @@ const TG_BOOT_SCRIPT = `<script data-sp-tg-boot>(function(){try{var l=window.loc
 
 export default defineConfig(({ command, mode }) => {
   const isTgBuild = mode === 'telegram';
+  const cloud = mode === 'cloud';
+  const splitAssets = isTgBuild || cloud;
   const localePolicy =
     process.env.BRIM_LOCALE_POLICY?.trim() ||
     (mode === 'en' || isTgBuild ? 'web-en' : 'web-zh');
@@ -42,9 +44,9 @@ export default defineConfig(({ command, mode }) => {
     : null;
 
   return {
-    base: './',
+    base: cloud ? '/brim-breeze/' : './',
     root: ROOT,
-    publicDir: isTgBuild ? false : 'public',
+    publicDir: splitAssets ? false : 'public',
     cacheDir: path.resolve(ROOT, '.vite'),
     resolve: {
       alias: [{ find: /^pxui\//, replacement: PXUI + '/' }],
@@ -69,7 +71,22 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       ...(localizeHtmlPlugin ? [localizeHtmlPlugin] : []),
-      ...(command === 'build' && !isTgBuild
+      ...(cloud ? [{
+        name: 'preload-game-fonts',
+        transformIndexHtml: {
+          order: 'post' as const,
+          handler(_html: string, ctx: import('vite').IndexHtmlTransformContext) {
+            // Start fonts alongside the JS download, before WebGL construction.
+            return Object.keys(ctx.bundle ?? {}).filter(file => file.endsWith('.woff2')).map(file => ({
+              tag: 'link',
+              attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: 'anonymous',
+                href: '/brim-breeze/' + file },
+              injectTo: 'head-prepend' as const,
+            }));
+          },
+        },
+      }] : []),
+      ...(command === 'build' && !splitAssets
         ? [
             {
               name: 'paint-loader-first',
@@ -91,10 +108,18 @@ export default defineConfig(({ command, mode }) => {
         : []),
     ],
     build: {
-      outDir: isTgBuild ? 'dist-tg' : mode === 'en' ? 'dist-en' : mode === 'gm' ? 'dist-gm' : 'dist',
+      outDir: cloud ? 'dist-cloud' : isTgBuild ? 'dist-tg' : mode === 'en' ? 'dist-en' : mode === 'gm' ? 'dist-gm' : 'dist',
       emptyOutDir: true,
       target: 'es2020',
-      assetsInlineLimit: isTgBuild ? 8192 : 100_000_000,
+      assetsInlineLimit: splitAssets ? 8192 : 100_000_000,
+      rollupOptions: cloud ? {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('/node_modules/three/')) return 'three';
+            if (/\/(brimBreezeSprites|animalModelsData|shopSprites|sfxData|vistaLandmarksData)\.ts$/.test(id)) return 'art';
+          },
+        },
+      } : undefined,
       chunkSizeWarningLimit: 8000,
       reportCompressedSize: false,
     },

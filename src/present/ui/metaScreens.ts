@@ -2837,13 +2837,11 @@ function drawU14VictoryCard(
   ctx.globalAlpha *= ctaAlpha;
   const secondary = buildNow ? 'next_level' : campaign ? 'shop_build' : 'restart_level';
   const primary = buildNow ? 'shop_build' : 'next_level';
-  const nextCost = campaign && st.level.id < TOTAL_LEVELS
-    ? st.progress.stamina ? (en ? ' · -1' : ' · 体力-1') : (en ? ' · Ad' : ' · 广告') : '';
   const secondaryLabel = buildNow ? (st.level.id < TOTAL_LEVELS ? msg.victory.btnNextShort : msg.victory.nextMap)
     : campaign ? msg.victory.btnDecorate : msg.victory.btnReplay;
   st.motion.withButtonTransform(ctx, secondary, stripX + repW * 0.5, btnY + btnH * 0.5, () => {
     kit.drawPill(ctx, campaign ? 'btn_cta_yellow_stripe' : 'pill_setting_value_beige', stripX, btnY, repW, btnH, 0.34);
-    drawRoundedText(ctx, secondaryLabel + (buildNow ? nextCost : ''), stripX + repW / 2, btnY + btnH * 0.47, {
+    drawRoundedText(ctx, secondaryLabel, stripX + repW / 2, btnY + btnH * 0.47, {
       weight: 900, size: Math.max(en ? 13.5 : 14.5, btnH * 0.34), color: '#673b1b', maxWidth: repW * 0.84,
     });
   }, ctaSc);
@@ -2860,7 +2858,7 @@ function drawU14VictoryCard(
       : st.level.id === 999 ? msg.victory.nextDaily
       : st.level.id < TOTAL_LEVELS ? msg.victory.nextLevel(st.level.id + 1)
       : msg.victory.nextMap;
-    drawRoundedText(ctx, buildNow ? msg.victory.btnGoBuild(localizedFacility(project!.id).name) : nextLabel + nextCost, nextX + nextW * 0.5, btnY + btnH * 0.46, {
+    drawRoundedText(ctx, buildNow ? msg.victory.btnGoBuild(localizedFacility(project!.id).name) : nextLabel, nextX + nextW * 0.5, btnY + btnH * 0.46, {
       weight: 900,
       size: Math.max(en ? 13.5 : 14.5, btnH * 0.34),
       color: '#fffef8',
