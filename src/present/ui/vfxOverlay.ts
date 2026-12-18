@@ -9,7 +9,8 @@
 //      interjections and the current streak rendered right on the sticker!
 
 import type { SkuId } from '../../core/skus';
-import { drawArcedRoundedText, drawRoundedText, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
+import { getMessages, isEn } from '../../i18n/index';
+import { drawArcedRoundedText, drawRoundedText, setRoundedFont, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
 import { easeOutBack, jellyWave } from './uiMotion';
 
 export type VfxEventKind =
@@ -58,6 +59,10 @@ interface FloatingSticker {
   liveTextColor?: string;
   liveStrokeColor?: string;
   liveTextTilt?: number;
+  /** Vertical offset fraction of dh for tool stickers whose icon sits at the top. */
+  liveOffsetYFrac?: number;
+  /** True for celebration banners (combos / clear) that reserve the upper-right cheer slot. */
+  isCheer?: boolean;
   /** Optional score chip floating cleanly right below the sticker (e.g. "+250") */
   subLabel?: string;
   alwaysShowSubLabel?: boolean;
@@ -98,7 +103,7 @@ interface BurstParticle {
   dur: number;
 }
 
-/** Maps any combo streak >= 2 onto our exact original NB3 hand-painted sticker art + cheerful Chinese interjection! */
+/** Maps any combo streak >= 2 onto our exact original NB3 hand-painted sticker art + cheerful localized interjection! */
 function getComboStickerSpec(comboCount: number): {
   spriteId: BrimSpriteId;
   headline: string;
@@ -109,43 +114,44 @@ function getComboStickerSpec(comboCount: number): {
   baseW: number;
 } {
   const n = Math.max(2, Math.round(comboCount));
+  const v = getMessages().vfx;
   if (n === 2) {
     return {
       spriteId: 'vfx_sticker_combo2',
-      headline: '好耶！',
-      mult: '2连击',
+      headline: v.combo2Head,
+      mult: v.comboStreak(2),
       textColor: '#663a1a',
       strokeColor: '#fff8e2',
       tilt: -0.105,
-      baseW: 162,
+      baseW: isEn() ? 168 : 162,
     };
   }
   if (n === 3) {
     return {
       spriteId: 'vfx_sticker_combo3',
-      headline: '奈斯！',
-      mult: '3连击',
+      headline: v.combo3Head,
+      mult: v.comboStreak(3),
       textColor: '#663a1a',
       strokeColor: '#fff8e4',
       tilt: -0.102,
-      baseW: 172,
+      baseW: isEn() ? 176 : 172,
     };
   }
   if (n === 4) {
     return {
       spriteId: 'vfx_sticker_combo3',
-      headline: '棒呆！',
-      mult: '4连击',
+      headline: v.combo4Head,
+      mult: v.comboStreak(4),
       textColor: '#663a1a',
       strokeColor: '#fff8e4',
       tilt: -0.102,
-      baseW: 178,
+      baseW: isEn() ? 182 : 178,
     };
   }
   return {
     spriteId: 'vfx_sticker_perfect_clear',
-    headline: '太秀啦！',
-    mult: `${n}连击`,
+    headline: v.combo5Head,
+    mult: v.comboStreak(n),
     textColor: '#fffdf2',
     strokeColor: undefined,
     tilt: -0.075,
@@ -172,7 +178,7 @@ export class BrimVfxOverlay {
 
   /** Keep the speech bubble out of the space reserved for a queued or playing celebration. */
   hasCheer(): boolean {
-    return this.stickers.some(s => !!s.liveHeadline) || this.pending.some(d =>
+    return this.stickers.some(s => !!s.isCheer) || this.pending.some(d =>
       d.kind === 'combo2' || d.kind === 'combo3' || d.kind === 'perfect_clear' || d.kind === 'level_clear');
   }
 
@@ -223,7 +229,7 @@ export class BrimVfxOverlay {
 
   private clearCheer(): void {
     for (let i = this.stickers.length - 1; i >= 0; i--) {
-      if (this.stickers[i].liveHeadline) this.stickers.splice(i, 1);
+      if (this.stickers[i].isCheer) this.stickers.splice(i, 1);
     }
   }
 
@@ -240,6 +246,7 @@ export class BrimVfxOverlay {
     const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
     const gx = targetPt ? targetPt[0] : viewW * 0.5;
     const gy = targetPt ? targetPt[1] : 84;
+    const v = getMessages().vfx;
 
     if (kind === 'pack_single') {
       const sideBias = x < viewW * 0.5 ? -58 * scale : 58 * scale;
@@ -253,7 +260,7 @@ export class BrimVfxOverlay {
         ctrlY: bonus ? y - 52 * scale : gy + (y - gy) * 0.22,
         toX: bonus ? x : gx,
         toY: bonus ? y - 65 * scale : gy,
-        label: (bonus ? '额外 ' : '') + (scoreText ?? '+100'),
+        label: (bonus ? v.bonusPrefix : '') + (scoreText ?? '+100'),
         pillSprite: bonus ? 'btn_cta_yellow_stripe' : 'cta_primary_teal_arched',
         textColor: bonus ? '#5a3d29' : '#fffef8',
         iconId: 'vfx_pt_star_gold',
@@ -273,7 +280,7 @@ export class BrimVfxOverlay {
         ctrlY: gy + (y - gy) * 0.22,
         toX: gx,
         toY: gy,
-        label: scoreText ?? '开冰桶 +80',
+        label: scoreText ?? v.coolerOpenScore(80),
         pillSprite: 'btn_cta_yellow_stripe',
         textColor: '#5a3d29',
         iconId: 'vfx_pt_ice_cube',
@@ -301,6 +308,7 @@ export class BrimVfxOverlay {
         liveTextColor: spec.textColor,
         liveStrokeColor: spec.strokeColor,
         liveTextTilt: spec.tilt,
+        isCheer: true,
         subLabel: scoreText,
         alwaysShowSubLabel: Boolean(scoreText),
       });
@@ -324,10 +332,11 @@ export class BrimVfxOverlay {
         dur: 2.02,
         driftY: -5 * scale,
         rot: 0,
-        liveHeadline: '完美清盘！',
-        liveMult: scoreText ?? '继续加油！',
+        liveHeadline: v.perfectClearHead,
+        liveMult: scoreText ?? v.perfectClearSub,
         liveTextColor: '#fffdf2',
         liveTextTilt: -0.072,
+        isCheer: true,
       });
       this.spawnParticles(
         x,
@@ -347,10 +356,11 @@ export class BrimVfxOverlay {
         dur: 1.30,
         driftY: -5 * scale,
         rot: 0,
-        liveHeadline: '过关啦！',
-        liveMult: scoreText ?? '订单完成！',
+        liveHeadline: v.levelClearHead,
+        liveMult: scoreText ?? v.levelClearSub,
         liveTextColor: '#fffdf2',
         liveTextTilt: -0.072,
+        isCheer: true,
       });
       this.spawnParticles(
         x,
@@ -360,27 +370,41 @@ export class BrimVfxOverlay {
         scale * 1.05,
       );
     } else if (kind === 'hammer_boom') {
+      const en = isEn();
       this.stickers.push({
-        spriteId: 'vfx_sticker_hammer_boom',
+        spriteId: en ? 'vfx_sticker_hammer_blank' : 'vfx_sticker_hammer_boom',
         x,
         y: y - 14 * scale,
-        baseW: 96 * scale,
+        baseW: (en ? 108 : 96) * scale,
         t: 0,
         dur: 1.28,
         driftY: -38 * scale,
         rot: 0.04,
+        liveHeadline: en ? v.hammerHead : undefined,
+        liveMult: en ? v.hammerSub : undefined,
+        liveTextColor: '#fffef4',
+        liveStrokeColor: '#c44a38',
+        liveTextTilt: -0.05,
+        liveOffsetYFrac: 0.165,
       });
       this.spawnParticles(x, y, ['vfx_pt_ice_cube', 'vfx_pt_water_splash', 'vfx_pt_star_gold'], 10, scale * 0.88);
     } else if (kind === 'wand_clear') {
+      const en = isEn();
       this.stickers.push({
-        spriteId: 'vfx_sticker_wand_clear',
+        spriteId: en ? 'vfx_sticker_wand_blank' : 'vfx_sticker_wand_clear',
         x,
         y,
-        baseW: 112 * scale,
+        baseW: (en ? 118 : 112) * scale,
         t: 0,
         dur: 1.34,
         driftY: -36 * scale,
         rot: -0.03,
+        liveHeadline: en ? v.wandHead : undefined,
+        liveMult: en ? v.wandSub : undefined,
+        liveTextColor: '#5c381c',
+        liveStrokeColor: '#e4fbf4',
+        liveTextTilt: -0.04,
+        liveOffsetYFrac: 0.165,
       });
       this.spawnParticles(x, y, ['vfx_pt_wind_ring', 'vfx_pt_star_gold', 'vfx_pt_mint_leaf'], 11, scale * 0.90);
     }
@@ -392,23 +416,24 @@ export class BrimVfxOverlay {
       this.clear();
       const scale = Math.max(0.84, Math.min(1.12, viewW / 412));
       const spec = getComboStickerSpec(comboCount);
-      this.stickers.push({
-        spriteId: spec.spriteId,
-        x: cx,
-        y: cy,
-        baseW: Math.min(spec.baseW * scale, viewW * 0.282),
-        t: 0.24,
-        dur: 6.0,
-        driftY: -4 * scale,
-        rot: -0.02,
-        liveHeadline: spec.headline,
-        liveMult: spec.mult,
-        liveTextColor: spec.textColor,
-        liveStrokeColor: spec.strokeColor,
-        liveTextTilt: spec.tilt,
-        subLabel: '+250',
-        alwaysShowSubLabel: true,
-      });
+        this.stickers.push({
+          spriteId: spec.spriteId,
+          x: cx,
+          y: cy,
+          baseW: Math.min(spec.baseW * scale, viewW * 0.282),
+          t: 0.24,
+          dur: 6.0,
+          driftY: -4 * scale,
+          rot: -0.02,
+          liveHeadline: spec.headline,
+          liveMult: spec.mult,
+          liveTextColor: spec.textColor,
+          liveStrokeColor: spec.strokeColor,
+          liveTextTilt: spec.tilt,
+          isCheer: true,
+          subLabel: '+250',
+          alwaysShowSubLabel: true,
+        });
       this.spawnParticles(cx, cy + 4, ['vfx_pt_star_gold', 'vfx_pt_mint_leaf', 'vfx_pt_confetti_quad'], 6, scale * 0.86);
       for (let i = 0; i < 6; i++) this.update(0.016);
     },
@@ -587,8 +612,9 @@ export class BrimVfxOverlay {
       const sy = sx;
       const alpha = a.arcKind === 'bonus' ? Math.min(1, (1 - u) / 0.34) : fadeEnd;
 
-      const textChars = a.label.length;
-      const pillW = Math.max(66, 30 + textChars * 10.5) * a.scale;
+      setRoundedFont(ctx, 900, 13 * a.scale);
+      const measuredW = ctx.measureText(a.label).width;
+      const pillW = Math.max(66 * a.scale, measuredW + 38 * a.scale);
       const pillH = 29 * a.scale;
 
       ctx.save();
@@ -655,26 +681,32 @@ export class BrimVfxOverlay {
       kit.draw(ctx, s.spriteId, -dw * 0.5, -dh * 0.5, dw, dh, 1);
       ctx.shadowColor = 'transparent';
 
-      // Render crisp live BrimBreezeRounded copy inside the original hand-painted sticker (curving cleanly on ribbon banners!)
+      // Render crisp live rounded copy inside the hand-painted sticker (curving cleanly on ribbon banners!)
       if (s.liveHeadline) {
         ctx.save();
+        if (s.liveOffsetYFrac) ctx.translate(0, dh * s.liveOffsetYFrac);
         ctx.rotate(s.liveTextTilt ?? -0.10);
+        const isToolPlate = Boolean(s.liveOffsetYFrac);
         const len = s.liveHeadline.length;
-        const headSz = dh * (len <= 3 ? 0.34 : len === 4 ? 0.29 : 0.25);
-        const multSz = dh * (s.liveMult && s.liveMult.length <= 3 ? 0.23 : 0.165);
-        const headY = s.liveMult ? -dh * 0.09 : 0;
-        const multY = dh * 0.21;
+        const headSz = isToolPlate
+          ? dh * 0.165
+          : dh * (len <= 3 ? 0.34 : len <= 5 ? 0.29 : 0.235);
+        const multSz = isToolPlate
+          ? dh * 0.125
+          : dh * (s.liveMult && s.liveMult.length <= 4 ? 0.22 : 0.16);
+        const headY = s.liveMult ? (isToolPlate ? -dh * 0.065 : -dh * 0.09) : 0;
+        const multY = isToolPlate ? dh * 0.09 : dh * 0.21;
         const isRibbon = s.spriteId === 'vfx_sticker_perfect_clear';
         const headOpts = {
           weight: 900 as const,
           size: headSz,
           color: s.liveTextColor ?? '#663a1a',
           strokeColor: s.liveStrokeColor,
-          strokeWidth: s.liveStrokeColor ? Math.max(4.6, dh * 0.115) : 0,
+          strokeWidth: s.liveStrokeColor ? Math.max(isToolPlate ? 3.2 : 4.6, dh * (isToolPlate ? 0.055 : 0.115)) : 0,
           shadowColor: s.liveStrokeColor ? undefined : 'rgba(24, 48, 128, 0.28)',
           shadowBlur: s.liveStrokeColor ? 0 : 4,
           shadowY: s.liveStrokeColor ? 0 : 2,
-          maxWidth: dw * 0.78,
+          maxWidth: dw * (isToolPlate ? 0.72 : 0.78),
         };
         if (isRibbon) {
           drawArcedRoundedText(ctx, s.liveHeadline, 0, headY, dh * 0.045, headOpts);
@@ -687,11 +719,11 @@ export class BrimVfxOverlay {
             size: multSz,
             color: s.liveTextColor ?? '#663a1a',
             strokeColor: s.liveStrokeColor,
-            strokeWidth: s.liveStrokeColor ? Math.max(3.6, dh * 0.088) : 0,
+            strokeWidth: s.liveStrokeColor ? Math.max(isToolPlate ? 2.6 : 3.6, dh * (isToolPlate ? 0.045 : 0.088)) : 0,
             shadowColor: s.liveStrokeColor ? undefined : 'rgba(24, 48, 128, 0.24)',
             shadowBlur: s.liveStrokeColor ? 0 : 3,
             shadowY: s.liveStrokeColor ? 0 : 1.5,
-            maxWidth: dw * 0.72,
+            maxWidth: dw * (isToolPlate ? 0.72 : 0.72),
           });
         }
         ctx.restore();

@@ -9,6 +9,7 @@ import {
   TUNING_PRESETS,
 } from '../../core/tuning';
 import type { DifficultyTuning, LevelDef } from '../../core/types';
+import { getMessages, localizedDifficulty, localizedLevelTitle } from '../../i18n/index';
 import { HAS_DOM } from '../../platform/index';
 import { IS_DEV_BUILD } from '../../platform/dev';
 
@@ -47,7 +48,7 @@ const STYLE_CSS = `
   box-shadow: 0 0 0 100vmax rgba(44, 52, 57, 0.46), 0 18px 46px rgba(68, 96, 102, 0.24), inset 0 0 0 1.5px #ead8bc;
   padding: 13px 14px 14px;
   color: #5c4030;
-  font-family: "BrimBreezeRounded","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  font-family: "BrimLatinRounded","BrimBreezeRounded","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   user-select: none;
   scrollbar-width: thin;
 }
@@ -193,16 +194,17 @@ export class DifficultyTuningPanel {
         fail: () => resolve(-1),
       });
     });
+    const tm = getMessages().tuning!;
     try {
-      const action = await choose(['跳转关卡', '上一关', '下一关', '难度预设', '海岛光影流速', '重看新手引导']);
+      const action = await choose([tm.wxJump, tm.wxPrev, tm.wxNext, tm.wxPresets, tm.wxSpeed, tm.wxTutorial]);
       if (!this.open) return;
       const current = this.cb.getBaseLevel().id;
       if (action === 0) {
         const id = await new Promise<number>(resolve => {
           wx.showModal({
-            title: '跳转关卡',
+            title: tm.wxJump,
             editable: true,
-            placeholderText: `请输入 1–${TOTAL_LEVELS} 的关卡编号`,
+            placeholderText: tm.wxJumpPlaceholder(TOTAL_LEVELS),
             success: ({ confirm, content }: { confirm: boolean; content?: string }) => resolve(confirm ? Number(content) : 0),
             fail: () => resolve(0),
           });
@@ -211,16 +213,16 @@ export class DifficultyTuningPanel {
       } else if (action === 1 || action === 2) {
         this.cb.onJumpLevel(adjacentLevel(current, action === 1 ? -1 : 1));
       } else if (action === 3) {
-        const preset = TUNING_PRESETS[await choose(TUNING_PRESETS.map(p => p.label))];
+        const preset = TUNING_PRESETS[await choose(TUNING_PRESETS.map(p => tm.presets[p.id]?.label ?? p.label))];
         if (this.open && preset) this.cb.onApplyTuning({ ...preset.tuning });
       } else if (action === 4) {
-        const speed = [0, 0.5, 1, 3][await choose(['静止', '缓慢', '自然', '流光'])];
+        const speed = [0, 0.5, 1, 3][await choose([tm.speedStill, tm.speedSlow, tm.speedNatural, tm.speedFast])];
         if (this.open && speed !== undefined) this.cb.onTimeCycleSpeed(speed);
       } else if (action === 5) {
         this.cb.onReplayTutorial();
       }
     } catch {
-      if (typeof wx !== 'undefined') wx.showToast?.({ title: '无法打开 GM 调试', icon: 'none' });
+      if (typeof wx !== 'undefined') wx.showToast?.({ title: tm.wxOpenFailed, icon: 'none' });
     } finally {
       this.setOpen(false);
     }
@@ -234,6 +236,8 @@ export class DifficultyTuningPanel {
     const eff = preview ? applyDifficultyTuning(base, this.draft) : this.cb.getEffectiveLevel();
     const metrics = summarizeLevelMetrics(eff);
     const meta = DIFFICULTY_META[base.difficulty];
+    const locMeta = localizedDifficulty(base.difficulty);
+    const tm = getMessages().tuning!;
     const speed = this.cb.getTimeCycleSpeed();
 
     const $ = <T extends HTMLElement>(sel: string) => this.root!.querySelector<T>(sel)!;
@@ -244,7 +248,7 @@ export class DifficultyTuningPanel {
       lvInp.value = String(base.id <= TOTAL_LEVELS ? base.id : 1);
     }
     const badge = $('[data-el="diffBadge"]');
-    badge.textContent = base.difficulty === 'super_hard' ? `👑 ${meta.label}` : meta.label;
+    badge.textContent = base.difficulty === 'super_hard' ? `👑 ${locMeta.label}` : locMeta.label;
     badge.style.color = meta.color;
     badge.style.background = meta.bg;
     badge.style.borderColor = meta.border;
@@ -256,7 +260,8 @@ export class DifficultyTuningPanel {
       cadence.querySelectorAll<HTMLElement>('.pp-cad-step').forEach((el, i) => {
         const level = LEVELS[first + i];
         const tier = DIFFICULTY_META[level.difficulty];
-        el.textContent = `${level.id}·${tier.short}`;
+        const locTier = localizedDifficulty(level.difficulty);
+        el.textContent = `${level.id}·${locTier.short}`;
         el.style.color = tier.color;
         el.classList.toggle('active', level.id === base.id);
       });
@@ -267,6 +272,10 @@ export class DifficultyTuningPanel {
       const p = TUNING_PRESETS.find((x) => x.id === el.dataset.preset);
       const isMatch = p ? JSON.stringify(p.tuning) === JSON.stringify(this.draft) : false;
       el.classList.toggle('active', isMatch);
+      if (p) {
+        el.textContent = tm.presets[p.id]?.label ?? p.label;
+        el.title = tm.presets[p.id]?.desc ?? p.desc;
+      }
     });
 
     // Sliders & labels
@@ -275,16 +284,16 @@ export class DifficultyTuningPanel {
 
     $<HTMLInputElement>('[data-el="skuDelta"]').value = String(this.draft.skuDelta);
     $('[data-el="skuDeltaVal"]').textContent =
-      this.draft.skuDelta === 0 ? '默认' : `${this.draft.skuDelta > 0 ? '+' : ''}${this.draft.skuDelta} 种`;
+      this.draft.skuDelta === 0 ? tm.defaultVal : tm.skuDeltaUnit(this.draft.skuDelta);
 
     const assistVal = this.draft.assistPercent < 0 ? Math.round((base.assistBias ?? 0.5) * 100) : this.draft.assistPercent;
     $<HTMLInputElement>('[data-el="assistPercent"]').value = String(assistVal);
     $('[data-el="assistVal"]').textContent =
-      this.draft.assistPercent < 0 ? `默认 (${assistVal}%)` : `${this.draft.assistPercent}%`;
+      this.draft.assistPercent < 0 ? tm.defaultPct(assistVal) : `${this.draft.assistPercent}%`;
 
     $<HTMLInputElement>('[data-el="mixShift"]').value = String(this.draft.mixShift);
     $('[data-el="mixVal"]').textContent =
-      this.draft.mixShift === 0 ? '默认' : `${this.draft.mixShift > 0 ? '+' : ''}${this.draft.mixShift}%`;
+      this.draft.mixShift === 0 ? tm.defaultVal : `${this.draft.mixShift > 0 ? '+' : ''}${this.draft.mixShift}%`;
 
     // Segmented buttons
     this.root.querySelectorAll<HTMLElement>('[data-board]').forEach((el) => {
@@ -301,10 +310,11 @@ export class DifficultyTuningPanel {
     });
 
     // Effective live metrics readout
+    const lvStr = base.id <= TOTAL_LEVELS ? String(base.id) : tm.challengeLabel;
     $('[data-el="metrics"]').innerHTML =
-      `${preview ? '预览 · ' : ''}第 ${base.id <= TOTAL_LEVELS ? base.id : '挑战'} 关 · ${base.title}<br>` +
-      `目标 <b>${metrics.totalTargets} 盒</b> · 口味 <b>${metrics.skuCount} 种</b> · 棋盘 <b>${metrics.rows}×${metrics.cols}</b><br>` +
-      `发牌辅助 <b>${metrics.assistPct}%</b> · 礼盒 <b>${metrics.boxCount}</b> / 罩 <b>${metrics.clocheCount}</b> / 广告 <b>${metrics.adLockCount}</b> · 道具 <b>${metrics.toolTotal}</b>`;
+      `${preview ? tm.previewPrefix : ''}${tm.metricsLine1(lvStr, localizedLevelTitle(base))}<br>` +
+      `${tm.metricsLine2(metrics.totalTargets, metrics.skuCount, metrics.rows, metrics.cols)}<br>` +
+      `${tm.metricsLine3(metrics.assistPct, metrics.boxCount, metrics.clocheCount, metrics.adLockCount, metrics.toolTotal)}`;
   }
 
   private mount(): void {
@@ -312,15 +322,16 @@ export class DifficultyTuningPanel {
     style.textContent = STYLE_CSS;
     document.head.appendChild(style);
 
+    const tm = getMessages().tuning!;
     const panel = document.createElement('div');
     panel.className = 'pp-tune-panel';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'GM 调试');
+    panel.setAttribute('aria-label', tm.ariaLabel);
     panel.innerHTML = `
       <div class="pp-hdr">
-        <div class="pp-title">GM 调试 · 关卡难度</div>
-        <button type="button" class="pp-close" data-act="close" title="收起">✕</button>
+        <div class="pp-title">${tm.panelTitle}</div>
+        <button type="button" class="pp-close" data-act="close" title="${tm.closeTitle}">✕</button>
       </div>
 
       <div class="pp-lv-bar">
@@ -331,7 +342,7 @@ export class DifficultyTuningPanel {
             <span style="font-size:11px;color:#8a6a54;font-weight:700">/ ${TOTAL_LEVELS}</span>
             <button type="button" class="pp-mini-btn" data-act="next">▶</button>
           </div>
-          <span class="pp-badge" data-el="diffBadge">简单</span>
+          <span class="pp-badge" data-el="diffBadge">${localizedDifficulty('easy').label}</span>
         </div>
         <div class="pp-cadence">
           ${'<span class="pp-cad-step"></span>'.repeat(5)}
@@ -339,33 +350,33 @@ export class DifficultyTuningPanel {
       </div>
 
       <div class="pp-presets">
-        ${TUNING_PRESETS.map((p) => `<button type="button" class="pp-preset" data-preset="${p.id}" title="${p.desc}">${p.label}</button>`).join('')}
+        ${TUNING_PRESETS.map((p) => `<button type="button" class="pp-preset" data-preset="${p.id}" title="${tm.presets[p.id]?.desc ?? p.desc}">${tm.presets[p.id]?.label ?? p.label}</button>`).join('')}
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>单关箱数倍率（时长）</span><span class="pp-row-val" data-el="targetScaleVal">1.0×</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowTargetScale}</span><span class="pp-row-val" data-el="targetScaleVal">1.0×</span></div>
         <input type="range" min="0.5" max="2.0" step="0.1" value="1.0" class="pp-slider" data-el="targetScale" />
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>口味种数偏移 (SKU)</span><span class="pp-row-val" data-el="skuDeltaVal">默认</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowSkuDelta}</span><span class="pp-row-val" data-el="skuDeltaVal">${tm.defaultVal}</span></div>
         <input type="range" min="-2" max="2" step="1" value="0" class="pp-slider" data-el="skuDelta" />
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>发牌智能凑对度</span><span class="pp-row-val" data-el="assistVal">默认</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowAssist}</span><span class="pp-row-val" data-el="assistVal">${tm.defaultVal}</span></div>
         <input type="range" min="0" max="100" step="5" value="50" class="pp-slider" data-el="assistPercent" />
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>手牌混装复杂度</span><span class="pp-row-val" data-el="mixVal">默认</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowMix}</span><span class="pp-row-val" data-el="mixVal">${tm.defaultVal}</span></div>
         <input type="range" min="-40" max="40" step="5" value="0" class="pp-slider" data-el="mixShift" />
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>棋盘规格</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowBoard}</span></div>
         <div class="pp-seg">
-          <button type="button" class="pp-seg-btn" data-board="auto">默认</button>
+          <button type="button" class="pp-seg-btn" data-board="auto">${tm.defaultVal}</button>
           <button type="button" class="pp-seg-btn" data-board="3x3">3×3</button>
           <button type="button" class="pp-seg-btn" data-board="4x3">4×3</button>
           <button type="button" class="pp-seg-btn" data-board="4x4">4×4</button>
@@ -373,41 +384,41 @@ export class DifficultyTuningPanel {
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>礼盒、玻璃罩与广告障碍</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowObstacles}</span></div>
         <div class="pp-seg">
-          <button type="button" class="pp-seg-btn" data-obs="none">无障碍</button>
-          <button type="button" class="pp-seg-btn" data-obs="light">轻度</button>
-          <button type="button" class="pp-seg-btn" data-obs="normal">标准</button>
-          <button type="button" class="pp-seg-btn" data-obs="heavy">加重</button>
+          <button type="button" class="pp-seg-btn" data-obs="none">${tm.obsNone}</button>
+          <button type="button" class="pp-seg-btn" data-obs="light">${tm.obsLight}</button>
+          <button type="button" class="pp-seg-btn" data-obs="normal">${tm.obsNormal}</button>
+          <button type="button" class="pp-seg-btn" data-obs="heavy">${tm.obsHeavy}</button>
         </div>
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>道具配置</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowTools}</span></div>
         <div class="pp-seg3">
-          <button type="button" class="pp-seg-btn" data-tool="none">禁用</button>
-          <button type="button" class="pp-seg-btn" data-tool="normal">标准</button>
-          <button type="button" class="pp-seg-btn" data-tool="generous">充裕 +2</button>
+          <button type="button" class="pp-seg-btn" data-tool="none">${tm.toolNone}</button>
+          <button type="button" class="pp-seg-btn" data-tool="normal">${tm.toolNormal}</button>
+          <button type="button" class="pp-seg-btn" data-tool="generous">${tm.toolGenerous}</button>
         </div>
       </div>
 
       <div class="pp-row">
-        <div class="pp-row-lbl"><span>海岛时间光影流速</span></div>
+        <div class="pp-row-lbl"><span>${tm.rowTimeSpeed}</span></div>
         <div class="pp-seg">
-          <button type="button" class="pp-seg-btn" data-speed="0">静止</button>
-          <button type="button" class="pp-seg-btn" data-speed="0.5">缓慢</button>
-          <button type="button" class="pp-seg-btn" data-speed="1">自然</button>
-          <button type="button" class="pp-seg-btn" data-speed="3">流光</button>
+          <button type="button" class="pp-seg-btn" data-speed="0">${tm.speedStill}</button>
+          <button type="button" class="pp-seg-btn" data-speed="0.5">${tm.speedSlow}</button>
+          <button type="button" class="pp-seg-btn" data-speed="1">${tm.speedNatural}</button>
+          <button type="button" class="pp-seg-btn" data-speed="3">${tm.speedFast}</button>
         </div>
       </div>
 
       <div class="pp-metrics" data-el="metrics"></div>
 
       <div class="pp-actions">
-        <button type="button" class="pp-btn-primary" data-act="apply">应用并重开本关</button>
-        <button type="button" class="pp-btn-secondary" data-act="reset">恢复默认</button>
+        <button type="button" class="pp-btn-primary" data-act="apply">${tm.btnApply}</button>
+        <button type="button" class="pp-btn-secondary" data-act="reset">${tm.btnReset}</button>
       </div>
-      <button type="button" class="pp-btn-tut" data-act="tutorial">✨ 重看第 1 关新手引导</button>
+      <button type="button" class="pp-btn-tut" data-act="tutorial">${tm.btnTutorial}</button>
     `;
 
     // Prevent clicks inside tuning panel from bleeding into the 3D canvas

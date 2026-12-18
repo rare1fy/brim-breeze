@@ -6,6 +6,7 @@
 
 import type { HitRegion } from './metaScreens';
 import type { GameSnapshot, LevelDef } from '../../core/types';
+import { getMessages, isEn } from '../../i18n/index';
 import {
   drawRoundedText,
   roundRectPath,
@@ -46,24 +47,25 @@ export function getTutorialStep(snap: Readonly<GameSnapshot>): 0 | 1 | null {
 
 function openingTip(level: LevelDef, snap: Readonly<GameSnapshot>): string | null {
   if (level.strictScript) return null; // Fixed deals have persistent instructions beside undo.
-  if (level.id === 2) return '把左下{amber:双色盘}放到{teal:正中间}。一手打包两盒，直接拿到{coral:3 连击}！';
+  const n = getMessages().narrator;
+  if (level.id === 2) return n.openingLv2;
   const cells = snap.grid.flat();
   const layers = Math.max(...cells.map(c => c.boxLayers));
   const cloches = cells.some(c => c.kind === 'chargelock');
-  if (level.id === 3 && layers) return '在冰桶的{teal:上、下、左、右}打包，就能解开{amber:一层绑带}。斜角不算哦！';
-  if (level.id === 4 && layers === 2) return '中间有{amber:双层冰桶}，要在旁边打包{coral:两次}。也可以用{teal:碎盘锤}直接打开！';
+  if (level.id === 3 && layers) return n.openingLv3;
+  if (level.id === 4 && layers === 2) return n.openingLv4;
   if (level.id === 8 && cells.some(c => c.kind === 'adlock')) {
-    return '点{teal:播放图标}看完广告，能多用{amber:一个空位}。不看也能完成订单！';
+    return n.openingLv8;
   }
   if ((level.id === 6 || level.visit?.number === 3) && cloches) {
-    return '在{teal:任意位置}打包，所有{blue:玻璃罩}都减 1。数字归零就能放托盘啦！';
+    return n.openingClocheIntro;
   }
-  if (level.id === 10 && layers === 3) return '这次有{amber:三层冰桶}！在旁边打包{coral:三次}，就能腾出中间的空格。';
+  if (level.id === 10 && layers === 3) return n.openingLv10;
   if (level.difficulty !== 'hard' && level.difficulty !== 'super_hard') return null;
-  if (cloches && layers) return '在{amber:冰桶}旁打包，既能解开绑带，又能让{blue:玻璃罩}的数字减 1！';
-  if (cloches) return '在{teal:任意位置}打包都能揭开{blue:玻璃罩}。先凑齐最接近 6 份的那盘吧！';
-  if (layers > 1) return `最厚的{amber:冰桶}有 ${layers} 层绑带。每次在旁边打包，就能解开{coral:一层}！`;
-  if (layers) return '先在{amber:冰桶}旁打包，腾出空格。多余的餐品也能{teal:解开绑带}哦！';
+  if (cloches && layers) return n.openingHardBoth;
+  if (cloches) return n.openingHardCloche;
+  if (layers > 1) return n.openingHardMultiCooler(layers);
+  if (layers) return n.openingHardCooler;
   return null;
 }
 
@@ -156,23 +158,22 @@ export class NarratorOverlayController {
 
   syncTutorial(snap: Readonly<GameSnapshot>): void {
     const step = getTutorialStep(snap);
+    const n = getMessages().narrator;
     if (step === 0) {
       this.show({
         id: 'ftue_step1', mood: 'guide', theme: 'mint', canSkip: true,
-        text: '把{berry:左下的饮品}拖到{teal:发光格}。相邻同款自动合盘，满{amber:6 份}打包一盒！',
+        text: n.ftueStep1,
       });
     } else if (step === 1) {
       this.show({
         id: 'ftue_step2', mood: 'cheer', theme: 'gold', canSkip: true,
-        text: '再试试{berry:草莓蛋糕}！也可以先点{teal:下方托盘}，再点{amber:发光格}放下。',
+        text: n.ftueStep2,
       });
     } else if (snap.status === 'playing' && snap.moves <= 2) {
       const packed = snap.totalPacks >= 2;
       this.show({
         id: packed ? 'ftue_step3' : 'ftue_free', mood: 'wink', theme: 'mint', autoHideSec: 4.2,
-        text: packed
-          ? '两盒都好啦！继续凑满{amber:6 份}打包，饮品、蛋糕{teal:都算}哦！'
-          : '把同款放在{teal:上下左右}，凑满{amber:6 份}打包。放错了可以点{coral:撤回}哦！',
+        text: packed ? n.ftueStep3 : n.ftueFree,
       });
     } else if (this.getCurrentId()?.startsWith('ftue_')) {
       this.dismiss();
@@ -270,14 +271,15 @@ export class NarratorOverlayController {
       this.swapT = Math.min(1, this.swapT + cdt / 0.28);
     }
 
-    // Crisp readable typewriter reveal (~34 chars/sec -> lively Animalese vowel chirps synced to dialogue!)
+    // Crisp readable typewriter reveal (faster in EN since English strings have more characters than Chinese!)
     const chars = Array.from(stripRichText(this.activeMsg.text));
     const totalChars = chars.length;
     if (this.chirpCooldown > 0) {
       this.chirpCooldown = Math.max(0, this.chirpCooldown - cdt);
     }
     if (this.revealedChars < totalChars) {
-      this.revealedChars = Math.min(totalChars, this.revealedChars + cdt * 34);
+      const charsPerSec = isEn() ? 68 : 34;
+      this.revealedChars = Math.min(totalChars, this.revealedChars + cdt * charsPerSec);
       const curIdx = Math.floor(this.revealedChars) - 1;
       if (curIdx > this.lastSpokenCharIdx && curIdx >= 0 && curIdx < totalChars) {
         const ch = chars[curIdx];
@@ -329,35 +331,51 @@ export class NarratorOverlayController {
 
     const maxStripW = Math.min(W - padX * 2, 396);
     const stripLeft = (W - maxStripW) * 0.5;
+    const en = isEn();
     // Four-row boards have just enough apron for a two-line tip. Leave out
     // the medallion here instead of shrinking the type or covering the guest.
     if (apronHeight && apronHeight < 65 && !msg.canSkip) {
-      const h = Math.min(47, apronHeight - 3);
-      const y = topY + apronHeight * .5;
+      const h = Math.min(en ? 52 : 47, apronHeight - 3);
+      const y = topY + apronHeight * 0.5;
       ctx.save();
       ctx.globalAlpha *= masterAlpha;
       ctx.translate(0, (1 - enterE) * 4);
-      kit.drawPill(ctx, 'pill_secondary_cream', stripLeft, y - h/2, maxStripW, h, .32);
-      drawRichText(ctx, msg.text, W/2, y - .5, {
-        weight: 800, keywordWeight: 900, size: Math.min(13.2, h * .33),
-        baseColor: '#5a3d29', align: 'center', valign: 'middle', maxWidth: maxStripW - 36,
-        maxLines: 2, revealChars: Math.floor(this.revealedChars), clock: this.clock,
+      kit.drawPill(ctx, 'pill_secondary_cream', stripLeft, y - h / 2, maxStripW, h, 0.32);
+      const compactSize = Math.min(en ? 12.0 : 13.2, h * (en ? 0.28 : 0.33));
+      drawRichText(ctx, msg.text, W / 2, y - 0.5, {
+        weight: 800,
+        keywordWeight: 900,
+        size: compactSize,
+        baseColor: '#5a3d29',
+        align: 'center',
+        valign: 'middle',
+        maxWidth: maxStripW - (en ? 26 : 36),
+        lineHeight: compactSize * (en ? 1.24 : 1.32),
+        maxLines: 2,
+        preferBalancedTwoLines: true,
+        revealChars: Math.floor(this.revealedChars),
+        clock: this.clock,
       });
       ctx.restore();
       if (this.state !== 'exiting') {
-        hits.push({ id: 'dismiss_narrator', x: stripLeft, y: y - h/2, w: maxStripW, h });
+        hits.push({ id: 'dismiss_narrator', x: stripLeft, y: y - h / 2, w: maxStripW, h });
       }
       return;
     }
-    const avatarSz = Math.min(Math.round((isShort ? 66 : 74) * s),
-      apronHeight ? Math.floor((apronHeight - 6) * .81) : Infinity);
+    const avatarSz = Math.min(
+      Math.round((isShort ? 66 : 74) * s),
+      apronHeight ? Math.floor((apronHeight - 6) * 0.81) : Infinity,
+    );
     const avatarCx = stripLeft + avatarSz * 0.49;
-    const avatarCy = topY + (apronHeight ?? avatarSz) * .50 + exitShiftY;
+    const avatarCy = topY + (apronHeight ?? avatarSz) * 0.50 + exitShiftY;
 
     // The pointer ends at the portrait rim, outside the face even during a mood change.
     const bubbleX = stripLeft + avatarSz + 12 * s;
     const bubbleW = Math.max(172, stripLeft + maxStripW - bubbleX);
-    const bubbleH = Math.min(Math.round((isShort ? 58 : 64) * s), apronHeight ? apronHeight - 8 : Infinity);
+    const bubbleH = Math.min(
+      Math.round((en ? (isShort ? 66 : 74) : (isShort ? 58 : 64)) * s),
+      apronHeight ? apronHeight - 8 : Infinity,
+    );
     const bubbleY = avatarCy - bubbleH * 0.46;
 
     // Smoothly interpolated theme palette on live expression/theme swap!
@@ -395,9 +413,9 @@ export class NarratorOverlayController {
     ctx.restore();
 
     // Tilted ACNH speaker name tag anchored strictly to avatarSz
-    const speaker = msg.speaker ?? '店长阿柴';
+    const speaker = msg.speaker ?? getMessages().narrator.speaker;
     const tagH = avatarSz * 0.275;
-    const tagW = avatarSz * 0.86;
+    const tagW = avatarSz * (en ? 1.02 : 0.86);
     ctx.save();
     ctx.translate(0, avatarSz * 0.44);
     ctx.rotate(-0.045);
@@ -499,12 +517,14 @@ export class NarratorOverlayController {
       ctx.restore();
     }
 
-    // Crisp live BrimBreezeRounded Rich-Text Chinese copy with colored keywords + subtle looping Q-弹 bounce!
+    // Crisp live rounded Rich-Text copy with colored keywords + subtle looping Q-弹 bounce!
     const textPadL = 11 * s;
     const textPadR = 14 * s;
     const maxTextW = Math.max(110, bubbleW - textPadL - textPadR);
-    const fontSize = Math.max(11.4, Math.min(13.2, bubbleH * 0.205));
-    const textCenterY = bubbleY + bubbleH * 0.415;
+    const fontSize = en
+      ? Math.max(11.2, Math.min(12.6, bubbleH * 0.175))
+      : Math.max(11.4, Math.min(13.2, bubbleH * 0.205));
+    const textCenterY = bubbleY + bubbleH * 0.42;
 
     drawRichText(ctx, msg.text, bubbleX + textPadL, textCenterY, {
       size: fontSize,
@@ -514,17 +534,17 @@ export class NarratorOverlayController {
       align: 'left',
       valign: 'middle',
       maxWidth: maxTextW,
-      lineHeight: fontSize * 1.38,
-      maxLines: 2,
+      lineHeight: fontSize * (en ? 1.28 : 1.38),
+      maxLines: en ? 3 : 2,
       preferBalancedTwoLines: true,
       revealChars: Math.floor(this.revealedChars),
       clock: this.clock,
       keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
     });
 
-    // Optional compact `"跳过"` cream pebble tucked neatly on the upper-right shoulder
+    // Optional compact Skip cream pebble tucked neatly on the upper-right shoulder
     if (msg.canSkip) {
-      const skipW = 48 * s;
+      const skipW = (en ? 50 : 48) * s;
       const skipH = 23 * s;
       const sx = bubbleX + bubbleW - skipW + 4 * s;
       const sy = bubbleY - skipH * 0.44;
@@ -534,7 +554,7 @@ export class NarratorOverlayController {
       ctx.shadowOffsetY = 2;
       kit.drawPill(ctx, 'pill_secondary_cream', sx, sy, skipW, skipH, 0.34);
       ctx.shadowColor = 'transparent';
-      drawRoundedText(ctx, '跳过', sx + skipW * 0.5, sy + skipH * 0.46, {
+      drawRoundedText(ctx, getMessages().narrator.skip, sx + skipW * 0.5, sy + skipH * 0.46, {
         weight: 800,
         size: skipH * 0.50,
         color: '#5a3d29',

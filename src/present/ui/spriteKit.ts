@@ -1,19 +1,40 @@
 // 《满杯海风》 (Brim & Breeze) NB3 Reusable Sprite Kit & Real Rounded Typography Helpers
-// Loads the shared and shop RGBA sprite sets (inline @2x WebP)
+// Loads all 106 Google AI Studio Nano Banana 3 native RGBA sprites (inline @2x WebP)
 // and provides crisp 3-slice, 9-slice, horizontal tiling, and live BrimBreezeRounded text rendering.
 
 import {
   BRIM_SPRITE_META,
   BRIM_SPRITE_URIS,
-  type BrimSpriteId as BaseSpriteId,
+  type BrimSpriteId as BaseBrimSpriteId,
+  type BrimSpriteSpec,
 } from '../../assets/brimBreezeSprites';
-import { SHOP_SPRITE_META, SHOP_SPRITE_URIS, type ShopSpriteId } from '../../assets/shopSprites';
+import {
+  LOCALIZED_SPRITE_META,
+  LOCALIZED_SPRITE_URIS,
+  type LocalizedSpriteId,
+} from '../../assets/localizedSprites';
+import {
+  SHOP_SPRITE_META,
+  SHOP_SPRITE_URIS,
+  type ShopSpriteId,
+} from '../../assets/shopSprites';
 import type { SkuId } from '../../core/skus';
+import { isEn } from '../../i18n/index';
 import { G } from '../../platform/index';
 
-export type BrimSpriteId = BaseSpriteId | ShopSpriteId;
-const spriteMeta = { ...BRIM_SPRITE_META, ...SHOP_SPRITE_META };
-const spriteUris = { ...BRIM_SPRITE_URIS, ...SHOP_SPRITE_URIS };
+export type BrimSpriteId = BaseBrimSpriteId | LocalizedSpriteId | ShopSpriteId;
+
+const ALL_SPRITE_URIS: Record<BrimSpriteId, string> = {
+  ...BRIM_SPRITE_URIS,
+  ...LOCALIZED_SPRITE_URIS,
+  ...SHOP_SPRITE_URIS,
+};
+
+const ALL_SPRITE_META: Record<BrimSpriteId, BrimSpriteSpec> = {
+  ...BRIM_SPRITE_META,
+  ...LOCALIZED_SPRITE_META,
+  ...SHOP_SPRITE_META,
+};
 
 export const SKU_NB3_SPRITE: Partial<Record<SkuId, BrimSpriteId>> = {
   rose_martini: 'sku_rose_martini',
@@ -26,6 +47,9 @@ export const SKU_NB3_SPRITE: Partial<Record<SkuId, BrimSpriteId>> = {
 
 export function getBrimFontFamily(): string {
   const wxFont = typeof G.__BRIM_FONT__ === 'string' && G.__BRIM_FONT__ ? `"${G.__BRIM_FONT__}", ` : '';
+  if (isEn()) {
+    return `"BrimLatinRounded", ${wxFont}"BrimBreezeRounded", system-ui, -apple-system, sans-serif`;
+  }
   return `${wxFont}"BrimBreezeRounded", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif`;
 }
 
@@ -158,7 +182,7 @@ function getOpticalMiddleOffset(ctx: CanvasRenderingContext2D, fontSizePx: numbe
   if (cached !== undefined) return cached;
   let off = 0;
   try {
-    const m = ctx.measureText('第5关中');
+    const m = ctx.measureText(isEn() ? 'Hg5' : '第5关中');
     if (
       typeof m.actualBoundingBoxAscent === 'number' &&
       typeof m.actualBoundingBoxDescent === 'number' &&
@@ -278,7 +302,7 @@ export class BrimSpriteKit {
 
   constructor(onDirty: () => void) {
     this.onDirty = onDirty;
-    const entries = Object.entries(spriteUris) as Array<[BrimSpriteId, string]>;
+    const entries = Object.entries(ALL_SPRITE_URIS) as Array<[BrimSpriteId, string]>;
     this.total = entries.length;
     const ImgCtor = G.Image || Image;
 
@@ -314,7 +338,7 @@ export class BrimSpriteKit {
   }
 
   aspect(id: BrimSpriteId): number {
-    const meta = spriteMeta[id];
+    const meta = ALL_SPRITE_META[id];
     return meta ? meta.w / Math.max(1, meta.h) : 1;
   }
 

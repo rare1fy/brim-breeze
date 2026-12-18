@@ -1,5 +1,5 @@
 import { IAA_RULES, type AdReward } from '../../core/roundRewards';
-import type { ToolId } from '../../core/types';
+import { getMessages, isEn } from '../../i18n/index';
 import { drawStripedProgress, drawVideoBadge, type HitRegion } from './metaScreens';
 import { drawRoundedText, roundRectPath, type BrimSpriteKit, type BrimSpriteId } from './spriteKit';
 import { easeOutBack, type UiMotionController } from './uiMotion';
@@ -12,15 +12,17 @@ export interface AdSession {
   elapsed: number;
 }
 
-const toolNames: Record<ToolId, string> = { smash: '碎盘锤', reroll: '换一批', clearCol: '清整列' };
 function offerText(reward: AdSession['reward']): [string, string] {
+  const m = getMessages();
+  const a = m.adModal;
   switch (reward.kind) {
     case 'stamina':
+      if (isEn()) return ['Out of energy', reward.revive ? 'Watch to undo once. Free tries reset daily.' : 'Watch to start once. Free tries reset daily.'];
       return ['今日体力用完啦', reward.revive ? '看完短片撤回一步，明天恢复 3 次' : '看完短片再开一局，明天恢复 3 次'];
-    case 'cell': return ['多一个空位', '看完广告，本局解锁所选格子'];
-    case 'refill': return ['道具补给', '看完广告，本局「' + toolNames[reward.tool] + '」+1'];
-    case 'rescue': return ['腾出空位，继续接单', `至少留 ${IAA_RULES.rescueMinSpaces} 格，首盘能打包，碎盘锤 +1`];
-    case 'victory': return ['首通加餐', '看完广告，下个普通关三种道具各 +1'];
+    case 'cell': return [a.offerCellTitle, a.offerCellDetail];
+    case 'refill': return [a.offerRefillTitle, a.offerRefillDetail(m.tools[reward.tool])];
+    case 'rescue': return [a.offerRescueTitle, a.offerRescueDetail(IAA_RULES.rescueMinSpaces)];
+    case 'victory': return [a.offerVictoryTitle, a.offerVictoryDetail];
   }
 }
 
@@ -58,11 +60,12 @@ function dailySpot(ctx: CanvasRenderingContext2D, kit: BrimSpriteKit, t: number,
     const a = j * Math.PI / 3 + t * .62;
     art('vfx_pt_star_gold', Math.cos(a) * w * .36, -41 + Math.sin(a) * 57, 13 + 6 * Math.sin(5 * t + j), a);
   }
-  drawRoundedText(ctx, ['每日特调', '六杯打包，首胜双倍', '今天也来打个卡'][shot], 0, 51, {
-    weight: 900, size: 23, color: '#5a3926', maxWidth: w - 32,
+  const am = getMessages().adModal;
+  drawRoundedText(ctx, am.promoTitles[shot], 0, 51, {
+    weight: 900, size: isEn() ? 20 : 23, color: '#5a3926', maxWidth: w - 32,
   });
-  drawRoundedText(ctx, ['蜜桃落日，限时开单', '每日首胜计入总分', '在大厅选择「每日挑战」'][shot], 0, 81, {
-    weight: 800, size: 15, color: '#17786e',
+  drawRoundedText(ctx, am.promoSubs[shot], 0, 81, {
+    weight: 800, size: isEn() ? 13.5 : 15, color: '#17786e', maxWidth: w - 28,
   });
   ctx.restore();
 }
@@ -96,41 +99,43 @@ export function drawAdModal(
     motion.withButtonTransform(ctx, id, x, y, () => {
       if (primary) {
         kit.drawPill(ctx, 'cta_primary_teal_arched', x - bw / 2, y - 25, bw, 50, .3);
-        drawVideoBadge(ctx, x - 41, y - 2, .85);
+        drawVideoBadge(ctx, x - (isEn() ? bw * .33 : 41), y - 2, .85);
       } else {
         roundRectPath(ctx, x - bw/2, y - 21, bw, 42, 21);
         ctx.fillStyle = '#f3e6cc';
         ctx.fill();
       }
-      drawRoundedText(ctx, label, primary ? x + 13 : x, y - (primary ? 2 : 0), {
-        weight: 900, size: primary ? 18 : 15, color: primary ? '#fffef8' : '#765237',
+      drawRoundedText(ctx, label, primary ? x + 14 : x, y - (primary ? 2 : 0), {
+        weight: 900, size: primary ? (isEn() ? 16 : 18) : (isEn() ? 14 : 15), color: primary ? '#fffef8' : '#765237',
+        maxWidth: primary ? bw - 48 : bw - 18,
       });
     });
     if (motion.modalOpenT > .7) hits.push({ id, x: cx + x - bw/2, y: cy + y - 24, w: bw, h: 48 });
   }
 
+  const am = getMessages().adModal;
   kit.drawContain(ctx, 'banner_daily_sunset_blank', 0, playing ? -45 : -84, w - 20, 120);
   if (playing) {
     const duration = IAA_RULES.promoSeconds;
-    drawRoundedText(ctx, '广告  ·  每日特调', -w/2 + 22, -149, { align: 'left', weight: 800, size: 14, color: '#875334' });
-    drawRoundedText(ctx, Math.ceil(duration - ad.elapsed) + ' 秒', w/2 - 22, -149, { align: 'right', weight: 900, size: 15, color: '#17786e' });
+    drawRoundedText(ctx, am.promoHeader, -w/2 + 22, -149, { align: 'left', weight: 800, size: 14, color: '#875334', maxWidth: w - 90 });
+    drawRoundedText(ctx, am.secondsLeft(Math.ceil(duration - ad.elapsed)), w/2 - 22, -149, { align: 'right', weight: 900, size: 15, color: '#17786e' });
     dailySpot(ctx, kit, ad.elapsed, w);
     drawStripedProgress(ctx, kit, -w/2 + 25, 102, w - 50, 10, ad.elapsed / duration);
-    button('ad_close', '退出并放弃奖励', 0, 144, 166);
+    button('ad_close', am.btnLeavePromo, 0, 144, isEn() ? 196 : 166);
   } else {
     kit.drawContain(ctx, 'art_daily_peach_cocktail', -9, -88, 105, 110, -.1);
     drawVideoBadge(ctx, 31, -56, 1.45);
     const [title, detail] = offerText(ad.reward);
-    drawRoundedText(ctx, title, 0, -15, { weight: 900, size: 24, color: '#593925' });
-    drawRoundedText(ctx, detail, 0, 19, { weight: 800, size: 15, color: '#60432d', maxWidth: w - 28 });
-    drawRoundedText(ctx, ad.external ? '视频广告 · 中途退出不发奖励' : '每日特调 · ' + IAA_RULES.promoSeconds + ' 秒宣传短片', 0, 48, {
-      weight: 800, size: 13, color: '#17786e',
+    drawRoundedText(ctx, title, 0, -15, { weight: 900, size: isEn() ? 22 : 24, color: '#593925', maxWidth: w - 26 });
+    drawRoundedText(ctx, detail, 0, 19, { weight: 800, size: isEn() ? 14 : 15, color: '#60432d', maxWidth: w - 28 });
+    drawRoundedText(ctx, ad.external ? am.externalNote : am.promoNote(IAA_RULES.promoSeconds), 0, 48, {
+      weight: 800, size: 12.5, color: '#17786e', maxWidth: w - 26,
     });
     if (ad.phase === 'confirm') {
-      button('ad_close', '暂时不用', -w * .235, 97, w * .36);
-      button('ad_watch', '看广告', w * .194, 97, w * .46, true);
+      button('ad_close', am.btnDecline, -w * .245, 97, w * .36);
+      button('ad_watch', am.btnWatch, w * .194, 97, w * .47, true);
     } else {
-      drawRoundedText(ctx, '正在播放广告…', 0, 96, { weight: 900, size: 18, color: '#17786e' });
+      drawRoundedText(ctx, am.playingAd, 0, 96, { weight: 900, size: 18, color: '#17786e' });
     }
   }
   ctx.restore();

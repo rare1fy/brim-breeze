@@ -13,9 +13,10 @@ import { drawAdModal, drawVideoBadge, type AdSession } from './adModal';
 import * as THREE from 'three';
 import { starChest } from '../../core/lobbyRewards';
 import { getStarTargets, packsDone } from '../../core/levels';
-import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
-import { SKU_BY_ID, type SkuId } from '../../core/skus';
+import { STAMPS_PER_GIFT } from '../../core/regulars';
+import type { SkuId } from '../../core/skus';
 import type { GameSnapshot, LevelDef, ToolId } from '../../core/types';
+import { getMessages, isEn, localizedGuest, localizedSkuName } from '../../i18n/index';
 import { HAS_DOM, makeCanvas, type SafeArea } from '../../platform/index';
 import type { TableThemeId } from '../look/materials';
 import type { VistaThemeId } from '../look/seasideVista';
@@ -32,6 +33,7 @@ import {
   BrimSpriteKit,
   drawRoundedText,
   roundRectPath,
+  setRoundedFont,
   type BrimSpriteId,
 } from './spriteKit';
 import { drawRichText } from './richText';
@@ -850,7 +852,14 @@ export class SalonHud {
     const maxBarW = Math.min(W - padX * 2, 412);
     const barLeft = (W - maxBarW) * 0.5;
     const visit = st.level.visit;
-    const lvText = visit ? GUESTS[visit.guest].name + ' ' + visit.number + '/' + STAMPS_PER_GIFT : st.level.tasting ? '新品试做' : st.level.id === 999 ? '每日挑战' : `第${st.level.id}关`;
+    const hm = getMessages().hud;
+    const lvText = visit
+      ? localizedGuest(visit.guest).name + ' ' + visit.number + '/' + STAMPS_PER_GIFT
+      : st.level.tasting
+        ? hm.lvTasting
+        : st.level.id === 999
+          ? hm.lvDaily
+          : hm.lvNum(st.level.id);
 
     this.goalHudBottomY = rowY + 50;
     if (!hideInteractiveChrome) {
@@ -955,34 +964,41 @@ export class SalonHud {
 
     // A single line fits in the wooden apron on short screens without hiding reserve trays.
     const shownTool = st.activeTool ?? this.lastActiveTool;
+    const en = isEn();
+    const hmTool = getMessages().hud;
     if (!hideInteractiveChrome && this.toolHintAlpha > 0.01 && (shownTool === 'smash' || shownTool === 'clearCol')) {
       const isHammer = shownTool === 'smash';
-      const hintW = Math.min(W * 0.92, isHammer ? 310 : 292);
-      const hintH = isShort ? 32 : 38;
+      const hintW = Math.min(W * 0.94, en ? 356 : isHammer ? 310 : 292);
+      const hintH = en ? (isShort ? 38 : 42) : (isShort ? 32 : 38);
       const hintY = dockY - hintH - 12 + (1 - easeOutBack(this.toolHintAlpha, 1.25)) * 6;
       ctx.save();
       ctx.globalAlpha *= this.toolHintAlpha;
       this.kit.drawPill(ctx, 'pill_secondary_cream', (W - hintW) / 2, hintY, hintW, hintH, 0.32);
-      const copy = isHammer
-        ? '点{amber:冰桶}、玻璃罩或托盘 · 再点{teal:锤子}取消'
-        : '点一列清除 · {coral:不计订单} · 再点{teal:魔棒}取消';
-      drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.46, {
-        weight: 800, keywordWeight: 900, size: isShort ? 13 : 14, baseColor: '#5a3d29',
-        align: 'center', valign: 'middle', maxWidth: hintW - 26, maxLines: 1, clock: st.clock,
+      const copy = isHammer ? hmTool.toolHintHammer : hmTool.toolHintWand;
+      drawRichText(ctx, copy, W * 0.5, hintY + hintH * 0.48, {
+        weight: 800, keywordWeight: 900, size: en ? (isShort ? 11.5 : 12.2) : (isShort ? 13 : 14), baseColor: '#5a3d29',
+        align: 'center', valign: 'middle', maxWidth: hintW - 24, maxLines: en ? 2 : 1,
+        lineHeight: en ? 14.5 : undefined, preferBalancedTwoLines: en, clock: st.clock,
       });
       ctx.restore();
     }
-    if (!hideInteractiveChrome && st.selectedTray >= 0 && !shownTool && !st.tutorial?.active &&
-      !(this.narrator.isActive() && this.canShowNarrator(st))) {
-      const w = Math.min(237, W * .68);
+    if (
+      !hideInteractiveChrome &&
+      st.selectedTray >= 0 &&
+      !shownTool &&
+      !st.tutorial?.active &&
+      !(this.narrator.isActive() && this.canShowNarrator(st))
+    ) {
+      const w = Math.min(en ? 274 : 237, W * (en ? 0.78 : 0.68));
       const h = isShort ? 28 : 32;
       const y = dockY - h - 7;
       this.kit.drawPill(ctx, 'pill_secondary_cream', (W - w) / 2, y, w, h, .32);
-      drawRoundedText(ctx, '点空格放下 · 再点托盘取消', W / 2, y + h * .46, {
-        weight: 900, size: 13, color: '#17695d',
+      drawRoundedText(ctx, hmTool.selectedTrayHint, W / 2, y + h * .46, {
+        weight: 900, size: en ? 12.2 : 13, color: '#17695d', maxWidth: w - 18,
       });
     }
 
+    const tl = getMessages().tools;
     const tools: Array<{
       id: string;
       icon: BrimSpriteId;
@@ -994,7 +1010,7 @@ export class SalonHud {
       {
         id: 'undo',
         icon: 'icon_tool_undo',
-        label: '撤回',
+        label: tl.undo,
         count: st.rewards.undos,
         enabled: st.canUndo,
         active: false,
@@ -1002,7 +1018,7 @@ export class SalonHud {
       {
         id: 'tool_smash',
         icon: 'icon_tool_hammer',
-        label: '碎盘锤',
+        label: tl.smash,
         count: st.snap.tools.smash,
         enabled: st.snap.tools.smash > 0 || st.activeTool === 'smash',
         active: st.activeTool === 'smash',
@@ -1010,7 +1026,7 @@ export class SalonHud {
       {
         id: 'tool_reroll',
         icon: 'icon_tool_reroll',
-        label: '换一批',
+        label: tl.reroll,
         count: st.snap.tools.reroll,
         enabled: st.snap.tools.reroll > 0,
         active: false,
@@ -1018,7 +1034,7 @@ export class SalonHud {
       {
         id: 'tool_clearCol',
         icon: 'icon_tool_wand',
-        label: '清整列',
+        label: tl.clearCol,
         count: st.snap.tools.clearCol,
         enabled: st.snap.tools.clearCol > 0 || st.activeTool === 'clearCol',
         active: st.activeTool === 'clearCol',
@@ -1034,12 +1050,18 @@ export class SalonHud {
       ctx.globalAlpha *= 1 - dockSoften * .5;
       this.kit.drawPill(ctx, 'pill_secondary_cream', x, cy - btnH * .41, w, btnH * .82, .32);
       if (st.level.clearBoard) {
-        drawRoundedText(ctx, `清空桌面 · 桌上 ${remainingTrays(st.snap)} 盘`, x + w * .5, cy - btnH * .15, {
-          weight: 900, size: 15, color: '#5a3d29', maxWidth: w * .9,
+        drawRoundedText(ctx, hmTool.strictBannerTitle(remainingTrays(st.snap)), x + w * 0.5, cy - btnH * 0.15, {
+          weight: 900,
+          size: en ? 14 : 15,
+          color: '#5a3d29',
+          maxWidth: w * 0.9,
         });
       }
-      drawRoundedText(ctx, '托盘固定，可自由撤回', x + w * .5, cy + (st.level.clearBoard ? btnH * .13 : 0), {
-        weight: 800, size: 12, color: '#17695d', maxWidth: w * .9,
+      drawRoundedText(ctx, hmTool.strictBannerSub, x + w * 0.5, cy + (st.level.clearBoard ? btnH * 0.13 : 0), {
+        weight: 800,
+        size: 12,
+        color: '#17695d',
+        maxWidth: w * 0.9,
       });
       ctx.restore();
     }
@@ -1083,8 +1105,9 @@ export class SalonHud {
         ctx.restore();
         drawRoundedText(ctx, t.label, btnCx, by + btnH * 0.715, {
           weight: 900,
-          size: Math.max(11.5, Math.min(13.5, drawBtnW * 0.155)),
+          size: Math.max(11, Math.min(en ? 12.8 : 13.5, drawBtnW * 0.155)),
           color: '#5a3d29',
+          maxWidth: drawBtnW * 0.86,
         });
         ctx.restore();
 
@@ -1168,7 +1191,8 @@ export class SalonHud {
     hits: HitRegion[],
   ): void {
     const urgent = remaining <= 2;
-    const w = 96 * s;
+    const en = isEn();
+    const w = (en ? 102 : 96) * s;
     const h = 30 * s;
     const r = h * 0.5;
     const cx = x + w * 0.5;
@@ -1236,10 +1260,11 @@ export class SalonHud {
       ctx.closePath();
       ctx.fill();
 
-      drawRoundedText(ctx, `剩 ${remaining} 步`, 10 * s, 0.5 * s, {
+      drawRoundedText(ctx, getMessages().hud.movesLeft(remaining), 10 * s, 0.5 * s, {
         weight: 900,
-        size: 13.5 * s,
+        size: (en ? 12.6 : 13.5) * s,
         color: urgent ? '#ce3a2a' : '#5c3c26',
+        maxWidth: w - 34 * s,
       });
 
       ctx.restore();
@@ -1254,8 +1279,8 @@ export class SalonHud {
     const nextMove = moves + (needTray ? 1 : 0);
     const stars = nextMove <= par3 ? 3 : nextMove <= par2 ? 2 : 1;
     // Unlimited orders show steps taken, never a countdown that sounds like a loss condition.
-    const label = '已走 ' + moves + ' 步';
-    const w = Math.min(121 * s, this.uiW * .675 - x - 3);
+    const label = getMessages().hud.movesTaken(moves);
+    const w = Math.min(121 * s, this.uiW * 0.675 - x - 3);
     const h = 30 * s;
     const cx = x + w / 2;
     const cy = y + h / 2;
@@ -1487,7 +1512,7 @@ export class SalonHud {
       ctx.globalAlpha *= primReveal;
       ctx.scale(revScale, revScale);
 
-      drawRoundedText(ctx, `${hasCoolers ? '' : '打包  '}${dispDone} / ${needAll}`, pX + pW * 0.5, -8.5 * s, {
+      drawRoundedText(ctx, getMessages().hud.packCompact(hasCoolers, dispDone, needAll), pX + pW * 0.5, -8.5 * s, {
         weight: 900,
         size: (hasCoolers ? 16 : 14.8) * s * numPop, maxWidth: pW + 6 * s,
         color: dispDone >= needAll ? '#1d9680' : '#5a3d29',
@@ -1595,7 +1620,7 @@ export class SalonHud {
         ctx.restore();
       }
       ctx.restore();
-      if (coolerReveal > .5) hits.push({
+      if (coolerReveal > 0.5) hits.push({
         id: 'goal_tip', payload: 'cooler', x: rx - 4, y: rowY - 3, w: rightW + 8, h: rowH + 4,
       });
     }
@@ -1617,10 +1642,12 @@ export class SalonHud {
     const alpha = Math.min(1, tip.enterT / 0.35) * (1 - exitE);
     if (alpha <= 0.01) return;
 
+    const en = isEn();
+    const hm = getMessages().hud;
     const s = Math.max(0.88, Math.min(1.06, W / 390));
     const padX = Math.max(12, W * 0.032);
-    const cardW = Math.min(W - padX * 2, 308 * s);
-    const cardH = Math.round(80 * s);
+    const cardW = Math.min(W - padX * 2, (en ? 336 : 308) * s);
+    const cardH = Math.round((en ? 88 : 80) * s);
 
     // Resolve live anchor coordinate (tracks gentle HUD bobbing cleanly!)
     const [liveAx, liveAy] = this.resolveGoalTipAnchor(tip.kind);
@@ -1631,10 +1658,10 @@ export class SalonHud {
     // Build concise domain-specific rich-text copy + progress pill + palette
     const totalCoolers = Math.max(1, st.initialBoxes);
     const openedCoolers = Math.max(0, totalCoolers - st.snap.boxesLeft);
-    let title = '清空桌面';
+    let title = hm.tipClearBoardTitle;
     const trays = remainingTrays(st.snap);
-    let badgeText = trays ? '桌上 ' + trays + ' 盘' : '已清盘';
-    let richCopy = '完成订单时，桌上不能留下托盘。\n同款凑满{amber:6 份}，把每一盘都打包。';
+    let badgeText = hm.tipClearBoardBadge(trays);
+    let richCopy = hm.tipClearBoardCopy;
     let waveCol = '#c8f0e6';
     let borderCol = '#7fd2c0';
     let badgeBg = '#24b49f';
@@ -1642,9 +1669,9 @@ export class SalonHud {
     let iconMode: { type: 'sprite'; id: BrimSpriteId } | { type: 'sku'; sku: SkuId } | { type: 'hourglass' } = { type: 'sprite', id: 'icon_goal_cocktail' };
 
     if (tip.kind === 'cooler') {
-      title = '绑带海滩冰桶';
-      badgeText = `${this.motion.getDisplayedCoolersOpened(openedCoolers)}/${totalCoolers} 个`;
-      richCopy = '在冰桶{teal:上下左右}打包，\n每次{coral:解开一层绑带}，斜角不算。';
+      title = hm.tipCoolerTitle;
+      badgeText = hm.tipCoolerBadge(this.motion.getDisplayedCoolersOpened(openedCoolers), totalCoolers);
+      richCopy = hm.tipCoolerCopy;
       waveCol = '#fae8b6';
       borderCol = '#e7b848';
       badgeBg = '#e49a22';
@@ -1652,17 +1679,17 @@ export class SalonHud {
       iconMode = { type: 'sprite', id: 'icon_goal_cooler' };
     } else if (tip.kind === 'stars') {
       const { par2, par3 } = getStarTargets(st.level);
-      title = '通关星级';
-      badgeText = `已用 ${st.snap.moves} 步`;
-      richCopy = `{amber:${par3} 步}内三星，{teal:${par2} 步}内两星。\n只算放盘，超过也能通关！`;
+      title = hm.tipStarsTitle;
+      badgeText = hm.tipStarsBadge(st.snap.moves);
+      richCopy = hm.tipStarsCopy(par3, par2);
       iconMode = { type: 'sprite', id: 'icon_star_filled' };
       wellBg = '#fcf2d8';
     } else if (tip.kind === 'moves') {
       const ml = this.computeMoveLimit(st.level, st.snap);
       const rem = ml?.remaining ?? 0;
-      title = '限定步数';
-      badgeText = `剩 ${rem} 步`;
-      richCopy = `还剩{coral:${rem}个托盘}，本关可自由撤回。\n完成订单后还要{teal:清空桌面}哦！`;
+      title = hm.tipMovesTitle;
+      badgeText = hm.tipMovesBadge(rem);
+      richCopy = hm.tipMovesCopy(rem);
       waveCol = '#fccdc2';
       borderCol = '#ee7b6a';
       badgeBg = '#e45848';
@@ -1671,24 +1698,19 @@ export class SalonHud {
     } else if (tip.kind === 'pack') {
       const { total, details } = orderGoals(st.level, st.initialBoxes);
       const done = this.motion.getDisplayedGoalDone(packsDone(st.level, st.snap));
-      title = '打包餐盒';
-      badgeText = `${done}/${total} 盒`;
-      richCopy = details.length
-        ? '同款上下左右相邻，{amber:6 份}装一盒。\n只统计订单还需要的餐盒。'
-        : '上下左右相邻的同款凑满{amber:6 份}。\n{teal:任意品种}装满一盒都算！';
+      title = hm.tipPackTitle;
+      badgeText = hm.tipPackBadge(done, total);
+      richCopy = details.length ? hm.tipPackCopy : hm.tipPackAnyCopy;
     } else if (tip.kind.startsWith('sku:')) {
       const sku = tip.kind.slice(4) as SkuId;
-      const meta = SKU_BY_ID[sku];
       const q = st.level.quotas.find((it) => it.sku === sku);
       const need = q?.need ?? 1;
       const done = Math.min(need, st.snap.quotaDone[sku] ?? 0);
-      const name = meta?.name ?? '特色点单';
-      title = `${name}点单`;
+      const name = localizedSkuName(sku) || hm.fallbackSpecialOrder;
+      title = hm.tipSkuTitle(name);
       const shown = this.motion.getDisplayedSkuDone(sku, done);
-      badgeText = `${shown}/${need} 盒`;
-      richCopy = shown === need
-        ? '这份订单{teal:已完成}！再打包同款\n能得分，但不会增加订单进度。'
-        : `同款上下左右相邻，{amber:6 份}装一盒。\n这份订单还需要{teal:${need - shown} 盒}。`;
+      badgeText = hm.tipPackBadge(shown, need);
+      richCopy = shown === need ? hm.tipSkuDoneCopy : hm.tipSkuTodoCopy(need - shown);
       waveCol = '#fddad0';
       borderCol = '#f09b84';
       badgeBg = '#e36e54';
@@ -1804,7 +1826,7 @@ export class SalonHud {
       maxWidth: textW - 64 * s,
     });
 
-    const pillW = 58 * s;
+    const pillW = (en ? 62 : 58) * s;
     const pillH = 19 * s;
     const pillX = cardX + cardW - 11 * s - pillW;
     const pillY = titleY - pillH * 0.5;
@@ -1815,19 +1837,20 @@ export class SalonHud {
       weight: 900,
       size: 10.6 * s,
       color: '#fffef8',
+      maxWidth: pillW - 8,
     });
 
     // Concise 2-line rich-text rule explanation with colored keywords + subtle looping Q-弹 bounce!
-    drawRichText(ctx, richCopy, textX, topY + cardH * 0.62, {
-      size: 11.4 * s,
+    drawRichText(ctx, richCopy, textX, topY + cardH * (en ? 0.63 : 0.62), {
+      size: (en ? 11.0 : 11.4) * s,
       weight: 800,
       keywordWeight: 900,
       baseColor: '#664935',
       align: 'left',
       valign: 'middle',
       maxWidth: textW,
-      lineHeight: 15.6 * s,
-      maxLines: 2,
+      lineHeight: (en ? 14.6 : 15.6) * s,
+      maxLines: en ? 3 : 2,
       clock: st.clock,
       keywordHaloColor: 'rgba(255, 253, 245, 0.72)',
     });

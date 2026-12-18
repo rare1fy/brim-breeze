@@ -2,6 +2,7 @@
 // Enforces a sleek mobile-first 9:19 portrait phone stage on desktop monitors (and full-bleed on mobile & WeChat),
 // keeping pointer coordinates, DPR scaling, and camera framing 100% consistent across all devices.
 import { createPlatform, type PxPlatform, type PxPointerEvent } from 'pxui/platform/index.js';
+import { initTelegramGame, type TelegramGameBridge } from '../vendor/tg-sdk/tg-sdk.mjs';
 
 export const G: any = typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis;
 export const HAS_DOM: boolean =
@@ -40,6 +41,10 @@ export interface Platform {
   safeArea(): SafeArea;
   readStore(key: string): string | null;
   writeStore(key: string, val: string): boolean;
+  setBackHandler(fn: (() => boolean) | null): void;
+  showShareAction(payload: { level?: number; score?: number; label?: string }): void;
+  hideShareAction(): void;
+  recordPlay(summary?: string): void;
 }
 
 export function makeCanvas(w: number, h: number): any {
@@ -66,6 +71,23 @@ export function initPlatform(): Platform {
   const raw = createPlatform({ autoSize: false });
   const canvas = raw.createCanvas();
   const mini = raw.name === 'wx' ? wx : raw.name === 'tt' ? tt : null;
+  const tg: TelegramGameBridge | null =
+    !mini && HAS_DOM && !(typeof __BRIM_WX_BUILD__ !== 'undefined' && __BRIM_WX_BUILD__)
+      ? initTelegramGame({
+          gameId: 'patisserie-pack',
+          title: 'Brim & Breeze',
+          orientation: 'portrait',
+          fullscreen: true,
+          headerColor: '#168ea4',
+          backgroundColor: '#168ea4',
+          saveKeys: ['brim_breeze_v1', 'brim_breeze_locale'],
+          shareTemplates: {
+            default: 'Packing coastal treats in Brim & Breeze! Come run the coziest seaside café in Telegram.',
+            level: 'Cleared Shift {level} in Brim & Breeze! Can you pack the rush-hour trays?',
+            score: 'Just served {score} points at my seaside café in Brim & Breeze — try the next shift!',
+          },
+        })
+      : null;
   let foreground = !HAS_DOM || !document.hidden;
   const listeners = new Set<(active: boolean) => void>();
   const setForeground = (active: boolean) => {
@@ -76,6 +98,8 @@ export function initPlatform(): Platform {
   if (mini) {
     mini.onHide?.(() => setForeground(false));
     mini.onShow?.(() => setForeground(true));
+  } else if (tg) {
+    tg.lifecycle.onChange(active => setForeground(active));
   } else if (HAS_DOM) {
     document.addEventListener('visibilitychange', () => setForeground(!document.hidden));
     window.addEventListener('pagehide', () => setForeground(false));
@@ -93,9 +117,10 @@ export function initPlatform(): Platform {
       cssH = sz.h;
       return;
     }
+    const tgM = tg?.capabilities.inTelegram ? tg.viewport.getMetrics() : null;
     const vv = window.visualViewport;
-    const vw = Math.round(vv?.width || window.innerWidth);
-    const vh = Math.round(vv?.height || window.innerHeight);
+    const vw = tgM ? tgM.width : Math.round(vv?.width || window.innerWidth);
+    const vh = tgM ? tgM.stableHeight : Math.round(vv?.height || window.innerHeight);
 
     // When opened on a wide desktop screen, frame cleanly as a sleek centered mobile portrait phone viewport!
     // Note: WebGL drawing buffer size (`canvas.width/height`) is owned SOLELY by `renderer.setSize(w, h, false)`!
@@ -152,10 +177,12 @@ export function initPlatform(): Platform {
     canvas,
     width: () => cssW,
     height: () => cssH,
-    dpr: () =>
-      HAS_DOM && typeof window !== 'undefined'
-        ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-        : Math.min(2, Math.max(1, raw.dpr())),
+    dpr: () => {
+      const cap = tg ? tg.capabilities.recommendedMaxDpr : 2;
+      return HAS_DOM && typeof window !== 'undefined'
+        ? Math.min(cap, Math.max(1, window.devicePixelRatio || 1))
+        : Math.min(2, Math.max(1, raw.dpr()));
+    },
     now: () => raw.now(),
     raf: (cb) => raw.raf(cb),
     onForegroundChange(fn) {
@@ -173,6 +200,7 @@ export function initPlatform(): Platform {
         window.addEventListener('resize', fire);
         window.addEventListener('orientationchange', () => setTimeout(fire, 60));
         window.visualViewport?.addEventListener('resize', fire);
+        tg?.viewport.onChange(fire);
       } else {
         raw.onResize(fire);
       }
@@ -267,6 +295,10 @@ export function initPlatform(): Platform {
           mini.vibrateShort({ type: level });
           return;
         }
+        if (tg) {
+          tg.haptics.impact(level);
+          return;
+        }
         const now = raw.now();
         if (now - lastVibe < 35) return;
         lastVibe = now;
@@ -282,12 +314,18 @@ export function initPlatform(): Platform {
       if (cachedSafe) return cachedSafe;
       try {
         const base = raw.safeArea();
-        let top = base.top || 0;
+        const tgSa = tg?.viewport.getMetrics().totalSafeArea;
+        let top = Math.max(base.top || 0, tgSa?.top || 0);
         if (mini?.getMenuButtonBoundingClientRect) {
           const menu = mini.getMenuButtonBoundingClientRect();
           if (menu?.bottom) top = Math.max(top, menu.bottom + 4);
         }
-        cachedSafe = { top, bottom: base.bottom || 0, left: base.left || 0, right: base.right || 0 };
+        cachedSafe = {
+          top,
+          bottom: Math.max(base.bottom || 0, tgSa?.bottom || 0),
+          left: Math.max(base.left || 0, tgSa?.left || 0),
+          right: Math.max(base.right || 0, tgSa?.right || 0),
+        };
         return cachedSafe;
       } catch {
         return { top: 0, bottom: 0, left: 0, right: 0 };
@@ -299,6 +337,7 @@ export function initPlatform(): Platform {
           const v = mini.getStorageSync(key);
           return v ? String(v) : null;
         }
+        if (tg) return tg.storage.get(key);
         if (typeof localStorage !== 'undefined') return localStorage.getItem(key);
       } catch {
         /* ignore */
@@ -311,12 +350,32 @@ export function initPlatform(): Platform {
           mini.setStorageSync(key, val);
           return true;
         }
+        if (tg) return tg.storage.set(key, val);
         if (typeof localStorage === 'undefined') return false;
         localStorage.setItem(key, val);
         return true;
       } catch {
         return false;
       }
+    },
+    setBackHandler: (fn) => {
+      tg?.back.setGameHandler(fn);
+    },
+    showShareAction: (payload) => {
+      tg?.share.showShareAction({
+        gameId: 'patisserie-pack',
+        title: 'Brim & Breeze',
+        level: payload.level,
+        score: payload.score,
+        label: payload.label,
+        accent: '#49cbbf',
+      });
+    },
+    hideShareAction: () => {
+      tg?.share.hideShareAction();
+    },
+    recordPlay: (summary) => {
+      tg?.recordPlay(summary);
     },
   };
 

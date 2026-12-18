@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+// Uses Vitest globals (enabled in vite.config.ts) so symlinked node_modules shares one runner instance.
 import { buildRandomChallengeLevel, buildTastingLevel, buildVisitLevel, LEVELS } from '../src/core/levels';
 import { GUESTS, readGuestBook, REGULARS } from '../src/core/regulars';
 import { buyProject, FACILITIES, mastery, readShop, shopIncome, type ShopProgress } from '../src/core/shop';

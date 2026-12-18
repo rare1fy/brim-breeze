@@ -1,11 +1,18 @@
 import type { GuestAnimalId } from './assets/animalModelsData';
 import { GUESTS, REGULARS, STAMPS_PER_GIFT } from './core/regulars';
-import { SKU_BY_ID, SKU_LIST, type SkuId } from './core/skus';
+import { SKU_LIST, type SkuId } from './core/skus';
 import type { LevelDef } from './core/types';
 import {
   buyProject, equipDish, FACILITIES, mastery, prerequisite, shopIncome, slotOpen,
   type Facility, type ShopPanel, type ShopProgress, type ShopSave, type ShopView,
 } from './core/shop';
+import {
+  getMessages,
+  localizedBond,
+  localizedFacility,
+  localizedGuest,
+  localizedSkuShort,
+} from './i18n/index';
 
 type Profile = ShopProgress & { shop: ShopSave; dailyLastDate: string };
 const project = (id: Facility) => FACILITIES.find(f => f.id === id)!;
@@ -52,12 +59,14 @@ export class SeasideBusiness {
     p.shells = s.shells;
     p.hasGift = !!s.pendingGift;
     p.tier = shopTier(s.built, wins);
+    const sh = getMessages().shop;
     const next = this.recommended();
+    const nextName = next ? localizedFacility(next.id).name : '';
     p.goal = next;
     p.canBuild = !!next && wins >= next.level && next.price <= s.shells;
-    p.suggestion = !next ? '全部装修完成' : p.canBuild ? '可以装修' + next.name + '啦！'
-      : wins < next.level ? '再通关 ' + (next.level - wins) + ' 关解锁' + next.name
-      : next.name + '还差 ' + (next.price - s.shells) + ' 贝壳';
+    p.suggestion = !next ? sh.suggestAllDone : p.canBuild ? sh.suggestCanBuild(nextName)
+      : wins < next.level ? sh.suggestNeedLevels(next.level - wins, nextName)
+      : sh.suggestNeedShells(nextName, next.price - s.shells);
     p.party = p.page === 'lobby' && (this.partyTime > 0 || !!p.reveal);
     const built = p.page === 'intro' ? {} : { ...s.built };
     if (p.page === 'build') {
@@ -67,8 +76,7 @@ export class SeasideBusiness {
     const tier = p.page === 'intro' ? 1 : shopTier(built, wins);
     const stamps = this.player.guestBook.stamps;
     const bond = (id: GuestAnimalId) => (s.friendship[id] ?? 0) + stamps[id];
-    const names = ['初次见面', '有点熟悉', '老朋友', '好朋友', '亲密好友', '最好的朋友'];
-    for (const id of REGULARS) p.bonds[id] = names[Math.min(5, bond(id))];
+    for (const id of REGULARS) p.bonds[id] = localizedBond(bond(id));
     const dishes = p.dishes.filter((id): id is SkuId => id != null);
     // A signature brings its fan to the counter. Rotate equally close friends between wins.
     const priority = (id: GuestAnimalId) => (dishes.includes(GUESTS[id].favorite) ? 6 : 0) + Math.min(5, bond(id));
@@ -115,7 +123,7 @@ export class SeasideBusiness {
     if (level.id === 999) {
       if (date !== this.player.dailyLastDate) {
         p.income = 150;
-        p.incomeNote = '每日首胜 150';
+        p.incomeNote = getMessages().shop.incomeDaily;
       }
     } else {
       Object.assign(p, shopIncome(level, previous, stars));
@@ -154,7 +162,7 @@ export class SeasideBusiness {
     s.pendingGift = REGULARS.find(other =>
       this.player.guestBook.stamps[other] === STAMPS_PER_GIFT && !s.gifts.includes(other));
     this.home(false);
-    return GUESTS[id].thanks;
+    return localizedGuest(id).thanks;
   }
 
   browse(id?: Facility) {
@@ -171,16 +179,17 @@ export class SeasideBusiness {
   purchase() {
     const p = this.panel;
     const f = project(p.selection);
-    if (p.built[f.id] === p.style) return '已换上';
-    if (this.orderCount() < f.level) return '通关 ' + f.level + ' 关后解锁';
+    const sh = getMessages().shop;
+    if (p.built[f.id] === p.style) return sh.btnEquipped;
+    if (this.orderCount() < f.level) return sh.purchaseUnlockLv(f.level);
     const need = prerequisite(f.id, p.built);
     if (need) {
       this.browse(need.id);
-      return '先建' + need.name;
+      return sh.btnNeedPrereq(localizedFacility(need.id).name);
     }
     const first = p.built[f.id] == null;
     const before = p.tier;
-    if (!buyProject(this.store, f, p.style, this.orderCount())) return '还差 ' + (f.price - p.shells) + ' 贝壳';
+    if (!buyProject(this.store, f, p.style, this.orderCount())) return sh.btnShortShells(String(f.price - p.shells));
     const upgraded = first && shopTier(p.built, this.orderCount()) > before;
     if (upgraded) this.celebrate();
     this.home(false);
@@ -207,7 +216,7 @@ export class SeasideBusiness {
 
   chooseSlot(slot: number) {
     const p = this.panel;
-    if (!slotOpen(slot, p.built, this.orderCount())) return ['先完成第一关', '装修甜品柜可开启', '装修饮品架可开启'][slot];
+    if (!slotOpen(slot, p.built, this.orderCount())) return getMessages().shop.slotLockToast[slot];
     p.slot = slot;
     p.dish = p.dishes[slot] ?? p.dish;
     p.picking = !p.dishes[slot];
@@ -217,9 +226,10 @@ export class SeasideBusiness {
 
   equip() {
     const p = this.panel;
-    if (!this.orderCount()) return '先完成第一关';
-    if (p.dishes[p.slot] === p.dish) return '已换上';
-    if (!equipDish(this.store, p.slot, p.dish, this.orderCount(), this.player.skuServedCounts)) return '在主线或每日挑战中打包这道美食';
+    const sh = getMessages().shop;
+    if (!this.orderCount()) return sh.slotLockToast[0];
+    if (p.dishes[p.slot] === p.dish) return sh.btnEquipped;
+    if (!equipDish(this.store, p.slot, p.dish, this.orderCount(), this.player.skuServedCounts)) return sh.equipNeedPack;
     p.picking = false;
     this.refresh();
     return '';
@@ -229,7 +239,7 @@ export class SeasideBusiness {
   greeting(id: GuestAnimalId) {
     const g = GUESTS[id];
     const dish = this.store.dishes.find(d => d === g.favorite || (d && g.sides.includes(d)));
-    return g.name + ' · ' + this.panel.bonds[id] +
-      (dish && mastery(this.player.skuServedCounts[dish]).rank >= 4 ? '「最爱你家的' + SKU_BY_ID[dish].shortName + '！」' : '');
+    const favName = dish && mastery(this.player.skuServedCounts[dish]).rank >= 4 ? localizedSkuShort(dish) : null;
+    return getMessages().shop.guestGreeting(localizedGuest(id).name, this.panel.bonds[id], favName);
   }
 }

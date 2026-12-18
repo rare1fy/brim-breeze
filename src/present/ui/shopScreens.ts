@@ -4,13 +4,22 @@ import { campaignTarget, milestones } from '../../core/career';
 import { starChest } from '../../core/lobbyRewards';
 import { TOTAL_LEVELS, LEVELS, packTarget } from '../../core/levels';
 import { OPENING } from '../../core/opening';
-import { GUESTS, STAMPS_PER_GIFT } from '../../core/regulars';
-import { FACILITIES, SHOP_NAMES, mastery, prerequisite, slotOpen, type Facility } from '../../core/shop';
-import { SKU_BY_ID, SKU_LIST } from '../../core/skus';
+import { STAMPS_PER_GIFT } from '../../core/regulars';
+import { FACILITIES, mastery, prerequisite, slotOpen, type Facility } from '../../core/shop';
+import { SKU_LIST } from '../../core/skus';
+import {
+  getMessages,
+  isEn,
+  localizedFacility,
+  localizedGuest,
+  localizedMastery,
+  localizedShopTier,
+  localizedSkuName,
+} from '../../i18n/index';
 import type { SafeArea } from '../../platform/index';
 import { drawLobbyMotif } from './lobbyArt';
 import type { HitRegion, MetaRenderState, drawSkuArt, drawStripedProgress, drawCtaSheen } from './metaScreens';
-import { drawRoundedText, roundRectPath, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
+import { drawRoundedText, roundRectPath, setRoundedFont, type BrimSpriteId, type BrimSpriteKit } from './spriteKit';
 import { easeOutBack, SpringScalar } from './uiMotion';
 
 type Ctx = CanvasRenderingContext2D;
@@ -89,6 +98,9 @@ export function drawShop(
   striped: typeof drawStripedProgress, sheen: typeof drawCtaSheen,
 ) {
   const shop = st.progress.shop;
+  const msg = getMessages();
+  const sh = msg.shop;
+  const en = isEn();
   const cx = W / 2;
   const pad = W * .032;
   const top = Math.max(safe.top + 6, H * .041);
@@ -106,12 +118,14 @@ export function drawShop(
     hits.push({ id, payload, x: x - w / 2, y: y - h / 2, w, h });
   }
   function badge(x: number, y: number, copy: string) {
-    const w = Math.max(21, copy.length * 10 + 4);
+    const sz = copy.length >= 3 ? 9.5 : 11.5;
+    setRoundedFont(ctx, 900, sz);
+    const w = Math.max(21, ctx.measureText(copy).width + (copy.length >= 3 ? 10 : 8));
     slab(ctx, x - w / 2, y - 10, w, 21, 11, '#f36a50');
     ctx.strokeStyle = '#fff4dc';
     ctx.lineWidth = 1.6;
     ctx.stroke();
-    text(copy, x, y, 12, w - 4, '#fff');
+    text(copy, x, y, sz, w - 5, '#fff');
   }
   function account(x: number, y: number, w: number, h: number) {
     ivory(ctx, x, y - h / 2, w, h);
@@ -161,15 +175,18 @@ export function drawShop(
 
     // A static nameplate, a balance with a help tip, and settings. All operable
     // controls end before the system menu on the right.
-    ivory(ctx, pad, top, barW, h);
+    const nameBarW = en ? W * .374 : barW;
+    ivory(ctx, pad, top, nameBarW, h);
     const ax = pad + h * .47;
     ivory(ctx, ax - h * .645, y - h * .645, h * 1.29, h * 1.29, false, h);
     kit.drawContain(ctx, 'icon_player_avatar_hat', ax, y, h * 1.43, h * 1.43, -.08);
-    text(SHOP_NAMES[shop.tier - 1], pad + barW * .528, y, h * .46, barW * .45);
-    slab(ctx, pad + barW * .766, y - h * .312, barW * .213, h * .624, h / 2, '#ffdf96');
-    text('Lv.' + shop.tier, pad + barW * .87, y, h * .39, barW * .19);
-    button('shop_balance', W*.476, y, W*.184, h+7, () => account(W*.386, y, W*.18, h));
-    const gearX = W * .622;
+    text(localizedShopTier(shop.tier), pad + nameBarW * .515, y, h * (en ? .42 : .46), nameBarW * (en ? .49 : .45));
+    slab(ctx, pad + nameBarW * .775, y - h * .312, nameBarW * .206, h * .624, h / 2, '#ffdf96');
+    text('Lv.' + shop.tier, pad + nameBarW * .878, y, h * .37, nameBarW * .19);
+    const balX = en ? pad + nameBarW + 6 : W * .386;
+    const balW = en ? W * .172 : W * .18;
+    button('shop_balance', balX + balW / 2, y, balW + 4, h + 7, () => account(balX, y, balW, h));
+    const gearX = en ? balX + balW + 6 + h * .55 : W * .622;
     button('open_pause', gearX, y, h + 7, h + 8, () => {
       kit.drawContain(ctx, 'btn_gear_circle_base', gearX, y, h * 1.14, h * 1.14);
       kit.drawContain(ctx, 'icon_gear_settings', gearX, y, h * .68, h * .68);
@@ -185,16 +202,16 @@ export function drawShop(
         kit.drawContain(ctx, 'wing_circle_base', x, cy, wing * 1.08, wing * 1.08);
         const iy = cy - wing * .16;
         kit.drawContain(ctx, icon, x, iy, wing * .77, wing * .63, row === 0 ? -.055 : 0);
-        text(copy, x, cy + wing * .263, Math.max(11, wing * .22), wing * .80);
+        text(copy, x, cy + wing * .263, Math.max(10.5, wing * (en ? .195 : .22)), wing * .84);
         if (tag) badge(x + wing * .33, cy - wing * .37, tag);
       }, id === 'open_book' ? 'skus' : undefined);
     }
-    side('open_book', left, 0, '图鉴', 'shop_album');
-    side('shop_guests', left, 1, '常客', 'shop_mail', shop.hasGift ? '礼' : '');
-    side('shop_menu', left, 2, '招牌', 'shop_sign');
-    side('shop_rewards', right, 0, '奖励', 'shop_chest', star.ready || !st.supplyClaimedToday ? '领' : '');
-    side('open_leaderboard', right, 1, '战绩', 'icon_trophy_shell', ready ? '领' : '');
-    side('open_jukebox', right, 2, '唱片', 'icon_vinyl_disc_note', st.unlockedItem ? '新' : '');
+    side('open_book', left, 0, msg.lobby.wingBook, 'shop_album');
+    side('shop_guests', left, 1, sh.wingGuests, 'shop_mail', shop.hasGift ? sh.badgeGift : '');
+    side('shop_menu', left, 2, sh.wingMenu, 'shop_sign');
+    side('shop_rewards', right, 0, sh.wingRewards, 'shop_chest', star.ready || !st.supplyClaimedToday ? msg.lobby.badgeClaim : '');
+    side('open_leaderboard', right, 1, msg.lobby.wingRecords, 'icon_trophy_shell', ready ? msg.lobby.badgeClaim : '');
+    side('open_jukebox', right, 2, sh.wingMusic, 'icon_vinyl_disc_note', st.unlockedItem ? msg.lobby.badgeNew : '');
 
     const foot = Math.min(W * .128, H * .064);
     const dockW = W * .88;
@@ -205,10 +222,10 @@ export function drawShop(
       button(daily ? 'open_daily' : 'open_levels', x, y, subW, foot, () => {
         ivory(ctx, x - subW / 2, y - foot / 2, subW, foot);
         drawLobbyMotif(ctx, kit, daily ? 'calendar' : 'island', x - subW * .259, y, foot * .78, -.08);
-        text(daily ? '每日挑战' : '海岛百关', x + subW * .10, y - foot * .132, foot * .372, subW * .53);
-        const note = daily ? st.progress.rounds[999] ? '继续挑战' : st.dailyPlayedToday ? '已打卡' : '首胜 ×2'
+        text(daily ? msg.lobby.dockDaily : msg.lobby.dockLevels, x + subW * .11, y - foot * .132, foot * (en ? .33 : .372), subW * .56);
+        const note = daily ? st.progress.rounds[999] ? msg.lobby.dailyResume : st.dailyPlayedToday ? msg.lobby.dailyChecked : msg.lobby.dailyFirst2x
           : st.completedIds.size + ' / ' + TOTAL_LEVELS;
-        text(note, x + subW * .10, y + foot * .219, foot * .239, subW * .53, '#167b69');
+        text(note, x + subW * .11, y + foot * .219, foot * .239, subW * .55, '#167b69');
       });
     }
     const target = campaignTarget(st.completedIds, st.levelStars);
@@ -216,20 +233,21 @@ export function drawShop(
     const id = retry ?? target.id;
     const daily = !retry && target.mode === 'finished';
     const points = st.progress.stamina;
-    const title = daily ? '每日挑战' : !points ? '看广告开局'
-      : retry ? '重新挑战' : target.mode === 'perfect' ? '挑战三星' : '开始营业';
-    const order = id === 999 ? '每日挑战' : id > 1100 ? '常客订单'
-      : id > 1000 ? '新品试做' : '第 ' + id + ' 关';
-    const sub = daily ? '百关三星 · 圆满收官' : order + ' · 今日体力 ' + points + '/3';
+    const title = daily ? msg.lobby.ctaDaily : !points ? (en ? 'Watch to play' : '看广告开局')
+      : retry ? (en ? 'Try again' : '重新挑战') : target.mode === 'perfect' ? msg.lobby.ctaPerfect : msg.lobby.ctaStart;
+    const order = id === 999 ? (en ? 'Daily' : '每日挑战') : id > 1100 ? (en ? 'Guest order' : '常客订单')
+      : id > 1000 ? (en ? 'Tasting' : '新品试做') : (en ? 'Level ' : '第 ') + id + (en ? '' : ' 关');
+    const sub = daily ? msg.lobby.noteAllDone : order + (en ? ' · Energy ' : ' · 今日体力 ') + points + '/3';
     const ctaH = Math.min(86, W * .211, H * .103);
     const ctaTop = bottom - foot - ctaH - 10*s;
     action('start_play', ctaTop + ctaH / 2, ctaH, title, sub);
     if (st.streak) {
       const x = cx+W*.301;
-      kit.drawPill(ctx,'tag_streak_coral',x-36*s,ctaTop+2,74*s,26*s);
-      text(st.streak+'连胜',x+4*s,ctaTop+14*s,12*s,49*s,'#fff');
+      kit.drawPill(ctx,'tag_streak_coral',x-36*s,ctaTop+2,(en ? 82 : 74)*s,26*s);
+      text(msg.lobby.streak(st.streak),x+(en ? 6 : 4)*s,ctaTop+14*s,(en ? 11.5 : 12)*s,(en ? 56 : 49)*s,'#fff');
     }
     const goal = shop.goal;
+    const goalName = goal ? localizedFacility(goal.id).name : '';
     const goalH = Math.min(W*.151,H*.071,65);
     const goalW = Math.min(373, W*.864);
     const gx = (W-goalW)/2;
@@ -247,11 +265,11 @@ export function drawShop(
       const picX=gx+goalH*.56;
       kit.drawContain(ctx, art, picX, gy-(active ? pulse*3 : 0),goalH*.99,goalH*.99,active ? -.05+.08*pulse : -.045);
       const tx=gx+goalH*1.12, tw=goalW*.70-goalH*1.12;
-      const head=goal ? (active ? goal.name+'可以装修啦！' : '下一件 · '+goal.name) : '全部装修完成';
-      const stat=goal ? st.completedIds.size < goal.level ? '通关 '+st.completedIds.size+' / '+goal.level+' 关'
-        : n(shop.shells)+' / '+n(goal.price)+' 贝壳' : '更换喜欢的风格';
-      const label=active ? '去装修' : goal ? '预览' : '装修';
-      drawRoundedText(ctx,head,tx,gy-goalH*.17,{weight:900,size:goalH*.282,maxWidth:tw,align:'left',color:active?'#b04c24':brown});
+      const head=goal ? (active ? sh.goalReady(goalName) : sh.goalNext(goalName)) : sh.goalAllDone;
+      const stat=goal ? st.completedIds.size < goal.level ? sh.goalUnlockLevels(st.completedIds.size, goal.level)
+        : sh.goalShellsProgress(n(shop.shells), n(goal.price)) : sh.goalSwitchStyle;
+      const label=active ? sh.btnGoBuild : goal ? sh.btnPreview : sh.btnBuild;
+      drawRoundedText(ctx,head,tx,gy-goalH*.17,{weight:900,size:goalH*(en ? .252 : .282),maxWidth:tw,align:'left',color:active?'#b04c24':brown});
       const lineY=gy+goalH*.165;
       if (goal && !active) {
         const fraction = st.completedIds.size < goal.level ? st.completedIds.size / goal.level : shop.shells / goal.price;
@@ -262,7 +280,7 @@ export function drawShop(
         text(stat,tx+tw*.728,lineY,goalH*.213,tw*.53,'#287968');
       } else {
         if (goal) kit.drawContain(ctx,'shop_shell',tx+goalH*.14,lineY,goalH*.327,goalH*.327);
-        drawRoundedText(ctx,goal ? '花费 '+n(goal.price)+' 贝壳' : stat,
+        drawRoundedText(ctx,goal ? sh.goalPriceShort(n(goal.price)) : stat,
           tx+(goal ? goalH*.35 : 0),lineY,{weight:800,size:goalH*.224,maxWidth:tw-goalH*.35,color:'#7c5d41',align:'left'});
       }
       const bw=goalW*.255, bh=goalH*.708, bx=gx+goalW-bw-goalH*.15;
@@ -278,6 +296,7 @@ export function drawShop(
       // Let the player see the new object in the live shop, with a brief
       // celebration above the counter. No input-blocking confirmation page.
       const t = reveal.elapsed;
+      const revLoc = localizedFacility(reveal.project.id);
       ctx.save();
       ctx.globalAlpha *= Math.max(0, fade);
       for (let i=0;i<32;i++) {
@@ -289,14 +308,14 @@ export function drawShop(
         const symbol = i%3===0?'icon_leaf_mint':i%3===1?'vfx_pt_star_gold':'shop_shell';
         kit.drawContain(ctx,symbol,x,y,size,size,i+u*8);
       }
-      const bannerW = Math.min(W*.56,246), bannerH=66*s;
+      const bannerW = Math.min(W*(en ? .68 : .56), en ? 286 : 246), bannerH=66*s;
       ctx.translate(cx,H*.19);
       const scale=.54+.46*easeOutBack(entrance,1.55);
       ctx.scale(scale,scale);
       ivory(ctx,-bannerW/2,-bannerH/2,bannerW,bannerH,false,bannerH*.36);
       kit.drawContain(ctx,`shop_${reveal.project.id}`,-bannerW*.35,-5,bannerH*.84,bannerH*.84,-.1);
-      text(reveal.project.name+'装好啦！',bannerW*.112,-bannerH*.15,bannerH*.28,bannerW*.65,'#15816f');
-      text(reveal.upgraded ? SHOP_NAMES[shop.tier-1]+'  Lv.'+shop.tier : reveal.project.note,bannerW*.112,bannerH*.17,bannerH*.195,bannerW*.66);
+      text(sh.revealBuilt(revLoc.name),bannerW*.112,-bannerH*.15,bannerH*(en ? .25 : .28),bannerW*.65,'#15816f');
+      text(reveal.upgraded ? localizedShopTier(shop.tier)+'  Lv.'+shop.tier : revLoc.note,bannerW*.112,bannerH*.17,bannerH*.195,bannerW*.66);
       ctx.restore();
     }
     if (shop.rewardsOpen) rewards(star);
@@ -310,7 +329,7 @@ export function drawShop(
     const w=Math.min(W*.89,390), h=306*s, x=cx-w/2, y=(H-h)/2;
     ivory(ctx,x,y,w,h,false,34*s);
     hits.push({id:'shop_panel',x,y,w,h});
-    text('小店奖励',cx,y+34*s,22*s,w*.62);
+    text(sh.rewardsTitle,cx,y+34*s,22*s,w*.62);
     button('shop_back',x+w-31*s,y+31*s,42*s,42*s,()=>{
       kit.drawContain(ctx,'btn_close_x',x+w-31*s,y+31*s,32*s,32*s);
     });
@@ -321,20 +340,19 @@ export function drawShop(
       slab(ctx,a,cy-43*s,w*.9,86*s,22*s,'#fffaf0');
       kit.drawContain(ctx,starRow?'shop_chest':'icon_supply_bag',a+w*.102,cy,50*s,50*s);
       const tx=a+w*.197;
-      drawRoundedText(ctx,starRow?'星星礼盒':'每日补给',tx,cy-13*s,{weight:900,size:16*s,color:brown,align:'left'});
-      const info=starRow?star.finished?'已领完':star.count+' / '+star.needed+' 颗星':claimed?'明天再来吧':'每天可领一次';
-      drawRoundedText(ctx,info,tx,cy+12*s,{weight:800,size:13*s,color:'#287968',align:'left',maxWidth:w*.353});
+      drawRoundedText(ctx,starRow?sh.rewardsStarTitle:sh.rewardsDailyTitle,tx,cy-13*s,{weight:900,size:16*s,color:brown,align:'left',maxWidth:w*.42});
+      const info=starRow?star.finished?sh.rewardsStarDone:sh.rewardsStarProgress(star.count, star.needed):claimed?sh.rewardsDailyDone:sh.rewardsDailyReady;
+      drawRoundedText(ctx,info,tx,cy+12*s,{weight:800,size:13*s,color:'#287968',align:'left',maxWidth:w*.38});
       const bx=x+w*.787,bw=w*.245,bh=39*s;
       const draw=()=>{
         kit.drawPill(ctx,can?'btn_cta_yellow_stripe':'pill_setting_value_beige',bx-bw/2,cy-bh/2,bw,bh,.34);
-        text(can?'领取':claimed?'已领取':'未集齐',bx,cy-1,15*s,bw*.85);
+        text(can?sh.rewardsBtnClaim:claimed?sh.rewardsBtnClaimed:sh.rewardsBtnLocked,bx,cy-1,(en ? 13.5 : 15)*s,bw*.84);
       };
       if(can) button(starRow?'claim_star_chest':'claim_supply',bx,cy,bw+4,bh+6,draw);
       else draw();
     };
     row(false,y+110*s); row(true,y+205*s);
-    text(st.pendingToolSets ? '下个主线普通关道具各 +'+st.pendingToolSets : '领取后，下个主线普通关自动带上道具',
-      cx,y+275*s,14*s,w*.86,'#935a35');
+    text(sh.rewardsFooter(st.pendingToolSets),cx,y+275*s,(en ? 13 : 14)*s,w*.86,'#935a35');
   }
 
   function header() {
@@ -346,19 +364,20 @@ export function drawShop(
     });
     const x = pad + h + 10;
     if (shop.page === 'menu') {
-      ivory(ctx, x, top + 1, 118 * s, h - 2);
-      text('招牌菜单', x + 59 * s, y, h * .46, 103 * s);
+      const mw = (en ? 132 : 118) * s;
+      ivory(ctx, x, top + 1, mw, h - 2);
+      text(sh.signatureMenuTitle, x + mw / 2, y, h * (en ? .42 : .46), mw * .88);
     }
     if (shop.page === 'build') {
       const w = 84 * s;
       hits.push({ id: 'shop_panel', x, y: y - h / 2, w, h });
       account(x, y, w, h * .88);
       const bx = x + w + 8;
-      const bw = Math.min(109 * s, W * .67 - bx);
+      const bw = Math.min(116 * s, W * .67 - bx);
       button('shop_menu', bx + bw / 2, y, bw, h, () => {
         ivory(ctx, bx, top + 2, bw, h - 4);
         kit.drawContain(ctx, 'icon_crown_gold', bx + bw * .18, y, h * .55, h * .55);
-        text('招牌菜单', bx + bw * .606, y, h * .37, bw * .624);
+        text(sh.signatureMenuTitle, bx + bw * .606, y, h * (en ? .35 : .37), bw * .624);
       });
     }
   }
@@ -402,27 +421,29 @@ export function drawShop(
   function build(part: Pick<typeof shop, 'selection' | 'style' | 'catalog'>) {
     const idx = Math.max(0, FACILITIES.findIndex(f => f.id === part.selection));
     const f = FACILITIES[idx];
+    const fLoc = localizedFacility(f.id);
     const count = FACILITIES.length;
     if (part.catalog) {
-      text('全部装修', cx, sheetY + inside * .09, 21 * s, W * .7);
+      text(sh.allDecorTitle, cx, sheetY + inside * .09, 21 * s, W * .7);
       const rh = inside * .16;
       FACILITIES.forEach((item, i) => {
+        const itemLoc = localizedFacility(item.id);
         const x = column(i % 3);
         const y = sheetY + inside * .26 + rh * Math.floor(i / 3);
         const placed = shop.built[item.id] != null;
         const locked = st.completedIds.size < item.level;
         button('shop_build', x, y, cellW, rh - 3, () => {
           ivory(ctx, x - cellW / 2, y - rh / 2 + 2, cellW, rh - 5, item.id === f.id, 14);
-          const tx = x + cellW*.16;
+          const tx = x + cellW * (en ? .182 : .16);
           const need = prerequisite(item.id, shop.built);
-          const label = placed ? '已装' : locked ? '通关' + item.level + '关' : need ? '先装' + need.name : n(item.price);
+          const label = placed ? sh.catalogPlaced : locked ? sh.catalogUnlockLv(item.level) : need ? sh.catalogPrereq(localizedFacility(need.id).name) : n(item.price);
           const price = !placed && !locked && !need;
-          const sz = Math.min(cellW*.36,rh*.8);
-          kit.drawContain(ctx, `shop_${item.id}`, x-cellW*.294,y,sz,sz,-.046);
-          text(item.name,tx,y-rh*.15,Math.min(14*s,rh*.3),cellW*.58);
-          if (placed || price) kit.drawContain(ctx, placed ? 'icon_check_green' : 'shop_shell', tx-cellW*.18, y+rh*.176, rh*.29,rh*.29);
+          const sz = Math.min(cellW * (en ? .305 : .36), rh * (en ? .74 : .8));
+          kit.drawContain(ctx, `shop_${item.id}`, x - cellW * (en ? .316 : .294), y, sz, sz, -.046);
+          text(itemLoc.name, tx, y - rh * .15, Math.min((en ? 11.8 : 14) * s, rh * .265), cellW * (en ? .56 : .58));
+          if (placed || price) kit.drawContain(ctx, placed ? 'icon_check_green' : 'shop_shell', tx - cellW * .165, y + rh * .176, rh * .28, rh * .28);
           const ink = placed || (price && item.price <= shop.shells) ? '#13856e' : '#996d4d';
-          text(label,tx+(placed || price ? cellW*.08 : 0),y+rh*.176,Math.min(12*s,rh*.24),cellW*(placed || price ? .4 : .56),ink);
+          text(label, tx + (placed || price ? cellW * .085 : 0), y + rh * .176, Math.min(11.5 * s, rh * .23), cellW * (placed || price ? .41 : .56), ink);
         }, item.id);
       });
       return;
@@ -435,24 +456,24 @@ export function drawShop(
         arrow(ctx, x, titleY, 10 * s, direction > 0);
       }, FACILITIES[(idx + direction + count) % count].id);
     }
-    const icon = Math.min(inside*.16, 55*s);
-    kit.drawContain(ctx,`shop_${f.id}`,W*.228,titleY+1,icon,icon,-.05);
-    text(f.name, W*.41, titleY, 23*s, W*.235);
-    const bw = W*.264, bh = Math.min(inside*.127,38*s);
-    button('shop_catalog', W*.704, titleY, bw+4, bh+7, () => {
-      ivory(ctx, W*.704-bw/2,titleY-bh/2,bw,bh);
-      text('全部装修', W*.68, titleY, 14*s, bw*.7, '#147d6d');
-      arrow(ctx,W*.794,titleY,7*s,true,'#147d6d');
+    const icon = Math.min(inside * (en ? .145 : .16), (en ? 46 : 55) * s);
+    kit.drawContain(ctx, `shop_${f.id}`, W * (en ? .208 : .228), titleY + 1, icon, icon, -.05);
+    text(fLoc.name, W * (en ? .424 : .42), titleY, (en ? 19 : 23) * s, W * (en ? .275 : .235));
+    const bw = W * .264, bh = Math.min(inside * .127, 38 * s);
+    button('shop_catalog', W * .704, titleY, bw + 4, bh + 7, () => {
+      ivory(ctx, W * .704 - bw / 2, titleY - bh / 2, bw, bh);
+      text(sh.allDecorTitle, W * .68, titleY, (en ? 12.8 : 14) * s, bw * .7, '#147d6d');
+      arrow(ctx, W * .794, titleY, 7 * s, true, '#147d6d');
     });
     const owned = shop.built[f.id];
     const cardH = inside * .395;
     const cardY = sheetY + inside * .254;
-    f.styles.forEach((name, i) => {
+    fLoc.styles.forEach((name, i) => {
       const x = column(i);
       button('shop_style', x, cardY + cardH / 2, cellW, cardH, () => {
         ivory(ctx, x - cellW / 2, cardY, cellW, cardH, i === part.style, 23 * s);
         styleIcon(f.id, i, x, cardY + cardH * .392, Math.min(cellW * .87, cardH * .71));
-        text(name, x, cardY + cardH * .84, 17 * s, cellW * .88);
+        text(name, x, cardY + cardH * .84, (en ? 15 : 17) * s, cellW * .88);
         if (owned === i) kit.drawContain(ctx, 'icon_check_green', x + cellW * .326, cardY + 14, 23 * s, 23 * s);
       }, i);
     });
@@ -460,9 +481,9 @@ export function drawShop(
     const need = !locked && prerequisite(f.id, shop.built);
     const short = !need && owned == null && shop.shells < f.price;
     const placed = owned === part.style;
-    text((placed ? '使用中' : '预览') + ' · ' + f.note, cx, sheetY + inside * .715, 14 * s, W * .86, '#91552d');
-    const copy = locked ? '通关 ' + f.level + ' 关后解锁' : need ? '去装' + need.name : short ? '还差 ' + n(f.price - shop.shells) + ' 贝壳'
-      : placed ? '已换上' : owned != null ? '免费换上' : '确认装修';
+    text((placed ? sh.buildStateUsing : sh.buildStatePreview) + ' · ' + fLoc.note, cx, sheetY + inside * .715, (en ? 13 : 14) * s, W * .88, '#91552d');
+    const copy = locked ? sh.btnUnlockAtLv(f.level) : need ? sh.btnGoBuildPrereq(localizedFacility(need.id).name) : short ? sh.btnShortShells(n(f.price - shop.shells))
+      : placed ? sh.btnEquipped : owned != null ? sh.btnFreeSwap : sh.btnConfirmBuild;
     action('shop_buy', sheetY + inside * .88, inside * .24, copy, undefined, !need && owned == null ? f.price : undefined, locked || short || placed);
   }
 
@@ -470,30 +491,32 @@ export function drawShop(
     const sku = shop.dish;
     const sold = st.skuServedCounts[sku] ?? 0;
     const stats = mastery(sold);
+    const mLoc = localizedMastery(stats.rank);
     const y = (u: number) => sheetY + inside * u;
     const picking = shop.picking;
     const available = slotOpen(shop.slot, shop.built, st.completedIds.size);
-    const title = SKU_BY_ID[sku].name;
-    const titleSize = (picking ? 21 : 28) * s;
+    const title = localizedSkuName(sku);
+    const titleSize = (picking ? (en ? 19 : 21) : (en ? 23 : 28)) * s;
     const medals: BrimSpriteId[] = ['icon_star_empty', 'icon_leaf_mint', 'intro_seal_double_leaf',
       'intro_seal_crown', 'icon_crown_gold', 'icon_trophy_shell'];
-    const width = Math.min(W * .64, title.length * titleSize);
+    setRoundedFont(ctx, 900, titleSize);
+    const width = Math.min(W * .66, ctx.measureText(title).width);
     const tx = cx + titleSize * .65;
     const medalX = tx - width / 2 - titleSize * .86;
     kit.drawContain(ctx, medals[stats.rank], medalX, y(.098), titleSize * 1.25, titleSize);
     if (stats.rank === 5) kit.drawContain(ctx, 'vfx_pt_star_gold', medalX - titleSize * .47, y(.068), titleSize * .48, titleSize * .48);
-    text(title, tx, y(.098), titleSize, width);
+    text(title, tx, y(.098), titleSize, W * .66);
     const boxes = n(sold) + (stats.rank < 5 ? ' / ' + stats.goal : '');
-    text(stats.title + ' · 打包 ' + boxes + ' 盒', cx, y(.192), 15 * s, W * .8);
+    text(sh.masteryPacked(mLoc.title, boxes), cx, y(.192), (en ? 14 : 15) * s, W * .84);
     const barH = inside * .053;
     progress.setTarget(Math.min(1, sold / stats.goal));
     progress.step(st.clock - lastDraw);
     lastDraw = st.clock;
     striped(ctx, kit, W * .13, y(.26) - barH / 2, W * .72, barH, progress.value);
     kit.drawContain(ctx, 'icon_star_filled', W * .85, y(.26), barH * 1.42, barH * 1.42);
-    const cap = picking ? '选一道美食' : '招牌展示位';
-    text(cap, W * .195, y(.347), 16.5 * s, W * .31);
-    text(stats.rank < 5 ? '下一级 · ' + stats.reward : stats.reward, W * .711, y(.347), 12.8 * s, W * .47, '#a36431');
+    const cap = picking ? sh.pickDishHeading : sh.slotsHeading;
+    text(cap, W * .21, y(.347), (en ? 15 : 16.5) * s, W * .36);
+    text(stats.rank < 5 ? sh.nextRankReward(mLoc.reward) : mLoc.reward, W * .715, y(.347), (en ? 12.2 : 12.8) * s, W * .48, '#a36431');
     if (picking) {
       const step = (W - pad * 2) / 8;
       const h = Math.min(inside * .188, step * 1.25);
@@ -520,17 +543,17 @@ export function drawShop(
           if (id) skuArt(ctx, kit, id, x, cy, cellW * .86, h * .85, st.skuIcons);
           else if (slotOpen(i, shop.built, st.completedIds.size)) {
             text('+', x, cy - h * .12, 40 * s, cellW * .7, '#1da68e');
-            text('选择招牌', x, cy + h * .205, 14 * s, cellW * .79);
+            text(sh.chooseSignature, x, cy + h * .205, (en ? 13 : 14) * s, cellW * .84);
           } else {
             kit.drawContain(ctx, i === 1 ? 'sku_locked_cup' : 'sku_locked_cocktail', x, cy - h * .12, cellW * .58, h * .52);
-            text(['通关开启', '装修甜品柜', '装修饮品架'][i], x, cy + h * .248, 13 * s, cellW * .9);
+            text(sh.slotUnlockHints[i], x, cy + h * .248, (en ? 12 : 13) * s, cellW * .9);
           }
         }, i);
       });
     }
     const current = picking && shop.dishes[shop.slot] === sku;
-    const message = !available ? '先解锁展示位' : picking ? !sold ? '打包后可展示' : current ? '已在这个位置'
-      : '换到第 ' + (shop.slot + 1) + ' 个展示位' : shop.dishes[shop.slot] ? '更换招牌' : '选择招牌';
+    const message = !available ? sh.btnUnlockSlotFirst : picking ? !sold ? sh.btnPackToShow : current ? sh.btnAlreadyInSlot
+      : sh.btnPlaceInSlot(shop.slot + 1) : shop.dishes[shop.slot] ? sh.btnChangeDish : sh.chooseSignature;
     action(picking ? 'shop_equip' : 'shop_pick', y(.904), inside * .19, message, undefined, undefined,
       !available || current || (picking && !sold));
   }
@@ -543,7 +566,7 @@ export function drawShop(
     // Leave the establishing pan and the plate insert free of captions.
     button('intro_skip', pad + 36, top + 14, 78, 42, () => {
       slab(ctx, pad, top, 72, 28, 14, '#193b49a6');
-      text('跳过', pad + 27, top + 14, 14, 39, '#fff');
+      text(msg.narrator.skip, pad + 27, top + 14, 14, 39, '#fff');
       for (let i = 0; i < 2; i++) arrow(ctx, pad + 49 + 5 * i, top + 14, 6, true, '#fff');
     });
     const w = Math.min(390, W * .906);
@@ -553,31 +576,32 @@ export function drawShop(
     button('intro_next', cx, y + .5*h, w, h + 25, () => {
       const enter = Math.min(1, (t - start)/.31);
       const exit = Math.min(1, (end - t)/.17);
-      const copy = guest ? '请帮我打包 ' + packTarget(LEVELS[0]) + ' 盒，口味你来选！'
-        : t < OPENING.arrival ? '小螃蟹，帮我看看挂正了吗？' : '第一单来啦！一起打包吧！';
-      const speaker = guest ? GUESTS.cat.name : '阿柴';
+      const copy = guest ? sh.openingLineAnyOrder(packTarget(LEVELS[0]))
+        : t < OPENING.arrival ? sh.openingLineSign : sh.openingLineInvite;
+      const speaker = guest ? localizedGuest('cat').name : sh.openingSpeakerShiba;
       ctx.save();
       ctx.globalAlpha *= Math.min(1, enter*1.9) * exit;
       ctx.translate(cx, y + 22*(1-easeOutBack(enter)) + 9*(1-exit));
       ivory(ctx, -w/2, 0, w, h, false, h*.42);
-      const badgeX = (guest ? 1 : -1)*w*.312;
+      const badgeX = (guest ? 1 : -1)*w*(en ? .27 : .312);
       ctx.save();
       ctx.translate(badgeX, 0);
       ctx.rotate(guest ? .048 : -.048);
-      const labelW = 82*s;
+      const labelW = (en ? 124 : 82)*s;
       const labelH = 30*s;
       slab(ctx, -labelW/2, -labelH/2, labelW, labelH, labelH/2, guest ? '#18a991' : '#ffbc4b');
       const ink = guest ? '#fff' : '#71381b';
-      const paw = (x: number, y: number, r: number) => {
+      const pawOff = en ? -labelW * .35 / s : -23;
+      const paw = (px: number, py: number, r: number) => {
         ctx.beginPath();
-        ctx.arc((x-23)*s, y*s, r*s, 0, Math.PI*2);
+        ctx.arc((px+pawOff)*s, py*s, r*s, 0, Math.PI*2);
         ctx.fillStyle = ink;
         ctx.fill();
       };
       paw(0, 3, 4.1); paw(-5, -2, 1.95); paw(0, -5, 1.95); paw(5, -2, 1.95);
-      text(speaker, 8*s, 0, 17*s, 45*s, ink);
+      text(speaker, (en ? 10 : 8)*s, 0, (en ? 14.5 : 17)*s, labelW - 34*s, ink);
       ctx.restore();
-      text(copy, 0, h*.523, 20.5*s, w*.86);
+      text(copy, 0, h*.523, (en ? 16.5 : 20.5)*s, w*.88);
       ctx.save();
       ctx.translate(0, h*.822 + 1.25*Math.sin(t*7));
       ctx.rotate(Math.PI/2);
@@ -588,27 +612,44 @@ export function drawShop(
   }
 
   function handover() {
-    const guest = GUESTS[shop.guest];
+    const guest = localizedGuest(shop.guest);
     const line = guest.lines[STAMPS_PER_GIFT - 1];
     const w = W * .931;
     const x = cx - w / 2;
     const h = Math.min(H * .162, W * .365);
     const ctaH = H * .09;
     const y = bottom - h - ctaH - H * .022;
-    const nameW = W * .221;
+    const nameW = W * (en ? .27 : .221);
     ctx.save();
     ctx.translate(x, y);
     ivory(ctx, 0, 0, w, h, false, h * .413);
     const nameX = w * .063;
     kit.drawPill(ctx, 'btn_cta_yellow_stripe', nameX, -16, nameW, 36, .30);
-    text(guest.name, nameX + nameW / 2, 1.5, 18 * s, nameW * .76);
-    for (let i = 0; i < STAMPS_PER_GIFT; i++) heart(ctx, w * .368 + i * 22 * s, 10, 18 * s);
-    const split = line.search(/[，！]/) + 1;
-    const lines = split > 0 && split < line.length ? [line.slice(0, split), line.slice(split)] : [line];
-    lines.forEach((copy, i) => text(copy, w * .5, h * (.55 + .246 * (i - (lines.length - 1) / 2)), 24 * s, w * .818));
+    text(guest.name, nameX + nameW / 2, 1.5, (en ? 16 : 18) * s, nameW * .82);
+    for (let i = 0; i < STAMPS_PER_GIFT; i++) heart(ctx, w * (en ? .42 : .368) + i * 22 * s, 10, 18 * s);
+    let lines: string[];
+    if (en) {
+      const words = line.split(' ');
+      if (line.length > 26 && words.length > 2) {
+        let best = Math.ceil(words.length / 2);
+        let bestDiff = Infinity;
+        for (let i = 1; i < words.length; i++) {
+          const a = words.slice(0, i).join(' ').length;
+          const b = words.slice(i).join(' ').length;
+          if (Math.abs(a - b) < bestDiff) { bestDiff = Math.abs(a - b); best = i; }
+        }
+        lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+      } else {
+        lines = [line];
+      }
+    } else {
+      const split = line.search(/[，！]/) + 1;
+      lines = split > 0 && split < line.length ? [line.slice(0, split), line.slice(split)] : [line];
+    }
+    lines.forEach((copy, i) => text(copy, w * .5, h * (.55 + .23 * (i - (lines.length - 1) / 2)), (en ? 18 : 24) * s, w * .84));
     kit.drawContain(ctx, 'icon_leaf_mint', w * .901, h * .754, 28, 32, .48);
     ctx.restore();
-    const label = shop.guest === 'red_panda' ? '摆在窗边' : '收下' + guest.gift;
+    const label = shop.guest === 'red_panda' ? sh.handoverPlaceWindow : sh.handoverAccept(guest.gift);
     action('shop_gift', bottom - ctaH / 2, ctaH, label);
   }
 

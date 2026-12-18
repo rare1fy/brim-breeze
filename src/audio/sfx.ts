@@ -4,6 +4,7 @@
 
 import { SFX_BASE64 } from '../assets/sfxData';
 import type { ToolId } from '../core/types';
+import { getLocale } from '../i18n/index';
 import { G } from '../platform/index';
 import type { WeatherId } from '../present/look/weather';
 import { decodeBase64 } from '../present/models/tinyInflate';
@@ -447,22 +448,22 @@ export class SalonAudio {
   playOpeningCues(from: number, t: number): void {
     if (this._muted) return;
     const hit = (at: number) => from < at && t >= at;
-    if (hit(.04)) {
-      this.playBreezeWhoosh(1.6, 640, 2300, .063);
-      this.playBreezeWhoosh(1.42, 2850, 450, .043, .52);
+    if (hit(0.04)) {
+      this.playBreezeWhoosh(1.6, 640, 2300, 0.063);
+      this.playBreezeWhoosh(1.42, 2850, 450, 0.043, 0.52);
     }
-    if (hit(2.35)) this.playStampThud(207, .14);
+    if (hit(2.35)) this.playStampThud(207, 0.14);
     if (hit(2.77)) this.playCrabTap();
     if (hit(3.08) || hit(3.28)) this.playDialogueChirp('guide', 2);
     if (hit(4.16)) {
-      this.playStampThud(167, .2);
-      this.playMarimbaNote(660, .24, .13, .05);
-      this.playSoftBell(988, .4, .08, .165);
+      this.playStampThud(167, 0.2);
+      this.playMarimbaNote(660, 0.24, 0.13, 0.05);
+      this.playSoftBell(988, 0.4, 0.08, 0.165);
     }
-    if (hit(5.61) || hit(5.9) || hit(6.17) || hit(6.42)) this.playStampThud(295, .076);
+    if (hit(5.61) || hit(5.9) || hit(6.17) || hit(6.42)) this.playStampThud(295, 0.076);
     if (hit(6.55)) this.playGuestPoke('cat');
-    if (hit(7.06) || hit(7.28) || hit(7.74)) this.playAnimaleseChirp(538, 732, .108, .066);
-    if (hit(9.47)) this.playBreezeWhoosh(.53, 340, 2100, .061);
+    if (hit(7.06) || hit(7.28) || hit(7.74)) this.playAnimaleseChirp(538, 732, 0.108, 0.066);
+    if (hit(9.47)) this.playBreezeWhoosh(0.53, 340, 2100, 0.061);
     if (hit(10.27)) this.playCakePop();
     if (hit(10.44)) this.playClink();
     if (hit(10.53)) this.playStarMilestone(1);
@@ -586,8 +587,27 @@ export class SalonAudio {
     return true;
   }
 
-  /** Plays expressive Fish Audio Drama 3 Chinese elimination voiceover scaled to combo level & perfect clear! */
+  /** Plays expressive Chinese elimination voiceover in ZH, or bright ACNH Animalese cheer chirps in EN/other locales! */
   playPackVoice(comboLevel: number, isPerfectClear = false, delay = 0.06): void {
+    if (getLocale() !== 'zh') {
+      if (this._muted || this._sfxVolume <= 0.01) return;
+      if (isPerfectClear) {
+        this.playAnimaleseChirp(540, 780, 0.095, 0.14, delay);
+        this.playAnimaleseChirp(680, 960, 0.11, 0.15, delay + 0.09);
+        this.playSoftBell(1318.5, 0.34, 0.08, delay + 0.06);
+        this.playSoftBell(1760.0, 0.40, 0.08, delay + 0.14);
+        return;
+      }
+      if (comboLevel >= 2) {
+        const boost = Math.min(4, comboLevel - 2);
+        const f0 = 490 + boost * 55;
+        this.playAnimaleseChirp(f0, f0 * 1.38, 0.085, 0.125, delay);
+        if (comboLevel >= 3) {
+          this.playAnimaleseChirp(f0 * 1.24, f0 * 1.62, 0.095, 0.13, delay + 0.085);
+        }
+      }
+      return;
+    }
     if (isPerfectClear) {
       this.playVoiceClip('vo_clear', 4, 1.0, delay);
       return;
@@ -610,8 +630,16 @@ export class SalonAudio {
     }
   }
 
-  /** Plays celebratory Fish Audio Drama 3 Chinese victory voiceover! */
+  /** Plays celebratory victory voiceover in ZH, or playful ACNH Animalese victory cheer in EN/other locales! */
   playWinVoice(): void {
+    if (getLocale() !== 'zh') {
+      if (this._muted || this._sfxVolume <= 0.01) return;
+      this.playAnimaleseChirp(520, 740, 0.09, 0.135, 0.18);
+      this.playAnimaleseChirp(640, 920, 0.11, 0.145, 0.28);
+      this.playSoftBell(1567.98, 0.36, 0.075, 0.24);
+      this.playSoftBell(2093.0, 0.44, 0.08, 0.34);
+      return;
+    }
     this.playVoiceClip('vo_win', 5, 1.0, 0.22);
   }
 

@@ -511,6 +511,10 @@ export class SalonBoardView {
     this.beachLobby.pokeCrab();
   }
 
+  refreshLocale(): void {
+    this.beachLobby.refreshLocale();
+  }
+
   /** Triggers an instant crisp tap-wiggle bounce the moment a hand tray is touched/picked up! */
   touchHandTray(trayIndex: number): void {
     const hv = this.handVisuals[trayIndex];
@@ -1350,7 +1354,7 @@ export class SalonBoardView {
 
   /** Project the front lip as well: the apron below the trays can host the tutor. */
   getHandDockFrontY(): number {
-    return this.worldToScreen(new THREE.Vector3(0, .05, this.dockZ + .60))[1];
+    return this.worldToScreen(new THREE.Vector3(0, 0.05, this.dockZ + 0.60))[1];
   }
 
   getCellScreenPos(row: number, col: number): [number, number] | null {

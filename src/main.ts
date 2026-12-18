@@ -32,15 +32,27 @@ import type { DifficultyTuning, LevelDef, MoveResult, ToolId } from './core/type
 import { G, HAS_DOM, initPlatform, VIBE } from './platform/index';
 import { SalonBoardView } from './present/boardView';
 import {
+  getLocale,
+  getMessages,
+  initLocale,
+  isEn,
+  localizedFacility,
+  localizedTable,
+  localizedTrackTitle,
+  localizedVista,
+  onLocaleChange,
+  setLocale,
+  syncDocumentLocale,
+  type Locale,
+} from './i18n/index';
+import {
   defaultTableForLevel,
-  TABLE_THEME_LABELS,
   TABLE_THEME_ORDER,
   type TableThemeId,
 } from './present/look/materials';
 import { MiamiPostPipeline } from './present/look/postfx';
 import {
   defaultVistaForLevel,
-  VISTA_THEME_LABELS,
   VISTA_THEME_ORDER,
   type VistaThemeId,
 } from './present/look/seasideVista';
@@ -59,6 +71,7 @@ import {
 } from './present/ui/hud';
 import type { NarratorMood, NarratorTheme } from './present/ui/narratorOverlay';
 import type { CafeGuestState, GuestAnimalId } from './present/models/animalActors3d';
+import { clearRichTextOpticalCache } from './present/ui/richText';
 import { clearOpticalMiddleCache } from './present/ui/spriteKit';
 import { DifficultyTuningPanel } from './present/ui/tuningPanel';
 
@@ -211,6 +224,8 @@ function countLayoutBoxes(lv: LevelDef): number {
 
 function bootstrap(): void {
   const plat = initPlatform();
+  initLocale(plat.readStore, plat.writeStore);
+  syncDocumentLocale(getLocale(), getMessages().brand.title, getMessages().brand.loaderAria);
   const qs = __DEV__ && IS_DEV_BUILD && HAS_DOM && typeof location !== 'undefined'
     ? new URLSearchParams(location.search) : null;
   const previewShop = qs?.get('shop') ?? '';
@@ -224,10 +239,12 @@ function bootstrap(): void {
   const unlockedLabel = (level: number) => {
     const item = collectionReward(level);
     if (!item) return null;
-    if (item.tab === 'table') return '棋盘 · ' + TABLE_THEME_LABELS[item.id];
-    if (item.tab === 'vista') return '风景 · ' + VISTA_THEME_LABELS[item.id];
-    return '唱片 · ' + TRACKS[item.id].title;
+    const uk = getMessages().unlockKinds;
+    if (item.tab === 'table') return uk.table(localizedTable(item.id));
+    if (item.tab === 'vista') return uk.vista(localizedVista(item.id).label);
+    return uk.music(localizedTrackTitle(item.id));
   };
+  let justUnlockedLevel = 0;
   let justUnlocked: string | null = null;
   let unreadLabel = unlockedLabel(save.unreadUnlock);
   const levelStars: Record<number, number> = { ...save.levelStars };
@@ -345,7 +362,7 @@ function bootstrap(): void {
       event.preventDefault();
       graphicsLost = true;
       audio.setForeground(false);
-      showStartupError('画面连接已中断，请重新载入游戏。');
+      showStartupError(getMessages().errors.webglLost);
     });
   }
   audio.setBgmVolume(save.bgmVolume);
@@ -362,10 +379,14 @@ function bootstrap(): void {
   hud.tide.externalMark = !!loader;
   hud.setSkuIcons(boardView.renderSkuIcons(renderer));
 
-  // Preload & wake real rounded Chinese webfont immediately for crisp Canvas2D rendering
+  // Preload & wake real rounded Latin & Chinese webfonts immediately for crisp Canvas2D & 3D texture rendering
   let fontReady = !HAS_DOM || typeof document === 'undefined' || !document.fonts;
   if (HAS_DOM && typeof document !== 'undefined' && document.fonts) {
     Promise.allSettled([
+      document.fonts.load('500 16px BrimLatinRounded'),
+      document.fonts.load('700 18px BrimLatinRounded'),
+      document.fonts.load('800 22px BrimLatinRounded'),
+      document.fonts.load('900 28px BrimLatinRounded'),
       document.fonts.load('500 16px BrimBreezeRounded'),
       document.fonts.load('700 18px BrimBreezeRounded'),
       document.fonts.load('800 22px BrimBreezeRounded'),
@@ -374,6 +395,8 @@ function bootstrap(): void {
     ]).then(() => {
       fontReady = true;
       clearOpticalMiddleCache();
+      clearRichTextOpticalCache();
+      boardView.refreshLocale();
       hud.markDirty();
     });
   }
@@ -472,6 +495,7 @@ function bootstrap(): void {
   let initialBoxes = countLayoutBoxes(engine.getLevel());
 
   let screen: UiScreenId = initialScreen;
+  let prevSettlementShown = false;
   let returnScreen: 'lobby' | 'gameplay' = initialScreen === 'gameplay' ? 'gameplay' : 'lobby';
   let splashProgress = initialScreen === 'splash' ? 0 : 1;
 
@@ -574,7 +598,7 @@ function bootstrap(): void {
     if (__DEV__ && IS_DEV_BUILD && curTuning) save.tuning = { ...curTuning };
     if (plat.writeStore(SAVE_KEY, JSON.stringify(save))) warnedStorage = false;
     else if (!warnedStorage) {
-      showToast('无法保存进度，请检查本机存储空间');
+      showToast(getMessages().toasts.saveFailed);
       warnedStorage = true;
     }
   };
@@ -666,6 +690,7 @@ function bootstrap(): void {
     curBaseLevel = customLevel ?? LEVELS[curLevelIdx];
     isDailyRun = dailyMode;
     stampedVisit = false;
+    justUnlockedLevel = 0;
     justUnlocked = null;
     const base = playableLevel(curBaseLevel);
     const date = dailyMode ? todayKey() : '';
@@ -717,6 +742,24 @@ function bootstrap(): void {
     tuningPanel?.sync();
     checkpoint();
   };
+
+  onLocaleChange((loc) => {
+    const msg = getMessages(loc);
+    syncDocumentLocale(loc, msg.brand.title, msg.brand.loaderAria);
+    clearOpticalMiddleCache();
+    clearRichTextOpticalCache();
+    boardView.refreshLocale();
+    shop.refresh();
+    justUnlocked = unlockedLabel(justUnlockedLevel);
+    unreadLabel = unlockedLabel(save.unreadUnlock);
+    if (screen === 'gameplay' && engine.getLevel().id === 1 && !save.tutorialDone) {
+      if (hud.narrator.getCurrentId()?.startsWith('ftue_')) {
+        hud.narrator.syncTutorial(engine.getState());
+      }
+    }
+    tuningPanel?.sync();
+    hud.markDirty();
+  });
 
   if (initialScreen === 'gameplay') checkpoint();
   else if (save.retry) syncSave();
@@ -820,7 +863,8 @@ function bootstrap(): void {
 
       if (remainingPlaced === 0 && snap.totalPacks >= 2) {
         showedPerfectClearBanner = true;
-        const caption = res.status === 'won' ? '订单完成！' : '继续加油！';
+        const vfxMsg = getMessages().vfx;
+        const caption = res.status === 'won' ? vfxMsg.levelClearSub : vfxMsg.perfectClearSub;
         hud.spawnVfx('perfect_clear', curW * 0.5, vistaCenterY, caption, null, { delay: packVfxDelay + 0.05 });
       } else if (res.comboLevel >= 2) {
         hud.spawnVfx(res.comboLevel >= 3 ? 'combo3' : 'combo2', curW * 0.5, vistaCenterY, `+${pts}`, null, {
@@ -851,7 +895,7 @@ function bootstrap(): void {
       for (let i = 0; i < openedBoxes.length; i++) {
         const b = openedBoxes[i];
         const bp = boardView.getCellScreenPos(b.row, b.col) ?? [curW * 0.5, curH * 0.44];
-        hud.spawnVfx('cooler_open', bp[0], bp[1] - 12, `开冰桶 +${80 * mult}`, coolerPt, {
+        hud.spawnVfx('cooler_open', bp[0], bp[1] - 12, getMessages().vfx.coolerOpenScore(80 * mult), coolerPt, {
           delay: coolerDelay + i * 0.08,
         });
       }
@@ -899,7 +943,7 @@ function bootstrap(): void {
           id: `combo3_${Math.floor(clock)}`,
           mood: 'cheer',
           theme: 'gold',
-          text: '哇塞！{coral:连续打包}太丝滑啦，客人们都开心得{amber:拍手叫好}！',
+          text: getMessages().narrator.comboCheer,
           autoHideSec: 2.8,
         });
       }
@@ -935,6 +979,7 @@ function bootstrap(): void {
         scoreAdded = bankScore(save, lv.id, lastLevelScore, isDailyRun, round.date);
         if (firstClear) {
           save.streak++;
+          justUnlockedLevel = lv.id;
           justUnlocked = unlockedLabel(lv.id);
           if (justUnlocked) {
             save.unreadUnlock = lv.id;
@@ -1058,11 +1103,13 @@ function bootstrap(): void {
     if (result !== 'completed') {
       audio.playModalClose();
       if (session.phase !== 'confirm') {
-        showToast(result === 'cancelled' ? '未看完广告，未领取奖励' : '广告暂时无法播放，请稍后再试');
+        const tm = getMessages().toasts;
+        showToast(result === 'cancelled' ? tm.adCancelled : tm.adUnavailable);
       }
       return;
     }
     const reward = session.reward;
+    const tm = getMessages().toasts;
     switch (reward.kind) {
       case 'stamina':
         reward.run();
@@ -1072,17 +1119,17 @@ function bootstrap(): void {
         blockedHint = false;
         checkpoint();
         boardView.playAdUnlock(reward.row, reward.col, engine.getState());
-        showToast('已解锁空位，本局可用');
+        showToast(tm.adCellUnlocked);
         break;
       case 'refill':
         if (!round.refill(reward.tool)) return;
         checkpoint();
         audio.playRewardChest();
-        showToast('道具已补充，点选即可使用');
+        showToast(tm.adToolRefilled);
         break;
       case 'rescue':
         if (!rewards.canRescue || !undoAction(true)) return;
-        showToast('左边满盘放空格就能打包，碎盘锤 +1');
+        showToast(tm.adRescued);
         break;
       case 'victory':
         if (!rewards.victoryOffer) return;
@@ -1090,7 +1137,7 @@ function bootstrap(): void {
         save.pendingToolSets++;
         syncSave();
         audio.playRewardChest();
-        showToast('已领取！下个主线普通关道具各 +1');
+        showToast(tm.adVictoryClaimed);
         break;
     }
     plat.vibrate('medium');
@@ -1136,7 +1183,7 @@ function bootstrap(): void {
   const checkUnlock = (level: number) => {
     if (isUnlocked(completedIds, level)) return true;
     audio.playUiTap();
-    showToast(`通关主线第 ${level} 关后解锁`);
+    showToast(getMessages().toasts.unlockNeedLevel(level));
     hud.markDirty();
     return false;
   };
@@ -1170,7 +1217,7 @@ function bootstrap(): void {
         (rescue ? !rewards.canRescue || engine.getState().lossReason !== 'full' : rewards.undos === 0)) return;
     const paid = spendStamina(save.stamina);
     if (paid) {
-      if (undoAction(rescue, paid) && rescue) showToast('左边满盘放空格就能打包，碎盘锤 +1');
+      if (undoAction(rescue, paid) && rescue) showToast(getMessages().toasts.adRescued);
     } else if (rescue) offerAd({ kind: 'rescue' });
     else offerAd({ kind: 'stamina', revive: true, run: () => undoAction() });
   };
@@ -1243,7 +1290,7 @@ function bootstrap(): void {
         break;
       case 'shop_balance':
         audio.playUiTap();
-        showToast('通关赚贝壳，回店装修');
+        showToast(getMessages().toasts.earnShells);
         break;
       case 'shop_catalog':
         panel.catalog = true;
@@ -1267,7 +1314,7 @@ function bootstrap(): void {
         else {
           audio.playRewardChest();
           plat.vibrate('medium');
-          if (!panel.reveal) showToast('已换上' + FACILITIES.find(f => f.id === panel.selection)!.styles[panel.style]);
+          if (!panel.reveal) showToast(getMessages().toasts.styleSwapped(localizedFacility(panel.selection).styles[panel.style]));
           syncSave();
         }
         break;
@@ -1297,7 +1344,7 @@ function bootstrap(): void {
       case 'shop_equip': {
         const error = shop.equip();
         if (error) { showToast(error); audio.playInvalidDrop(); }
-        else { audio.playRewardChest(); showToast('招牌菜单已更新'); syncSave(); }
+        else { audio.playRewardChest(); showToast(getMessages().toasts.menuUpdated); syncSave(); }
         break;
       }
       case 'shop_guests':
@@ -1390,10 +1437,10 @@ function bootstrap(): void {
         if (claimMilestone(save, goal.id)) {
           audio.playRewardChest();
           plat.vibrate('medium');
-          showToast('已领取！下个主线普通关道具各 +1');
+          showToast(getMessages().toasts.careerClaimed);
           syncSave();
         } else if (goal.finished) {
-          showToast('这项成就已全部完成');
+          showToast(getMessages().toasts.careerFinished);
         } else if (goal.id === 'guests' || goal.id === 'tasting') {
           bookTab = goal.id === 'guests' ? 'guests' : 'specials';
           bookGuest = REGULARS.find(id => save.guestBook.stamps[id] < 5) ?? bookGuest;
@@ -1455,15 +1502,16 @@ function bootstrap(): void {
 
       case 'claim_supply': {
         const tk = todayKey();
+        const tm = getMessages().toasts;
         if (save.supplyLastDate === tk) {
           audio.playUiTap();
-          showToast(save.pendingToolSets ? '下个主线普通关道具各 +' + save.pendingToolSets : '补给已领，明天再来吧！');
+          showToast(save.pendingToolSets ? tm.supplyPending(save.pendingToolSets) : tm.supplyDone);
         } else {
           save.supplyLastDate = tk;
           save.pendingToolSets += 1;
           audio.playRewardChest();
           plat.vibrate('medium');
-          showToast('补给到啦！下个主线普通关道具各 +1');
+          showToast(tm.supplyClaimed);
           syncSave();
         }
         return true;
@@ -1471,19 +1519,20 @@ function bootstrap(): void {
 
       case 'claim_star_chest': {
         const chest = starChest(computeTotalStars(), save.starChestTier);
+        const tm = getMessages().toasts;
         if (chest.finished) {
           audio.playUiTap();
-          showToast('全部星星礼盒已领取！');
+          showToast(tm.chestAllClaimed);
         } else if (chest.ready) {
           save.starChestTier += 1;
           save.pendingToolSets += 1;
           audio.playRewardChest();
           plat.vibrate('medium');
-          showToast(chest.last ? '已领完！下个主线普通关道具各 +1' : '开箱啦！下个主线普通关道具各 +1');
+          showToast(chest.last ? tm.chestClaimedLast : tm.chestClaimed);
           syncSave();
         } else {
           audio.playInvalidDrop();
-          showToast(`再集 ${chest.remaining} 颗星就能开礼盒`);
+          showToast(tm.chestNeedStars(chest.remaining));
         }
         hud.markDirty();
         return true;
@@ -1498,7 +1547,7 @@ function bootstrap(): void {
       case 'go_lobby': {
         audio.playModalClose();
         const newGift = screen === 'victory' && stampedVisit && curBaseLevel.visit?.number === STAMPS_PER_GIFT
-          && save.shop.pendingGift === curBaseLevel.visit.guest;
+          && save.shop.pendingGift === curBaseLevel.visit?.guest;
         const leave = () => {
           if (returnScreen === 'gameplay' && save.retry) {
             abandonOrder();
@@ -1535,7 +1584,7 @@ function bootstrap(): void {
         audio.playUiTap();
         const lvId = Number(hit.payload) || 1;
         if (!Number.isInteger(lvId) || lvId < 1 || lvId > highestUnlockedLevel(completedIds)) {
-          showToast('先完成前一关吧！');
+          showToast(getMessages().toasts.prevLevelFirst);
           return true;
         }
         beginOrder(() => openLevel(lvId - 1));
@@ -1711,6 +1760,20 @@ function bootstrap(): void {
         hud.markDirty();
         return true;
 
+      case 'set_locale': {
+        const nextLoc: Locale = hit.payload === 'en' ? 'en' : 'zh';
+        if (nextLoc !== getLocale()) {
+          setLocale(nextLoc, { persist: true });
+          audio.playToggle(true);
+          if (VIBE.on) plat.vibrate('light');
+          showToast(getMessages().toasts.languageSwitched);
+        } else {
+          audio.playUiTap();
+        }
+        hud.markDirty();
+        return true;
+      }
+
       case 'toggle_haptics':
         save.hapticsOn = !save.hapticsOn;
         VIBE.on = save.hapticsOn;
@@ -1737,7 +1800,7 @@ function bootstrap(): void {
         if ((screen === 'pause' || screen === 'gameplay') && (engine.canUndo() || save.rounds[curBaseLevel.id]) &&
             clock >= restartUntil) {
           restartUntil = clock + 3;
-          showToast('再点一次重开，本局进度将清空');
+          showToast(getMessages().toasts.restartConfirm);
           return true;
         }
         beginOrder(() => {
@@ -1780,7 +1843,7 @@ function bootstrap(): void {
         audio.playUiTap();
         if (returnScreen === 'gameplay' && clock >= replayUntil) {
           replayUntil = clock + 3;
-          showToast('再点一次放弃本局，重开第1关');
+          showToast(isEn() ? 'Tap again to quit and restart the tutorial' : '再点一次放弃本局，重开第1关');
           return true;
         }
         beginOrder(() => {
@@ -1831,7 +1894,8 @@ function bootstrap(): void {
         if (pendingOutcome || screen !== 'gameplay') return true;
         if (!undoAction()) {
           audio.playInvalidDrop();
-          showToast(rewards.undos === 0 ? '本局撤回次数已用完' : '先放一盘再撤回吧！');
+          const tm = getMessages().toasts;
+          showToast(rewards.undos === 0 ? tm.undoExhausted : tm.undoNeedMove);
         }
         return true;
       }
@@ -1840,15 +1904,16 @@ function bootstrap(): void {
       case 'tool_clearCol': {
         if (screen !== 'gameplay' || pendingOutcome || boardView.isAnimating()) return true;
         const tool = hit.id.slice(5) as ToolId;
+        const tm = getMessages().toasts;
         if (activeTool === tool) {
           activeTool = hoveredToolCell = null;
           boardView.setToolMode('none');
           audio.playToolSelect(tool, false);
         } else if (engine.getLevel().strictScript) {
-          showToast('定式解谜关不使用道具，可自由撤回');
+          showToast(tm.strictNoTools);
         } else if (engine.getState().tools[tool] <= 0) {
           if (rewards.canRefill(tool)) offerAd({ kind: 'refill', tool });
-          else showToast('本局该道具已用完');
+          else showToast(tm.toolExhausted);
         } else if (tool === 'reroll') {
           const res = round.move(['reroll']);
           if (res) {
@@ -1856,13 +1921,13 @@ function bootstrap(): void {
             boardView.setToolMode('none');
             handleMoveResult(res);
             plat.vibrate('light');
-            showToast('已换上一批新餐盘！');
-          } else showToast('没有能腾位的新盘，试试清理或撤回');
+            showToast(tm.rerolled);
+          } else showToast(tm.rerollNoSpace);
         } else {
           const target = findDefaultToolTarget();
           if (!target) {
             audio.playInvalidDrop();
-            showToast('桌面上没有可清理的冰桶或托盘');
+            showToast(tm.noClearTargets);
           } else {
             activeTool = tool;
             hoveredToolCell = target;
@@ -1973,8 +2038,9 @@ function bootstrap(): void {
       const result = round.move(held.tool === 'smash' ? ['smash', row, col] : ['clearCol', col]);
       if (!result) {
         audio.playInvalidDrop();
-        showToast(held.tool === 'clearCol' ? '这列没有可以清理的物品'
-          : snap.grid[row][col].kind === 'adlock' ? '播放图标格只能看广告解锁' : '请点冰桶、玻璃罩或托盘');
+        const tm = getMessages().toasts;
+        showToast(held.tool === 'clearCol' ? tm.colEmpty
+          : snap.grid[row][col].kind === 'adlock' ? tm.adLockOnlyAd : tm.pickValidTarget);
         return;
       }
       activeTool = hoveredToolCell = null;
@@ -2173,7 +2239,7 @@ function bootstrap(): void {
         }
         if (activeTool) {
           audio.playInvalidDrop();
-          showToast('请点选棋盘，或再点道具取消');
+          showToast(getMessages().toasts.tapBoardOrCancel);
           return;
         }
       }
@@ -2300,11 +2366,12 @@ function bootstrap(): void {
     const snap = engine.getState();
     if (lv.id !== 1 || snap.status !== 'playing') return null;
 
+    const nm = getMessages().narrator;
     if (getTutorialStep(snap) === 0) {
       return {
         active: true,
-        text: '把左下「红粉佳人」拖到发光空格',
-        subText: '相邻同款自动聚拢，满6份自动打包！',
+        text: nm.tutTextStep1,
+        subText: nm.tutSubStep1,
         fromPt: draggingHand ? null : boardView.getHandTrayScreenPos(0),
         toPt: draggingHand ? null : boardView.getCellScreenPos(1, 1),
         targetRect: boardView.cellScreenRect(1, 1),
@@ -2315,8 +2382,8 @@ function bootstrap(): void {
     if (getTutorialStep(snap) === 1) {
       return {
         active: true,
-        text: '干得漂亮！再拖「草莓奶油」到中间',
-        subText: '凑满 6 份就能完成第二单啦～',
+        text: nm.tutTextStep2,
+        subText: nm.tutSubStep2,
         fromPt: draggingHand ? null : boardView.getHandTrayScreenPos(1),
         toPt: draggingHand ? null : boardView.getCellScreenPos(1, 1),
         targetRect: boardView.cellScreenRect(1, 1),
@@ -2457,10 +2524,11 @@ function bootstrap(): void {
           } else {
             audio.playRescuePrompt();
             plat.vibrate('medium');
+            const nm = getMessages().narrator;
             showToast(
               pendingOutcome.lossReason === 'out_of_deals'
-                ? '发牌已用完，来看看解围方案～'
-                : '桌面已满，看看还有哪些选择吧！',
+                ? nm.rescueOutOfDeals
+                : nm.rescueBoardFull,
             );
           }
         }
@@ -2530,7 +2598,8 @@ function bootstrap(): void {
           if (engine.hasSafePlacement()) cachedIdleMove = engine.pickBestMove();
           else {
             blockedHint = true;
-            showToast(engine.getLevel().strictScript ? '试试撤回一步，换个位置' : '先用道具腾出空位，或撤回一步');
+            const tm = getMessages().toasts;
+            showToast(engine.getLevel().strictScript ? tm.strictTryUndo : tm.lowSpaceAdvice);
           }
         }
         if (cachedIdleMove) {
@@ -2590,6 +2659,21 @@ function bootstrap(): void {
       guestArt ??= new GuestArt();
       if (guestArt.prepare(renderer, boardView.mats)) hud.markDirty();
     }
+    const isSettlement = screen === 'victory' || screen === 'rescue';
+    if (isSettlement !== prevSettlementShown) {
+      prevSettlementShown = isSettlement;
+      if (isSettlement) {
+        plat.showShareAction({
+          level: engine.getLevel().id,
+          score: lastLevelScore || undefined,
+          label: getMessages().toasts.shareShift,
+        });
+        plat.recordPlay(`Shift ${engine.getLevel().id}`);
+      } else {
+        plat.hideShareAction();
+      }
+    }
+
     const hudState = {
       screen,
       returnScreen,
@@ -2745,6 +2829,23 @@ function bootstrap(): void {
   };
   plat.raf(frame);
 
+  // In Telegram, dismiss the current overlay before navigating out of the game.
+  plat.setBackHandler(() => {
+    if (hud.tide.active || pendingOutcome) return true;
+    if (ad) {
+      if (ad.phase !== 'provider') finishAd(ad, 'cancelled');
+      return true;
+    }
+    if (screen === 'lobby') {
+      if (lobbyState() === 'lobby') return false;
+      return handleHudTap({ id: panel.page === 'intro' ? 'intro_skip' : 'shop_back' }, 0);
+    }
+    if (screen === 'gameplay') return handleHudTap({ id: 'open_pause' }, 0);
+    if (screen === 'pause' || screen === 'jukebox') return handleHudTap({ id: 'close_modal' }, 0);
+    if (screen === 'splash') return false;
+    return handleHudTap({ id: 'go_lobby' }, 0);
+  });
+
   // Automated QA & 15-Screen Verification Bus (window.__dh)
   if (!__DEV__ || !IS_DEV_BUILD) return;
   G.__dh = {
@@ -2879,11 +2980,11 @@ function bootstrap(): void {
           lastEarnedStars = 3;
           lastLevelScore = 2680;
           panel.income = 130;
-          panel.incomeNote = '首通 100 · 三星 30';
+          panel.incomeNote = `${getMessages().shop.incomeFirstClear(100)} · ${getMessages().shop.incomeThreeStar}`;
           panel.shells = 130;
           panel.goal = FACILITIES[0];
           panel.canBuild = true;
-          panel.suggestion = '可以装修遮阳伞啦！';
+          panel.suggestion = getMessages().shop.suggestCanBuild(localizedFacility('umbrella').name);
           hud.motion.projectBar.snap(1);
           rewards.victoryOffer = true;
           winAnimT = 1.8;
@@ -3075,17 +3176,20 @@ function bootstrap(): void {
       boardView.pokeBeachCrab();
       return boardView.capture!.getCrabScreenPos();
     },
+    locale: () => getLocale(),
+    setLocale: (loc: Locale, persist = false) => setLocale(loc, { persist }),
     stats: () => ({
       calls: lastBoardCalls,
       triangles: lastBoardTris,
       level: engine.getLevel().id,
       selectedTray: boardView.getSelectedHandIndex(),
       screen,
+      locale: getLocale(),
       jukeboxTab, track: audio.trackIdx, musicState: audio.musicState,
       table: boardView.getTableTheme(), vista: boardView.getVistaTheme(), auto: save.autoWeather,
       unlockedItem: screen === 'victory' ? justUnlocked : unreadLabel,
       spritesReady: hud.isReady(),
-      titleReady: !!hud.kit.get('logo_manpan'),
+      titleReady: !!hud.kit.get(isEn() ? 'logo_brim_en' : 'logo_manpan'),
       fontReady,
     }),
   };
@@ -3093,6 +3197,7 @@ function bootstrap(): void {
 }
 
 function showStartupError(message: string): void {
+  const errMsg = getMessages().errors;
   if (HAS_DOM) {
     const loader = document.getElementById('sea-loader')!;
     loader.hidden = false;
@@ -3102,13 +3207,13 @@ function showStartupError(message: string): void {
     const card = document.createElement('div');
     card.textContent = message;
     const retry = document.createElement('button');
-    retry.textContent = '重新载入';
+    retry.textContent = errMsg.reload;
     retry.onclick = () => location.reload();
     card.appendChild(retry);
     loader.replaceChildren(card);
     retry.focus();
   } else if (typeof wx !== 'undefined') {
-    wx.showModal?.({ title: '小店暂时无法开门', content: '请关闭小游戏后重新进入。', showCancel: false });
+    wx.showModal?.({ title: errMsg.wxModalTitle, content: errMsg.wxModalContent, showCancel: false });
   }
 }
 
@@ -3117,7 +3222,7 @@ function start(): void {
     bootstrap();
   } catch (err) {
     console.error(err);
-    showStartupError('游戏启动失败，请检查设备是否支持 WebGL 和硬件加速。');
+    showStartupError(getMessages().errors.startupFailed);
   }
 }
 

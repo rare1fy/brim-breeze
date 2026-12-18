@@ -1,5 +1,7 @@
 declare const __DEV__: boolean;
 declare const __BUILD__: string;
+declare const __BRIM_WX_BUILD__: boolean;
+declare const __BRIM_LOCALE_POLICY__: 'web-zh' | 'web-en' | 'telegram' | 'wechat';
 declare const GameGlobal: any;
 declare const wx: any;
 declare const tt: any;

@@ -11,6 +11,8 @@
     "audit": "node tools/run-audit.mjs",
     "build": "vite build",
     "build:gm": "vite build --mode gm",
+    "build:en": "vite build --mode en",
+    "build:tg": "vite build --mode telegram",
     "wx": "node tools/build-wx.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },

@@ -1,4 +1,5 @@
 import type { GuestAnimalId } from '../assets/animalModelsData';
+import { getMessages } from '../i18n/index';
 import { REGULARS, STAMPS_PER_GIFT, type GuestBook } from './regulars';
 import { SKU_LIST, type SkuId } from './skus';
 import type { LevelDef } from './types';
@@ -109,11 +110,12 @@ export interface ShopView {
 }
 
 export function shopIncome(level: LevelDef, previous: number, stars: number) {
+  const sh = getMessages().shop;
   const base = previous ? 0 : level.difficulty === 'super_hard' ? 200 : level.difficulty === 'hard' ? 150 : 100;
   const bonus = previous < 3 && stars >= 3 ? 30 : 0;
   return {
     income: base + bonus,
-    incomeNote: [base && '首通 ' + base, bonus && '三星 30'].filter(Boolean).join(' · '),
+    incomeNote: [base && sh.incomeFirstClear(base), bonus && sh.incomeThreeStar].filter(Boolean).join(' · '),
   };
 }
 

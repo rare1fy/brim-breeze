@@ -5,6 +5,7 @@
 
 import type { SkuId } from '../../core/skus';
 import type { DifficultyTier, LevelDef } from '../../core/types';
+import { getMessages, isEn, localizedLevelTitle, localizedSkuShort } from '../../i18n/index';
 import {
   drawArcedRoundedText,
   drawRoundedText,
@@ -247,14 +248,15 @@ export class LevelIntroController {
     const { total, coolers, details, clearBoard } = orderGoals(level, initialBoxes);
     this.orderDetails = details;
     this.clearBoard = clearBoard;
-    const primaryX = viewW * (coolers ? .34 : .5);
-    const primaryY = viewH * (coolers ? .52 : .46);
+    const m = getMessages();
+    const primaryX = viewW * (coolers ? 0.34 : 0.5);
+    const primaryY = viewH * (coolers ? 0.52 : 0.46);
     this.slotReveal.set('primary', 0);
     this.items.push({
       key: 'primary',
       kind: 'pack',
       count: total,
-      label: details.length ? '打包餐盒' : '任意同款打包',
+      label: details.length ? m.intro.goalPackLabel : m.intro.goalPackAnyLabel,
       horizonTheme: 'sky_mint',
       trailColorA: '#35c7b5',
       trailColorB: '#ffe26d',
@@ -262,9 +264,9 @@ export class LevelIntroController {
       cardY: primaryY,
       launchX: primaryX,
       launchY: primaryY,
-      ctrlX: viewW * .42,
-      ctrlY: viewH * .28,
-      toX: viewW * .52,
+      ctrlX: viewW * 0.42,
+      ctrlY: viewH * 0.28,
+      toX: viewW * 0.52,
       toY: 56,
       flightDelay: 0,
       flightT: 0,
@@ -277,7 +279,7 @@ export class LevelIntroController {
         key: 'cooler',
         kind: 'cooler',
         count: coolers,
-        label: '开冰桶',
+        label: m.intro.goalCoolerLabel,
         horizonTheme: 'sand_gold',
         trailColorA: '#f6c93b',
         trailColorB: '#6be5d5',
@@ -305,17 +307,18 @@ export class LevelIntroController {
   }
 
   private pickSubtitle(level: LevelDef, initialBoxes: number): string {
-    if (this.isDifficultyPreview) return '首盘放中间，一次打包两盒！';
+    const im = getMessages().intro;
+    if (this.isDifficultyPreview) return im.previewSubtitle;
     const ch = level.chapter ?? Math.max(1, Math.ceil(level.id / 5));
     if (level.difficulty === 'super_hard') {
-      return `第${ch}章 · 旺季挑战`;
+      return im.superHardSubtitle(ch);
     }
     if (level.difficulty === 'hard') {
-      if (level.archetype === 'cloche_expand' && level.layout.some(row => row.some(v => v > 0))) return '玻璃罩局 · 巧思破局';
-      if (level.archetype === 'ribbon_sweep' && initialBoxes > 0) return '在冰桶旁凑满 6 份，解开绑带！';
-      return `${level.title} · 挑战升级`;
+      if (level.archetype === 'cloche_expand' && level.layout.some(row => row.some(v => v > 0))) return im.hardClocheSubtitle;
+      if (level.archetype === 'ribbon_sweep' && initialBoxes > 0) return im.hardCoolerSubtitle;
+      return im.hardDefaultSubtitle(localizedLevelTitle(level));
     }
-    return level.title;
+    return localizedLevelTitle(level);
   }
 
   /** Allows players to tap anywhere once cards pop in to smoothly launch goals up into the top HUD! */
@@ -1020,7 +1023,7 @@ export class LevelIntroController {
     const bob = Math.sin(this.clock * 3.4) * 3.0 * s;
     const py = Math.min(H - 104 * s, anchorY) + bob + exitLiftY * 0.6;
     const cx = W * 0.5;
-    const label = '点击空白处继续';
+    const label = getMessages().intro.tapToContinue;
     const fontSize = Math.max(13, 14.5 * s);
     const pillH = Math.max(32, 35 * s);
 
@@ -1084,10 +1087,11 @@ export class LevelIntroController {
     ctx.shadowOffsetY = 3;
     kit.draw(ctx, 'intro_ribbon_mint', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
     ctx.shadowColor = 'transparent';
-    drawArcedRoundedText(ctx, '本局目标', 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
+    drawArcedRoundedText(ctx, getMessages().intro.normalRibbon, 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
       weight: 900,
-      size: ribH * 0.30,
+      size: ribH * (isEn() ? 0.275 : 0.30),
       color: '#fffef8',
+      maxWidth: ribW * 0.72,
     });
     ctx.restore();
 
@@ -1098,7 +1102,9 @@ export class LevelIntroController {
       const pillY = ribbonY + ribH * 0.42 + 16 * s;
       const pillU = clamp01((this.totalT - 0.08) / 0.28);
       const pillPop = easeOutBack(pillU, 1.6);
-      const pw = 178 * s;
+      const moveCopy = getMessages().intro.moveLimitPill(this.moveLimitTotal, this.clearBoard);
+      setRoundedFont(ctx, 900, 13.5 * s);
+      const pw = Math.min(W * 0.86, Math.max(178 * s, ctx.measureText(moveCopy).width + 52 * s));
       const ph = 30 * s;
       ctx.save();
       ctx.globalAlpha *= Math.min(1, pillU / 0.35);
@@ -1137,10 +1143,11 @@ export class LevelIntroController {
       ctx.closePath();
       ctx.fill();
 
-      drawRoundedText(ctx, `限 ${this.moveLimitTotal} 步${this.clearBoard ? ' · 清空桌面' : ''}`, 10 * s, 0.5 * s, {
+      drawRoundedText(ctx, moveCopy, 10 * s, 0.5 * s, {
         weight: 900,
-        size: 13.8 * s,
+        size: (isEn() ? 13.0 : 13.8) * s,
         color: '#784218',
+        maxWidth: pw - 36 * s,
       });
       ctx.restore();
     }
@@ -1216,11 +1223,13 @@ export class LevelIntroController {
     ctx.scale(0.65 + 0.35 * textPop, 0.65 + 0.35 * textPop);
     ctx.globalAlpha *= Math.min(1, textU / 0.35);
 
-    const headSize = bandH * 0.275;
-    drawRoundedText(ctx, this.isDifficultyPreview ? '难度暴涨？' : '困难关卡', 0, -bandH * 0.11, {
+    const im = getMessages().intro;
+    const headSize = bandH * (isEn() ? 0.245 : 0.275);
+    drawRoundedText(ctx, this.isDifficultyPreview ? im.hardHeadlinePreview : im.hardHeadline, 0, -bandH * 0.11, {
       weight: 900,
       size: headSize,
       color: '#fffef8',
+      maxWidth: W * 0.82,
     });
 
     const subSize = bandH * 0.102;
@@ -1273,10 +1282,11 @@ export class LevelIntroController {
       ctx.translate(sealW * 0.42, -sealH * 0.34);
       ctx.rotate(0.11);
       kit.drawPill(ctx, 'intro_tag_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.32);
-      drawRoundedText(ctx, this.isDifficultyPreview ? '海风预告' : '难度提升', 0, (0.494 - 0.5) * tagH, {
+      drawRoundedText(ctx, this.isDifficultyPreview ? im.hardTagPreview : im.hardTag, 0, (0.494 - 0.5) * tagH, {
         weight: 900,
-        size: tagH * 0.48,
+        size: tagH * 0.46,
         color: '#fffef8',
+        maxWidth: tagW * 0.84,
       });
       ctx.restore();
       ctx.restore();
@@ -1393,24 +1403,27 @@ export class LevelIntroController {
       kit.draw(ctx, 'intro_ribbon_blue', -ribW * 0.5, -ribH * 0.5, ribW, ribH);
       ctx.shadowColor = 'transparent';
 
+      const im = getMessages().intro;
       // Exact arched optical alignment following the rainbow curve of `intro_ribbon_blue`!
-      drawArcedRoundedText(ctx, '极难挑战', 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
+      drawArcedRoundedText(ctx, im.superHardRibbon, 0, (0.352 - 0.5) * ribH, ribH * 0.088, {
         weight: 900,
-        size: ribH * 0.355,
+        size: ribH * (isEn() ? 0.31 : 0.355),
         color: '#fffef8',
+        maxWidth: ribW * 0.72,
       });
 
-      // Coral `"极难"` mini tag seated cleanly on the upper-right shoulder (zero collision with headline!)
+      // Coral mini tag seated cleanly on the upper-right shoulder (zero collision with headline!)
       const tagH = ribH * 0.275;
       const tagW = tagH * 2.28;
       ctx.save();
       ctx.translate(ribW * 0.255, -ribH * 0.49);
       ctx.rotate(0.08);
       kit.drawPill(ctx, 'intro_tag_coral', -tagW * 0.5, -tagH * 0.5, tagW, tagH, 0.35);
-      drawRoundedText(ctx, '极难', 0, (0.494 - 0.5) * tagH, {
+      drawRoundedText(ctx, im.superHardTag, 0, (0.494 - 0.5) * tagH, {
         weight: 900,
-        size: tagH * 0.53,
+        size: tagH * (isEn() ? 0.48 : 0.53),
         color: '#fffef8',
+        maxWidth: tagW * 0.84,
       });
       ctx.restore();
       ctx.restore();

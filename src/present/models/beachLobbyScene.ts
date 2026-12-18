@@ -2081,6 +2081,10 @@ export class BeachLobbyScene {
     this.placeCrab();
   }
 
+  refreshLocale(): void {
+    // 3D bottle label and shop signage are now text-free artwork.
+  }
+
   render(renderer: THREE.WebGLRenderer): void {
     // The composer has already cleared the full-size HDR target.
     renderer.render(this.bgScene, this.bgCam);

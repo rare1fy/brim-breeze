@@ -22,6 +22,46 @@ const wxPlugin = {
       const sub = args.path.replace(/^pxui\//, '');
       return { path: path.join(rootDir, 'src/vendor/pxui', sub) };
     });
+    // Strip Telegram SDK and English-only sprites/catalog from Chinese WeChat main package
+    build.onResolve({ filter: /vendor\/tg-sdk\/tg-sdk\.mjs$/ }, () => ({
+      path: 'tg-sdk-stub',
+      namespace: 'wx-stub',
+    }));
+    build.onResolve({ filter: /assets\/localizedSprites(?:\.ts)?$/ }, () => ({
+      path: 'en-sprites-stub',
+      namespace: 'wx-stub',
+    }));
+    build.onResolve({ filter: /^\.\/en(?:\.ts)?$/ }, (args) => {
+      if (args.importer.replace(/\\/g, '/').endsWith('/src/i18n/index.ts')) {
+        return { path: 'en-messages-stub', namespace: 'wx-stub' };
+      }
+      return null;
+    });
+    if (!development) {
+      build.onResolve({ filter: /tuningPanel(?:\.ts)?$/ }, () => ({
+        path: 'tuning-stub',
+        namespace: 'wx-stub',
+      }));
+    }
+    build.onLoad({ filter: /.*/, namespace: 'wx-stub' }, (args) => {
+      if (args.path === 'tg-sdk-stub') {
+        return { contents: 'export function initTelegramGame(){return null;}', loader: 'js' };
+      }
+      if (args.path === 'tuning-stub') {
+        return { contents: 'export class DifficultyTuningPanel { setOpen(){} }', loader: 'js' };
+      }
+      if (args.path === 'en-messages-stub') {
+        return {
+          contents: `export { ZH_MESSAGES as EN_MESSAGES } from ${JSON.stringify(path.join(rootDir, 'src/i18n/zh.ts'))};`,
+          loader: 'js',
+          resolveDir: path.join(rootDir, 'src/i18n'),
+        };
+      }
+      return {
+        contents: 'export const LOCALIZED_SPRITE_URIS={};export const LOCALIZED_SPRITE_META={};',
+        loader: 'js',
+      };
+    });
   },
 };
 
@@ -32,11 +72,14 @@ await esbuild.build({
   outbase: path.join(rootDir, 'src/assets'),
   assetNames: '[dir]/[name]',
   minify: true,
+  legalComments: 'none',
+  drop: development ? [] : ['console', 'debugger'],
   format: 'iife',
   target: ['es2015'],
   define: {
     __DEV__: JSON.stringify(development),
     __BRIM_WX_BUILD__: 'true',
+    __BRIM_LOCALE_POLICY__: JSON.stringify('wechat'),
     __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16)),
     __BRIM_WX_REWARDED_AD_UNIT_ID__: JSON.stringify(process.env.BRIM_WX_REWARDED_AD_UNIT_ID?.trim() ?? ''),
   },
@@ -47,8 +90,10 @@ await esbuild.build({
 // Previous versions emitted the opening track in the main package. Only
 // retire that generated copy when the new location has identical bytes.
 const previousTrack = path.join(outDir, 'audio', 'courtyard.mp3');
-if (fs.existsSync(previousTrack) &&
-  fs.readFileSync(previousTrack).equals(fs.readFileSync(path.join(outDir, 'music2', 'courtyard.mp3')))) {
+if (
+  fs.existsSync(previousTrack) &&
+  fs.readFileSync(previousTrack).equals(fs.readFileSync(path.join(outDir, 'music2', 'courtyard.mp3')))
+) {
   fs.unlinkSync(previousTrack);
 }
 

@@ -6,6 +6,7 @@
 //   - Narrator / FTUE tutorial speech bubbles (including progressive typewriter reveal!)
 //   - Active Tool hint clouds, U08 Mechanics Guide, U09 Daily rules, U15 Rescue rules, & toast banners!
 
+import { isEn } from '../../i18n/index';
 import { getBrimFontFamily, setRoundedFont } from './spriteKit';
 
 export type RichTagColor = 'coral' | 'teal' | 'amber' | 'berry' | 'blue' | 'green';
@@ -112,13 +113,17 @@ export function parseRichChars(src: string): RichChar[] {
 
 const optMidCache = new Map<string, number>();
 
+export function clearRichTextOpticalCache(): void {
+  optMidCache.clear();
+}
+
 function getOpticalMiddle(ctx: CanvasRenderingContext2D, px: number): number {
   const key = ctx.font;
   const cached = optMidCache.get(key);
   if (cached !== undefined) return cached;
   let off = 0;
   try {
-    const m = ctx.measureText('第6关中');
+    const m = ctx.measureText(isEn() ? 'Hg6' : '第6关中');
     if (
       typeof m.actualBoundingBoxAscent === 'number' &&
       typeof m.actualBoundingBoxDescent === 'number' &&
@@ -239,7 +244,103 @@ export function layoutRichText(
       continue;
     }
 
-    // Balanced 2-line wrap (ideal for speech bubbles & Goal Tips!)
+    const hasSpaces = atoms.some((a) => a.ch === ' ');
+
+    // Word-aware wrapping for Latin / space-delimited copy (never breaks mid-word!)
+    if (hasSpaces) {
+      interface WordToken {
+        start: number;
+        end: number;
+        isSpace: boolean;
+        width: number;
+      }
+      const tokens: WordToken[] = [];
+      let ti = 0;
+      while (ti < atoms.length) {
+        if (atoms[ti].ch === ' ') {
+          const s0 = ti;
+          let tw = 0;
+          while (ti < atoms.length && atoms[ti].ch === ' ') {
+            tw += widths[ti];
+            ti++;
+          }
+          tokens.push({ start: s0, end: ti, isSpace: true, width: tw });
+        } else {
+          const s0 = ti;
+          let tw = 0;
+          while (ti < atoms.length && atoms[ti].ch !== ' ') {
+            tw += widths[ti];
+            ti++;
+          }
+          tokens.push({ start: s0, end: ti, isSpace: false, width: tw });
+        }
+      }
+
+      // Balanced 2-line wrap on space boundaries when preferred and fits in 2 lines
+      if (opts.preferBalancedTwoLines && paragraphs.length === 1 && fullW <= maxW * 1.92) {
+        let bestTok = -1;
+        let bestDiff = 1e9;
+        let accW = 0;
+        for (let k = 0; k < tokens.length; k++) {
+          const tok = tokens[k];
+          if (tok.isSpace && k > 0 && k < tokens.length - 1) {
+            const leftW = accW;
+            const rightW = fullW - accW - tok.width;
+            if (leftW <= maxW && rightW <= maxW) {
+              const prevAtom = atoms[tok.start - 1];
+              const nextAtom = atoms[tok.end];
+              const isPunct = '.,!?;:·—–-'.includes(prevAtom.ch);
+              const splitsSpan = prevAtom.spanId >= 0 && nextAtom && nextAtom.spanId === prevAtom.spanId;
+              const diff = Math.abs(leftW - rightW) - (isPunct ? 26 : 0) + (splitsSpan ? 34 : 0);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                bestTok = k;
+              }
+            }
+          }
+          accW += tok.width;
+        }
+        if (bestTok > 0) {
+          const leftEnd = tokens[bestTok].start;
+          const rightStart = tokens[bestTok].end;
+          lines.push(buildLineRuns(ctx, atoms.slice(0, leftEnd), para.charOffset, opts.size, baseWeight, kwWeight));
+          lines.push(buildLineRuns(ctx, atoms.slice(rightStart), para.charOffset + rightStart, opts.size, baseWeight, kwWeight));
+          continue;
+        }
+      }
+
+      // Greedy word-boundary wrap
+      let k = 0;
+      while (k < tokens.length) {
+        while (k < tokens.length && tokens[k].isSpace) k++;
+        if (k >= tokens.length) break;
+        const lineStartTok = k;
+        let lineEndTok = k;
+        let lineW = 0;
+        while (k < tokens.length) {
+          const tok = tokens[k];
+          if (tok.isSpace) {
+            if (k + 1 < tokens.length && lineW + tok.width + tokens[k + 1].width <= maxW) {
+              lineW += tok.width;
+              k++;
+              continue;
+            }
+            k++;
+            break;
+          }
+          if (lineEndTok > lineStartTok && lineW + tok.width > maxW) break;
+          lineW += tok.width;
+          lineEndTok = k + 1;
+          k++;
+        }
+        const aStart = tokens[lineStartTok].start;
+        const aEnd = tokens[lineEndTok - 1].end;
+        lines.push(buildLineRuns(ctx, atoms.slice(aStart, aEnd), para.charOffset + aStart, opts.size, baseWeight, kwWeight));
+      }
+      continue;
+    }
+
+    // Balanced 2-line wrap (ideal for CJK speech bubbles & Goal Tips!)
     if (opts.preferBalancedTwoLines && paragraphs.length === 1 && fullW <= maxW * 1.94) {
       let bestIdx = -1;
       let bestScore = 1e9;

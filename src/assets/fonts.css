@@ -1,3 +1,12 @@
+/* Real commercial-free rounded Latin display font: Fredoka (SIL OFL 1.1) */
+@font-face {
+  font-family: 'BrimLatinRounded';
+  src: url('../../public/fonts/BrimLatinRounded.woff2') format('woff2');
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Real commercial-free rounded Chinese font: ResourceHanRoundedCN (源泉圆体 · SIL OFL 1.1) */
 @font-face {
   font-family: 'BrimBreezeRounded';
