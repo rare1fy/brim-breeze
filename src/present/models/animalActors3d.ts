@@ -210,6 +210,45 @@ export function decodePackedAnimalGeometry(asset: PackedAnimalAsset): THREE.Buff
   return geo;
 }
 
+// The left eyelid crosses two tiny UV islands, one clipped by the atlas edge.
+// Paint both strokes on the original face surface, before bone transforms, so
+// they stay continuous through skinning and don't pick up fur from the mipmaps.
+function applyShibaEyes(mat: THREE.MeshStandardMaterial) {
+  const compile = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => key + '_shiba';
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer);
+    const varying = 'varying vec3 vShibaRest;\n';
+    shader.vertexShader = varying + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvShibaRest = position;');
+    // Use the corrected coat for both diffuse light and the emissive bounce.
+    shader.fragmentShader = varying + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */ `
+      vec4 coat = texture2D(map, vMapUv);
+      vec2 p = vec2(abs(abs(vShibaRest.x) - .091), vShibaRest.y - .6525);
+      float aa = clamp(.40 * length(fwidth(vShibaRest.xy)), .00025, .006);
+      if (vShibaRest.z > .14 && p.x < .056 && abs(p.y) < .058) {
+        // Distance to the crescent centreline, with round, slightly tapered ends.
+        vec2 tip = vec2(.0325, .0142);
+        float d = p.x * tip.y > p.y * tip.x
+          ? length(p - tip) : abs(length(p) - .03547);
+        float width = .00745 - .00120 * smoothstep(.014, .036, p.x);
+        float ink = 1. - smoothstep(width - aa, width + aa, d);
+        // Match the linear albedo on either side of the original baked strokes.
+        vec3 fur = mix(vec3(.69, .32, .08), vec3(.70, .263, .055), smoothstep(0., .05, p.y));
+        fur.g -= .03 * smoothstep(.105, .143, abs(vShibaRest.x));
+        vec3 cocoa = mix(vec3(.024, .008, .005), vec3(.065, .028, .015), smoothstep(.008, .042, p.y));
+        float seam = min(d, length(vec2(.6 * p.x, p.y - .021)));
+        coat.rgb = mix(fur, coat.rgb, smoothstep(.010, .021, seam));
+        coat.rgb = mix(coat.rgb, cocoa, ink);
+      }
+      diffuseColor *= coat;`
+    ).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= coat.rgb;');
+  };
+}
+
 function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial {
   let mat = matCache.get(id);
   if (mat) return mat;
@@ -313,6 +352,7 @@ function getSharedAnimalMaterial(id: AnimalModelId): THREE.MeshStandardMaterial 
     0.08,
     id === 'crab' ? 0.01 : 0.06,
   );
+  if (id === 'shiba') applyShibaEyes(mat);
   if (id === 'crab') {
     // The beach sun backlights the crab. Bounce a fraction of its weather-blended
     // light onto the face and claws without relighting the entire beach.
